@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'pcpack-1191';
+const BUILD_ID = 'pcpaste-1192';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -7596,7 +7596,7 @@ app.post('/api/price-check/read', ownerAuth, upload.single('file'), async (req, 
   let parsed;
   try {
     if (req.file) parsed = priceList.readPriceList(req.file.buffer, req.file.originalname);
-    else if (req.body && req.body.text) parsed = priceList.parseTable(priceList.readDelimited(String(req.body.text)));
+    else if (req.body && req.body.text) parsed = priceList.readPriceList(Buffer.from(String(req.body.text), 'utf8'), 'pasted.txt');
     else return res.status(400).json({ ok: false, error: 'Pick a price list (Excel .xlsx or .csv), or paste it.' });
   } catch (e) { return res.status(400).json({ ok: false, error: e.message }); }
   if (!parsed.rows.length) return res.status(400).json({ ok: false, error: 'No rows with a UPC under the header.' });
