@@ -74,3 +74,23 @@ test('a row is scored against its best-selling listing, per cost column; a pack 
   assert.deepEqual(L.packMult('Lash Contour 371 2 Pk Elongate', 'Ardell Lash Contour 371, Pack of 3'), { pack: 3, rowPack: 2, mult: 1, odd: true });
   assert.deepEqual(L.packMult('Nourish Lashes 750', 'Ardell Nourish Lashes 750'), { pack: 1, rowPack: 1, mult: 1, odd: false });
 });
+
+test('a pasted list with no header, one value per line, is read item by item from its UPC (owner 12/1, Woody\'s)', () => {
+  const text = ['92285', "Woody's 2 N 1 Thickening Shampoo and Conditioner 1", 'American International Industries', '672153922852', 'AMER92285', '12', '$ 8.99', '0', '$ 0.00',
+    '92041', "Woody's 3-N-1 Mini (Shampoo, Conditioner, Body Was", 'American International Industries', '672153920414', 'AMER92041', '12', '$ 2.39', '0', '$ 0.00',
+    '90576', "Woody's Liter Pump", 'American International Industries', '859999905762', 'AMER90576', '12', '$ 1.05', '0', '$ 0.00',
+    '90677', "Woody's Woody’s Cologne – 3.4 fl oz", 'American International Industries', '672153906777', 'AMER90677', '12', '$ 14.97', '0'].join('\n');
+  const r = L.readPriceList(Buffer.from(text), 'pasted.txt');
+  assert.equal(r.guessed, true);
+  assert.deepEqual(r.costCols, ['Price']);
+  assert.equal(r.rows.length, 4);
+  assert.deepEqual([r.rows[0].upc, r.rows[0].item, r.rows[0].name, r.rows[0].costs.Price], ['672153922852', '92285', "Woody's 2 N 1 Thickening Shampoo and Conditioner 1", 8.99]);
+  // a name with commas stays whole; the supplier on every item is never the name
+  assert.equal(r.rows[1].name, "Woody's 3-N-1 Mini (Shampoo, Conditioner, Body Was");
+  assert.equal(r.rows[2].name, "Woody's Liter Pump");
+  assert.equal(r.rows[3].costs.Price, 14.97);   // the last item, cut short, still reads
+  // a list with a real header still reads by its header
+  const csv = 'UPC,Description,Cost\n672153922852,Thickening Shampoo,8.99\n';
+  assert.equal(L.readPriceList(Buffer.from(csv), 'x.csv').guessed, undefined);
+  assert.throws(() => L.readPriceList(Buffer.from('hello\nworld\n'), 'x.txt'), /No UPC column/);
+});

@@ -4403,6 +4403,8 @@ function pcGotRead(d){
   if(!d||d.ok===false){ el.innerHTML='<span style="color:#c0392b;font-weight:700">'+esc((d&&d.error)||'Could not read the list.')+'</span>'; _pcRead=null; return; }
   _pcRead=d;
   el.innerHTML='<div style="padding:10px 12px;border-radius:10px;background:#eef7f2;margin-top:8px"><b>'+d.rows.length.toLocaleString()+' items with a UPC</b> in “'+esc(d.name)+'” · cost columns: '+d.costCols.map(c=>'<b>'+esc(c)+'</b>').join(', ')
+    // no header row (a pasted web order form): show the first items so a wrong read is plain before any tokens are spent
+    +(d.guessed?'<div style="margin-top:6px;font-size:12.5px"><b>No header row</b>, so each item was read from its UPC. Check the first few:'+d.rows.slice(0,3).map(r=>'<div class="hint">• '+esc(r.name||'(no name)')+' · UPC '+esc(r.upc)+(r.item?' · #'+esc(r.item):'')+' · '+(r.costs&&r.costs.Price!=null?'$'+r.costs.Price.toFixed(2):'no price')+'</div>').join('')+'</div>':'')
     +'<div class="hint" style="margin-top:4px">Each UPC is found on Amazon first (free), then each listing found is read from Keepa: about 1 token a listing, so roughly '+d.rows.length.toLocaleString()+'–'+Math.round(d.rows.length*1.5).toLocaleString()+' tokens. Keepa waits for tokens when it runs low; it keeps going if you leave the page.</div>'
     +'<div style="margin-top:8px"><button class="action" onclick="pcStart()" style="background:#008296">Check on Amazon →</button></div></div>';
 }
