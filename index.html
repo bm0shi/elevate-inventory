@@ -4417,7 +4417,9 @@ function pcStart(){
 function pcSet(k,v){ _pcF[k]=v; pcSave(); renderPriceCheck(); }
 function pcRows(){
   const d=(_pc&&_pc.data)||{}, col=_pcF.cost&&(d.costCols||[]).includes(_pcF.cost)?_pcF.cost:(d.costCols||[])[(d.costCols||[]).length-1];
-  const rows=(d.rows||[]).map(r=>Object.assign({},r,{cost:(r.costs||{})[col], p:(r.byCost||{})[col]||null}));
+  // a multipack listing's cost is the list price × the pack (owner 12/1); byCost carries it
+  const rows=(d.rows||[]).map(r=>{ const b=(r.byCost||{})[col]||null, c0=(r.costs||{})[col];
+    return Object.assign({},r,{unitCost:c0, cost:b&&b.cost!=null?b.cost:(c0!=null?c0*(r.mult||1):c0), p:b}); });
   return {d, col, rows};
 }
 function pcShown(rows){
@@ -4463,7 +4465,9 @@ function renderPriceCheck(){
         const why=!r.found?'not on Amazon':r.price==null?'no price on Amazon':r.fba==null?'no FBA fee from Keepa':'';
         return '<tr style="border-top:1px solid #eef2f6">'
           +'<td style="padding:7px 6px;text-align:left;max-width:340px"><div style="font-weight:700">'+(r.found?amzLinkSized(r.asin, r.title||r.name):esc(r.name))+'</div><div class="hint" style="font-size:11.5px">List: '+esc(r.name)+(r.section?' · '+esc(r.section):'')+(r.casePack?' · case '+r.casePack:'')+'</div>'
-            +(r.pack>1?'<div style="font-size:11.5px;color:#b45309;font-weight:700">⚠ Listing looks like a pack of '+r.pack+': the cost is per unit</div>':'')+(r.others?'<div class="hint" style="font-size:11.5px">+'+r.others+' other listing'+(r.others===1?'':'s')+' with this UPC</div>':'')+(r.amazonSelling?'<div style="font-size:11.5px;color:#b45309;font-weight:700">Amazon sells it</div>':'')+'</td>'
+            +(r.mult>1?'<div style="font-size:11.5px;color:#2563a8;font-weight:700">📦 Pack of '+r.pack+': cost = '+r.mult+' × '+m2(r.unitCost)+(r.rowPack>1?' (the list item is a '+r.rowPack+' pk)':'')+'</div>'
+              :r.packOdd?'<div style="font-size:11.5px;color:#b45309;font-weight:700">⚠ Listing is a pack of '+r.pack+', the list item a '+r.rowPack+' pk: cost not multiplied, check it</div>'
+              :r.pack>1&&r.mult==null?'<div style="font-size:11.5px;color:#b45309;font-weight:700">⚠ Listing looks like a pack of '+r.pack+': run the check again to price it as '+r.pack+' units</div>':'')+(r.others?'<div class="hint" style="font-size:11.5px">+'+r.others+' other listing'+(r.others===1?'':'s')+' with this UPC</div>':'')+(r.amazonSelling?'<div style="font-size:11.5px;color:#b45309;font-weight:700">Amazon sells it</div>':'')+'</td>'
           +'<td style="padding:7px 6px;text-align:center;font-family:monospace;font-size:11.5px">'+esc(r.upc)+(r.asin?'<br><span class="idchip" style="cursor:pointer;color:#008296" onclick="copyText(\''+esc(r.asin)+'\')" title="Copy">'+esc(r.asin)+'</span>':'')+'</td>'
           +'<td style="text-align:center">'+m2(r.cost)+'</td><td style="text-align:center">'+m2(r.price)+'</td>'
           +'<td style="text-align:center" title="'+(r.found&&r.price!=null?esc('Referral '+(r.referralPct||15)+'% '+(r.refEst?'(est.) ':'')+'= $'+(r.referral||0).toFixed(2)+(r.fba!=null?' · FBA $'+r.fba.toFixed(2):' · FBA fee unknown')+(d.other?' · your own $'+Number(d.other).toFixed(2):'')):'')+'">'+(pr?m2(r.price-pr.profit-r.cost):(why?'<span class="hint">'+esc(why)+'</span>':'—'))+'</td>'
@@ -4478,8 +4482,8 @@ function renderPriceCheck(){
 function pcCopyAsins(){ const {rows}=pcRows(); const a=[...new Set(pcShown(rows).map(r=>r.asin).filter(Boolean))]; if(!a.length){ toast('No ASINs to copy'); return; } copyText(a.join('\n')); }
 function pcCsv(){
   const {d, col, rows}=pcRows(), q=v=>{ v=v==null?'':String(v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }, f=v=>v==null?'':Number(v).toFixed(2);
-  const L=[['Item (list)','Section','UPC','ASIN','Amazon title','Case pack',col,'Amazon price','Referral','FBA fee','Profit / unit','Margin %','ROI %','Sells / mo','Sellers','Amazon sells','Our share / mo','Profit / mo','Rank'].map(q).join(',')];
-  for(const r of pcShown(rows)) L.push([r.name,r.section,r.upc,r.asin||'',r.title||'',r.casePack||'',f(r.cost),f(r.price),f(r.referral),f(r.fba),r.p?f(r.p.profit):'',r.p?Math.round(r.p.margin*100):'',r.p?Math.round(r.p.roi*100):'',r.perMo==null?'':Math.round(r.perMo),r.sellers==null?'':r.sellers,r.found?(r.amazonSelling?'yes':'no'):'',r.ourMo==null?'':Math.round(r.ourMo),r.p&&r.p.profitMo!=null?f(r.p.profitMo):'',r.rank||''].map(q).join(','));
+  const L=[['Item (list)','Section','UPC','ASIN','Amazon title','Case pack','Amazon pack of',col+' each',col+' for the listing','Amazon price','Referral','FBA fee','Profit / unit','Margin %','ROI %','Sells / mo','Sellers','Amazon sells','Our share / mo','Profit / mo','Rank'].map(q).join(',')];
+  for(const r of pcShown(rows)) L.push([r.name,r.section,r.upc,r.asin||'',r.title||'',r.casePack||'',r.pack>1?r.pack:'',f(r.unitCost),f(r.cost),f(r.price),f(r.referral),f(r.fba),r.p?f(r.p.profit):'',r.p?Math.round(r.p.margin*100):'',r.p?Math.round(r.p.roi*100):'',r.perMo==null?'':Math.round(r.perMo),r.sellers==null?'':r.sellers,r.found?(r.amazonSelling?'yes':'no'):'',r.ourMo==null?'':Math.round(r.ourMo),r.p&&r.p.profitMo!=null?f(r.p.profitMo):'',r.rank||''].map(q).join(','));
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['﻿'+L.join('\r\n')],{type:'text/csv'})); a.download=(d.name||'price-list')+' - Amazon check.csv'; document.body.appendChild(a); a.click(); a.remove();
 }
 function bfPoll(){ clearTimeout(_bfPoll); _bfPoll=setTimeout(()=>{ ownerApi('/api/brand-finder').then(d=>{ if(d&&d.ok){ window._bf=d; renderBrands(); if(d.job&&d.job.running) bfPoll(); else toast(d.job&&d.job.error?'Brand Finder stopped: '+d.job.error:'Brand Finder done',!!(d.job&&d.job.error)); } }).catch(()=>bfPoll()); }, 4000); }

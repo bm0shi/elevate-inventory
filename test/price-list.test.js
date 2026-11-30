@@ -47,8 +47,8 @@ test('profit after Amazon fees: referral % (15% when unknown, $0.30 minimum) + F
   assert.equal(L.profitFor(1, {}).price, null);
 });
 
-test('a row is scored against its best-selling listing, per cost column; packs are flagged', () => {
-  const row = { upc: '074764383693', costs: { Dealer: 3.59, Volume: 2.8 } };
+test('a row is scored against its best-selling listing, per cost column; a pack costs the price × the pack', () => {
+  const row = { upc: '074764383693', name: 'Nourish Lashes 750', costs: { Dealer: 3.59, Volume: 2.8 } };
   const listings = [
     { asin: 'B0SLOW', k: { asin: 'B0SLOW', title: 'Lashes 750', newFbaPrice: 9, referralPct: 15, pickPackFee: 3, monthlySold: 50, offerCount: 4 } },
     { asin: 'B0FAST', k: { asin: 'B0FAST', title: 'Lashes 750, Pack of 4', newFbaPrice: 12, referralPct: 15, pickPackFee: 3.2, monthlySold: 300, offerCount: 5 } },
@@ -57,9 +57,20 @@ test('a row is scored against its best-selling listing, per cost column; packs a
   assert.equal(s.asin, 'B0FAST');
   assert.equal(s.others, 1);
   assert.equal(s.pack, 4);
-  assert.equal(+s.byCost.Volume.profit.toFixed(2), +(12 - 1.8 - 3.2 - 2.8).toFixed(2));
+  assert.equal(s.mult, 4);
+  // owner 12/1: a Pack of 4 costs 4 × the single's price
+  assert.equal(+s.byCost.Volume.cost.toFixed(2), 11.2);
+  assert.equal(+s.byCost.Volume.profit.toFixed(2), +(12 - 1.8 - 3.2 - 4 * 2.8).toFixed(2));
   assert.equal(+s.ourMo.toFixed(1), 50);                       // 300 a month ÷ (5 sellers + us)
   assert.equal(L.scoreRow(row, [], 0).found, false);
   assert.equal(L.packOf('Ardell Naked Lashes 420, 4 Pairs'), 1);
   assert.equal(L.packOf('Clubman Powder 4 oz (2 Pack)'), 2);
+  // pieces in one box are not packs (Ardell Press On … 30 ct)
+  assert.equal(L.packOf('Ardell Press On Naked 420, 30 Count'), 1);
+  assert.equal(L.packOf('Press On Wispies 30 ct'), 1);
+  // the row's own pack: a 2 Pk item on a 2 Pack listing is the same box; on a 4 Pack, two of them
+  assert.deepEqual(L.packMult('Lash Contour 371 2 Pk Elongate', 'Ardell Lash Contour 371, 2 Pack'), { pack: 2, rowPack: 2, mult: 1, odd: false });
+  assert.deepEqual(L.packMult('Lash Contour 371 2 Pk Elongate', 'Ardell Lash Contour 371 (4 Pack)'), { pack: 4, rowPack: 2, mult: 2, odd: false });
+  assert.deepEqual(L.packMult('Lash Contour 371 2 Pk Elongate', 'Ardell Lash Contour 371, Pack of 3'), { pack: 3, rowPack: 2, mult: 1, odd: true });
+  assert.deepEqual(L.packMult('Nourish Lashes 750', 'Ardell Nourish Lashes 750'), { pack: 1, rowPack: 1, mult: 1, odd: false });
 });
