@@ -4381,7 +4381,7 @@ function loadBrands(){
 // catalog) and reads them from Keepa (about 1 token a listing); the result is
 // saved, and the cost column, extra cost and filters change here with no new run.
 let _pc=null, _pcRead=null, _pcPoll=null;
-const _pcF=(()=>{ const d={cost:'',minProfit:'',minRoi:'',hideNotFound:true,hideAmz:false,q:''}; try{ return Object.assign(d, JSON.parse(localStorage_get('pcFilters')||'{}')); }catch(e){ return d; } })();
+const _pcF=(()=>{ const d={cost:'',minProfit:'',minRoi:'',hideNotFound:true,hideAmz:false,hideOdd:false,showRemoved:false,q:''}; try{ return Object.assign(d, JSON.parse(localStorage_get('pcFilters')||'{}')); }catch(e){ return d; } })();
 function pcSave(){ try{ localStorage_set('pcFilters', JSON.stringify(_pcF)); }catch(e){} }
 function loadPriceCheck(){
   ownerApi('/api/price-check').then(d=>{ if(!d||d.ok===false){ document.getElementById('pcBody').innerHTML='<div class="hint" style="color:#c0392b;padding:16px">'+esc((d&&d.error)||'Could not load.')+'</div>'; return; }
@@ -4422,13 +4422,23 @@ function pcRows(){
   // a multipack listing's cost is the list price × the pack (owner 12/1); byCost carries it
   const rows=(d.rows||[]).map(r=>{ const b=(r.byCost||{})[col]||null, c0=(r.costs||{})[col];
     return Object.assign({},r,{unitCost:c0, cost:b&&b.cost!=null?b.cost:(c0!=null?c0*(r.mult||1):c0), p:b}); });
-  return {d, col, rows};
+  // removed lines (wrong matches, owner 12/1) leave every count, the CSV and the ASIN copy
+  const nRemoved=rows.filter(r=>r.removed).length;
+  return {d, col, rows:_pcF.showRemoved?rows:rows.filter(r=>!r.removed), nRemoved};
+}
+function pcRemove(upc, removed){
+  ownerApi('/api/price-check/remove',{method:'POST',body:JSON.stringify({upcs:[upc], removed})}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Not changed',true); return; }
+    const r=((_pc&&_pc.data&&_pc.data.rows)||[]).find(x=>String(x.upc)===String(upc)); if(r) r.removed=removed;
+    toast(removed?'Line removed':'Line restored'); renderPriceCheck();
+  }).catch(e=>toast(e.message||'Not changed',true));
 }
 function pcShown(rows){
   const minP=_pcF.minProfit===''?null:Number(_pcF.minProfit), minR=_pcF.minRoi===''?null:Number(_pcF.minRoi)/100, q=String(_pcF.q||'').toLowerCase();
   return rows.filter(r=>{
     if(_pcF.hideNotFound && !r.found) return false;
     if(_pcF.hideAmz && r.amazonSelling) return false;
+    if(_pcF.hideOdd && r.mismatch) return false;
     if(minP!=null && !(r.p && r.p.profit>=minP)) return false;
     if(minR!=null && !(r.p && r.p.roi>=minR)) return false;
     if(q && !((r.name+' '+(r.title||'')+' '+r.upc+' '+(r.asin||'')+' '+(r.section||'')).toLowerCase().includes(q))) return false;
@@ -4437,7 +4447,7 @@ function pcShown(rows){
 }
 function renderPriceCheck(){
   const el=document.getElementById('pcBody'); if(!el) return;
-  const J=(_pc&&_pc.job)||{}, {d, col, rows}=pcRows();
+  const J=(_pc&&_pc.job)||{}, {d, col, rows, nRemoved}=pcRows();
   const m2=v=>v==null?'—':(v<0?'−$':'$')+Math.abs(v).toFixed(2), n0=v=>v==null?'—':Math.round(v).toLocaleString(), pct=v=>v==null?'—':Math.round(v*100)+'%';
   let h='<div class="box"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><b style="font-size:18px">🧾 Price List Check</b><span class="hint">A distributor\'s price list → each item on Amazon, and the profit per unit after Amazon\'s fees</span></div>'
     +'<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin-top:12px">'
@@ -4459,14 +4469,17 @@ function renderPriceCheck(){
       +'<label class="hint" style="font-weight:800">ROI ≥ <input type="number" step="5" value="'+esc(_pcF.minRoi)+'" placeholder="any" onchange="pcSet(\'minRoi\',this.value)" style="width:84px;padding:6px">%</label>'
       +'<label class="hint"><input type="checkbox" '+(_pcF.hideNotFound?'checked':'')+' onchange="pcSet(\'hideNotFound\',this.checked)"> Hide not on Amazon</label>'
       +'<label class="hint"><input type="checkbox" '+(_pcF.hideAmz?'checked':'')+' onchange="pcSet(\'hideAmz\',this.checked)"> Hide where Amazon sells</label>'
+      +'<label class="hint" title="The Amazon listing found for the UPC shares no word with the price list\'s name (a wrong barcode on Amazon)"><input type="checkbox" '+(_pcF.hideOdd?'checked':'')+' onchange="pcSet(\'hideOdd\',this.checked)"> Hide name mismatches ('+rows.filter(r=>r.mismatch&&!r.removed).length+')</label>'
+      +(nRemoved?'<label class="hint"><input type="checkbox" '+(_pcF.showRemoved?'checked':'')+' onchange="pcSet(\'showRemoved\',this.checked)"> Show '+nRemoved+' removed</label>':'')
       +'<input placeholder="Find…" value="'+esc(_pcF.q)+'" oninput="_pcF.q=this.value;clearTimeout(window._pcQ);window._pcQ=setTimeout(()=>{pcSave();renderPriceCheck();},300)" style="flex:1;min-width:140px;padding:6px 10px">'
       +'<button class="mini" onclick="pcCopyAsins()">📋 Copy '+list.filter(r=>r.asin).length+' ASINs</button><button class="mini" onclick="pcCsv()">⬇ CSV</button></div>'
-      +'<table style="width:100%;border-collapse:collapse;margin-top:10px;font-size:13px"><thead><tr>'+T('name','Item')+'<th>UPC / ASIN</th>'+T('cost',esc(col||'Cost'))+T('price','Amazon price')+T('fees',d.other?'Fees + your $'+Number(d.other).toFixed(2):'Amazon fees')+T('profit','Profit / unit')+T('margin','Margin')+T('roi','ROI')+T('mo','Sells / mo')+T('sellers','Sellers')+T('our','Our share / mo')+T('pmo','Profit / mo')+T('rank','Rank')+'</tr></thead><tbody>'
+      +'<table style="width:100%;border-collapse:collapse;margin-top:10px;font-size:13px"><thead><tr>'+T('name','Item')+'<th>UPC / ASIN</th>'+T('cost',esc(col||'Cost'))+T('price','Amazon price')+T('fees',d.other?'Fees + your $'+Number(d.other).toFixed(2):'Amazon fees')+T('profit','Profit / unit')+T('margin','Margin')+T('roi','ROI')+T('mo','Sells / mo')+T('sellers','Sellers')+T('our','Our share / mo')+T('pmo','Profit / mo')+T('rank','Rank')+'<th></th></tr></thead><tbody>'
       +list.map(r=>{
         const pr=r.p, pc=pr?(pr.profit>0?'#1e8449':'#c0392b'):'#8a97a6';
         const why=!r.found?'not on Amazon':r.price==null?'no price on Amazon':r.fba==null?'no FBA fee from Keepa':'';
-        return '<tr style="border-top:1px solid #eef2f6">'
+        return '<tr style="border-top:1px solid #eef2f6'+(r.removed?';opacity:.45':'')+'">'
           +'<td style="padding:7px 6px;text-align:left;max-width:340px"><div style="font-weight:700">'+(r.found?amzLinkSized(r.asin, r.title||r.name):esc(r.name))+'</div><div class="hint" style="font-size:11.5px">List: '+esc(r.name)+(r.section?' · '+esc(r.section):'')+(r.casePack?' · case '+r.casePack:'')+'</div>'
+            +(r.mismatch?'<div style="font-size:11.5px;color:#b42318;font-weight:700">⚠ Amazon\'s listing doesn\'t match the list\'s name: likely a wrong barcode on Amazon</div>':'')
             +(r.mult>1?'<div style="font-size:11.5px;color:#2563a8;font-weight:700">📦 Pack of '+r.pack+': cost = '+r.mult+' × '+m2(r.unitCost)+(r.rowPack>1?' (the list item is a '+r.rowPack+' pk)':'')+'</div>'
               :r.packOdd?'<div style="font-size:11.5px;color:#b45309;font-weight:700">⚠ Listing is a pack of '+r.pack+', the list item a '+r.rowPack+' pk: cost not multiplied, check it</div>'
               :r.pack>1&&r.mult==null?'<div style="font-size:11.5px;color:#b45309;font-weight:700">⚠ Listing looks like a pack of '+r.pack+': run the check again to price it as '+r.pack+' units</div>':'')+(r.others?'<div class="hint" style="font-size:11.5px">+'+r.others+' other listing'+(r.others===1?'':'s')+' with this UPC</div>':'')+(r.amazonSelling?'<div style="font-size:11.5px;color:#b45309;font-weight:700">Amazon sells it</div>':'')+'</td>'
@@ -4475,8 +4488,9 @@ function renderPriceCheck(){
           +'<td style="text-align:center" title="'+(r.found&&r.price!=null?esc('Referral '+(r.referralPct||15)+'% '+(r.refEst?'(est.) ':'')+'= $'+(r.referral||0).toFixed(2)+(r.fba!=null?' · FBA $'+r.fba.toFixed(2):' · FBA fee unknown')+(d.other?' · your own $'+Number(d.other).toFixed(2):'')):'')+'">'+(pr?m2(r.price-pr.profit-r.cost):(why?'<span class="hint">'+esc(why)+'</span>':'—'))+'</td>'
           +'<td style="text-align:center;font-weight:900;color:'+pc+'">'+(pr?m2(pr.profit):'—')+'</td><td style="text-align:center">'+(pr?pct(pr.margin):'—')+'</td><td style="text-align:center">'+(pr?pct(pr.roi):'—')+'</td>'
           +'<td style="text-align:center">'+n0(r.perMo)+(r.perMoEst?'<span class="hint"> ≈</span>':'')+'</td><td style="text-align:center">'+n0(r.sellers)+'</td><td style="text-align:center">'+n0(r.ourMo)+'</td>'
-          +'<td style="text-align:center;font-weight:800">'+(pr&&pr.profitMo!=null?m2(pr.profitMo):'—')+'</td><td style="text-align:center" class="hint">'+n0(r.rank)+'</td></tr>';
-      }).join('')+(list.length?'':'<tr><td colspan="13" class="hint" style="padding:14px;text-align:center">Nothing matches these filters.</td></tr>')+'</tbody></table>'
+          +'<td style="text-align:center;font-weight:800">'+(pr&&pr.profitMo!=null?m2(pr.profitMo):'—')+'</td><td style="text-align:center" class="hint">'+n0(r.rank)+'</td>'
+          +'<td style="text-align:center">'+(r.removed?'<button class="mini" onclick="pcRemove(\''+esc(r.upc)+'\',false)" title="Put this line back">↩ Restore</button>':'<button onclick="pcRemove(\''+esc(r.upc)+'\',true)" title="Remove this line (a wrong match)" style="all:unset;cursor:pointer;padding:4px 8px;border-radius:6px;color:#b42318;font-weight:800;font-size:15px">✕</button>')+'</td></tr>';
+      }).join('')+(list.length?'':'<tr><td colspan="14" class="hint" style="padding:14px;text-align:center">Nothing matches these filters.</td></tr>')+'</tbody></table>'
       +'<div class="hint" style="margin-top:8px">Amazon price = the lowest FBA offer now, else the Buy Box / lowest new offer. Amazon fees = the listing\'s referral % (15% if unknown, at least $0.30) + its FBA fee (Keepa)'+(d.other?' + your extra cost':'')+'. Sells / mo = Amazon\'s "bought in past month" (a floor), ≈ = from sales-rank drops. Our share = an even split with the sellers already there, plus us; Profit / mo = that × profit per unit. Check the pack size before buying: a UPC can sit on a multipack listing.</div></div>';
   }
   el.innerHTML=h;

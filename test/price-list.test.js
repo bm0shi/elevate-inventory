@@ -94,3 +94,12 @@ test('a pasted list with no header, one value per line, is read item by item fro
   assert.equal(L.readPriceList(Buffer.from(csv), 'x.csv').guessed, undefined);
   assert.throws(() => L.readPriceList(Buffer.from('hello\nworld\n'), 'x.txt'), /No UPC column/);
 });
+
+test('a listing that shares no word with the price list\'s name is a mismatch (owner 12/1: dog food on a shampoo UPC)', () => {
+  assert.equal(L.nameMatch("Woody's Daily Shampoo – 12 fl oz", 'Purina Dog Chow Complete Adult Dry Dog Food, 18.5 lb'), false);
+  assert.equal(L.nameMatch("Woody's Daily Shampoo – 12 fl oz", "Woody's Daily Shampoo for Men, 12 Fl Oz"), true);
+  assert.equal(L.nameMatch('Nourish Lashes 750', 'Ardell Nourish Lash 750, 1 Pair'), true);     // plural and model number
+  assert.equal(L.nameMatch('Corset 505', 'Ardell Strip Lashes Corset #505'), true);
+  assert.equal(L.nameMatch('Corset 505', 'Pack of 4, 12 oz'), null);                          // nothing to compare: no verdict
+  assert.equal(L.nameMatch('', 'Anything'), null);
+});
