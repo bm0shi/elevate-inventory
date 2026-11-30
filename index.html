@@ -2973,9 +2973,20 @@ function ss3p(asin){
   if(a&&a.sold>0) return {v:a.sold, t:'Average of the '+a.nSold+' other seller'+(a.nSold===1?'':'s')+' with a Smart Scout file that sell it'};
   return null;
 }
+// No 3P avg: say why (owner 11/30: "Amazon says 400 sold per month, hard to
+// believe the 3P avg is ZERO"). s = the few words in the cell, t = the tooltip.
+function ss3pWhy(asin){
+  const w=ssAvg&&ssAvg.why&&ssAvg.why[asin]; if(!w) return null;
+  const u=w.units?'~'+Math.round(w.units).toLocaleString()+'/mo':'';
+  if(w.k==='amazon') return {s:'Amazon '+w.pct+'%', t:'Amazon itself wins the Buy Box '+w.pct+'% of the time (Keepa), so third-party sellers share almost none of the listing\'s '+u+' sales.'};
+  if(w.k==='nosales') return {s:'no sales data', t:'Keepa and Smart Scout have no monthly sales figure for this listing yet.'};
+  if(w.k==='nosellers') return {s:'no seller count', t:'The listing sells '+u+(w.pct!=null?' (Amazon wins the Buy Box '+w.pct+'%)':'')+', but Keepa has no third-party seller or offer count to divide it by.'};
+  return {s:'no Keepa data', t:'Keepa hasn\'t been pulled for this listing yet (Admin → Market Data). Every catalog product is included from the next pull.'};
+}
 // The 3P average, with each seller's own figure under it (owner 10/23).
 function ssAvgHtml(asin){
-  const a=ssAvg&&ssAvg.avg&&ssAvg.avg[asin], s3=ss3p(asin); if(!s3) return '—';
+  const a=ssAvg&&ssAvg.avg&&ssAvg.avg[asin], s3=ss3p(asin);
+  if(!s3){ const w=ss3pWhy(asin); return w?'<span title="'+esc(w.t)+'" style="font-size:11px;font-weight:700;color:#8a6d1f">'+esc(w.s)+'</span>':'—'; }
   const by=Object.entries((a&&a.by)||{}).sort((x,y)=>y[1]-x[1]);
   return '<span title="'+esc(s3.t)+'">~'+Math.round(s3.v).toLocaleString()+'</span>'+(by.length?'<div style="font-size:10.5px;font-weight:600;color:#5a6472;line-height:1.3;margin-top:2px">'+by.map(([k,v])=>esc(k)+' '+v.toLocaleString()).join(' · ')+'</div>':'');
 }

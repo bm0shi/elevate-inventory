@@ -480,7 +480,8 @@
       const R = typeof demandRate === 'function' ? demandRate(r.asin, r.sold) : { mo: 0 }, tot = r.at + r.way;
       const cover = R.mo > 0 ? tot / (R.mo / 30) : null;
       return '<td data-l="We sold 30d" class="bs g1' + (sold ? '' : ' z') + '" title="' + E('Our own units sold, the last 30 days' + (r.sold != null ? ' · whole listing (all sellers, Keepa) ~' + n0(r.sold) + '/mo' : '')) + '">' + (sold == null ? '…' : n0(sold)) + '</td>' +
-        '<td data-l="3P avg / mo" class="bs' + (s3 ? '' : ' z') + '"' + (s3 ? ' title="' + E(s3.t) + '"' : '') + '>' + (s3 ? '~' + n0(s3.v) : '—') + '</td>' +
+        (s3 ? '<td data-l="3P avg / mo" class="bs" title="' + E(s3.t) + '">~' + n0(s3.v) + '</td>'
+          : (W => '<td data-l="3P avg / mo" class="bs z"' + (W ? ' title="' + E(W.t) + '"><span style="font-size:11.5px;font-weight:700;color:#8a6d1f">' + E(W.s) + '</span>' : '>—') + '</td>')(typeof ss3pWhy === 'function' ? ss3pWhy(r.asin) : null)) +
         num(r.at, 'At Amazon', 'ba g1') + num(r.way, 'On the way', 'ba') + num(tot, 'Total', 'ba') +
         '<td data-l="FBA cover" class="g1 ' + heat(cover) + '"' + (R.note ? ' title="' + E(R.note) + '"' : '') + '>' + coverBadge(cover) + '</td>';
     };

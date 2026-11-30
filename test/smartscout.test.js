@@ -127,3 +127,17 @@ test('allSellersAvg: the pie split over every 3P seller, not just the ones with 
   assert.equal(allSellersAvg(null, { monthlySold: 0, buyBoxWinners3P: 2 }), null);
   assert.equal(allSellersAvg(null, {}), null);
 });
+
+test('whyNo3P names why a listing has no 3P avg (owner 11/30: 400 sold/mo, 3P avg blank)', () => {
+  const { whyNo3P, allSellersAvg } = require('../lib/smartscout');
+  // Amazon holds the Buy Box: 400/mo, but third-party sellers share none of it
+  const k = { monthlySold: 400, amazonBuyBoxPct: 100, offerCount: 6 };
+  assert.ok(!(allSellersAvg(null, k) && allSellersAvg(null, k).avg > 0));
+  assert.deepStrictEqual(whyNo3P(null, k), { k: 'amazon', pct: 100, units: 400 });
+  // sales known, no seller or offer count to divide by
+  assert.strictEqual(allSellersAvg(null, { monthlySold: 400 }), null);
+  assert.deepStrictEqual(whyNo3P(null, { monthlySold: 400 }), { k: 'nosellers', units: 400, pct: null });
+  // Keepa pulled it but has no monthly sales; nothing pulled at all
+  assert.deepStrictEqual(whyNo3P(null, { monthlySold: null, offerCount: 3 }), { k: 'nosales' });
+  assert.deepStrictEqual(whyNo3P(undefined, undefined), { k: 'nodata' });
+});

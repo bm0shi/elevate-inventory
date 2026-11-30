@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'transit-1189';
+const BUILD_ID = 'why3p-1190';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -8115,6 +8115,11 @@ async function runMarketDataPull(onProgress, opts = {}) {
     const cr = await pool.query('SELECT asin FROM inv_products');
     for (const r of cr.rows) carried.add(r.asin);
   } catch(e) {}
+  // Every product in the catalog is pulled too, not only keepa_asins.json's
+  // fixed list: one added later (a new supplier's item, a pack listing) never
+  // got Keepa numbers, so its 3P avg and rank stayed blank (owner 11/30).
+  // Only real ASINs: Keepa has nothing for a test or placeholder key.
+  asins = [...new Set(asins.concat([...carried].filter(a => /^B0[A-Z0-9]{8}$/.test(a))))];
 
   // ---- decide what actually needs pulling ----
   const now = Date.now();
@@ -9179,7 +9184,7 @@ app.get('/api/ss-avg', auth, async (req, res) => {
   // listings showed — and an offer that doesn't move made it ~0. Shown as
   // "3P avg" on Pending Prep and Prepped & Ready; avg stays for the screens
   // and forecasts that read it.
-  const all = {};
+  const all = {}, why = {};
   try {
     const mktC = (await pool.query("SELECT data FROM inv_cache WHERE cache_key='market_data'")).rows[0];
     const mkt = {}; for (const m of ((mktC && mktC.data) || [])) mkt[m.asin] = m;
@@ -9193,8 +9198,11 @@ app.get('/api/ss-avg', auth, async (req, res) => {
       const r = smartscout.allSellersAvg(ss, mkt[a], { bbSum, sellersSeen: seen });
       if (r && r.avg > 0) all[a] = { avg: Math.round(r.avg * 10) / 10, sellers: r.sellers, pie: Math.round(r.pie), src: r.src };
     }
+    // why: for each listing we carry that has no 3P avg, the reason, so the
+    // cell says it instead of a bare dash (owner 11/30).
+    for (const a of carried) if (!all[a]) why[a] = smartscout.whyNo3P(ssBrand[a], mkt[a]);
   } catch (e) { console.error('[ss-avg] all-sellers average failed:', e.message); }
-  res.json({ ok: true, avg, all, sellers: others.map(sl => sl.abbr) });
+  res.json({ ok: true, avg, all, why, sellers: others.map(sl => sl.abbr) });
 });
 // Our real units per listing over the same 30 days as the SmartScout figures
 // beside it (ourLast30), for Pending Prep's "You sold" column. Owner-approved
