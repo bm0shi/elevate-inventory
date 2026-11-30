@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'pcremove-1193';
+const BUILD_ID = 'pclists-1194';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -7631,14 +7631,41 @@ app.post('/api/price-check/start', ownerAuth, async (req, res) => {
         return { ...r, ...priceList.scoreRow(r, listings, other), onAmazon: (byCode[r.upc] || []).length };
       });
       priceJob.done = rows.length;
-      await saveCache('price_check', { at: new Date().toISOString(), name, costCols, other, rows: out, keepaFailed: (k.failed || []).length });
+      // Added to what's saved, not in place of it (owner 12/1: "when i add
+      // stuff to the list it deletes the previous items"). A list checked
+      // again under the same name replaces only its own lines.
+      const at = new Date().toISOString();
+      await withTx(async (db) => {
+        const cur = (await db.query("SELECT data FROM inv_cache WHERE cache_key='price_check' FOR UPDATE")).rows[0];
+        const next = priceList.checkAdd(cur && cur.data, { name, at, other, costCols, count: out.length, keepaFailed: (k.failed || []).length }, out);
+        await db.query(`INSERT INTO inv_cache(cache_key, data, updated_at) VALUES('price_check', $1, now())
+          ON CONFLICT (cache_key) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`, [JSON.stringify(next)]);
+      });
       priceJob.step = 'Done';
     } catch (e) { priceJob.error = e.message; priceJob.step = 'Stopped'; }
     finally { priceJob.running = false; }
   })();
 });
+const { checkLists: priceCheckLists, checkPack: priceCheckPack } = priceList;
+// Delete one list, one brand (Amazon's brand on the listing found) or all of it.
+app.post('/api/price-check/delete', ownerAuth, async (req, res) => {
+  const b = req.body || {};
+  if (priceJob.running) return res.status(409).json({ ok: false, error: 'A check is running. Delete when it finishes.' });
+  if (!b.all && !b.list && !b.brand) return res.status(400).json({ ok: false, error: 'Pick a list or a brand.' });
+  const removed = await withTx(async (db) => {
+    const cur = (await db.query("SELECT data FROM inv_cache WHERE cache_key='price_check' FOR UPDATE")).rows[0];
+    const old = priceCheckLists(cur && cur.data);
+    const gone = r => b.all || (b.list && r.list === String(b.list)) || (b.brand && String(r.brand || '').toLowerCase() === String(b.brand).toLowerCase());
+    const keep = old.rows.filter(r => !gone(r));
+    if (keep.length === old.rows.length) return 0;
+    await db.query("UPDATE inv_cache SET data=$1, updated_at=now() WHERE cache_key='price_check'", [JSON.stringify(priceCheckPack(old.lists, keep))]);
+    return old.rows.length - keep.length;
+  });
+  res.json({ ok: true, removed });
+});
 app.get('/api/price-check', ownerAuth, async (req, res) => {
-  const d = ((await pool.query("SELECT data FROM inv_cache WHERE cache_key='price_check'")).rows[0] || {}).data || null;
+  const raw = ((await pool.query("SELECT data FROM inv_cache WHERE cache_key='price_check'")).rows[0] || {}).data || null;
+  const d = raw && Array.isArray(raw.rows) ? Object.assign({}, raw, priceCheckPack(priceCheckLists(raw).lists, priceCheckLists(raw).rows)) : raw;
   // a listing whose title shares no word with the list's name is flagged
   // (owner 12/1: dog food on a shampoo's UPC); worked out on read, so a run
   // saved before this is flagged too

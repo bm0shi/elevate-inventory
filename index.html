@@ -4381,7 +4381,7 @@ function loadBrands(){
 // catalog) and reads them from Keepa (about 1 token a listing); the result is
 // saved, and the cost column, extra cost and filters change here with no new run.
 let _pc=null, _pcRead=null, _pcPoll=null;
-const _pcF=(()=>{ const d={cost:'',minProfit:'',minRoi:'',hideNotFound:true,hideAmz:false,hideOdd:false,showRemoved:false,q:''}; try{ return Object.assign(d, JSON.parse(localStorage_get('pcFilters')||'{}')); }catch(e){ return d; } })();
+const _pcF=(()=>{ const d={cost:'',minProfit:'',minRoi:'',hideNotFound:true,hideAmz:false,hideOdd:false,showRemoved:false,q:'',list:'',brand:''}; try{ return Object.assign(d, JSON.parse(localStorage_get('pcFilters')||'{}')); }catch(e){ return d; } })();
 function pcSave(){ try{ localStorage_set('pcFilters', JSON.stringify(_pcF)); }catch(e){} }
 function loadPriceCheck(){
   ownerApi('/api/price-check').then(d=>{ if(!d||d.ok===false){ document.getElementById('pcBody').innerHTML='<div class="hint" style="color:#c0392b;padding:16px">'+esc((d&&d.error)||'Could not load.')+'</div>'; return; }
@@ -4406,12 +4406,24 @@ function pcGotRead(d){
     // no header row (a pasted web order form): show the first items so a wrong read is plain before any tokens are spent
     +(d.guessed?'<div style="margin-top:6px;font-size:12.5px"><b>No header row</b>, so each item was read from its UPC. Check the first few:'+d.rows.slice(0,3).map(r=>'<div class="hint">• '+esc(r.name||'(no name)')+' · UPC '+esc(r.upc)+(r.item?' · #'+esc(r.item):'')+' · '+(r.costs&&r.costs.Price!=null?'$'+r.costs.Price.toFixed(2):'no price')+'</div>').join('')+'</div>':'')
     +'<div class="hint" style="margin-top:4px">Each UPC is found on Amazon first (free), then each listing found is read from Keepa: about 1 token a listing, so roughly '+d.rows.length.toLocaleString()+'–'+Math.round(d.rows.length*1.5).toLocaleString()+' tokens. Keepa waits for tokens when it runs low; it keeps going if you leave the page.</div>'
-    +'<div style="margin-top:8px"><button class="action" onclick="pcStart()" style="background:#008296">Check on Amazon →</button></div></div>';
+    +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><label class="hint" style="font-weight:800">LIST NAME <input id="pcListName" value="'+esc(pcDefaultName(d))+'" style="padding:6px 8px;min-width:220px"></label>'
+    +'<button class="action" onclick="pcStart()" style="background:#008296">Check on Amazon →</button></div>'
+    +'<div class="hint" style="margin-top:4px">Added beside the lists already here. A list checked again under the same name replaces only its own lines.</div></div>';
+}
+// The name a new list goes in under (owner 12/1: lists are kept together now):
+// the file's name; a paste gets the brand most of its names start with + the date.
+function pcDefaultName(d){
+  if(d.name && d.name!=='Pasted list') return d.name;
+  const n={}; for(const r of d.rows||[]){ const w=String(r.name||'').split(/\s+/)[0]; if(w) n[w]=(n[w]||0)+1; }
+  const top=Object.entries(n).sort((a,b)=>b[1]-a[1])[0];
+  const day=new Date().toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  return (top&&top[1]>=(d.rows||[]).length*0.5?top[0]+' ':'')+'(pasted '+day+')';
 }
 function pcStart(){
   if(!_pcRead) return;
   const other=(document.getElementById('pcOther')||{}).value||0;
-  ownerApi('/api/price-check/start',{method:'POST',body:JSON.stringify({rows:_pcRead.rows, name:_pcRead.name, costCols:_pcRead.costCols, other})}).then(d=>{
+  const name=((document.getElementById('pcListName')||{}).value||'').trim()||pcDefaultName(_pcRead);
+  ownerApi('/api/price-check/start',{method:'POST',body:JSON.stringify({rows:_pcRead.rows, name, costCols:_pcRead.costCols, other})}).then(d=>{
     if(!d||d.ok===false){ toast((d&&d.error)||'Could not start',true); return; }
     toast(d.already?'A check is already running':'Checking '+d.total+' items on Amazon…'); _pcRead=null; loadPriceCheck();
   }).catch(e=>toast('Could not start: '+e.message,true));
@@ -4420,11 +4432,23 @@ function pcSet(k,v){ _pcF[k]=v; pcSave(); renderPriceCheck(); }
 function pcRows(){
   const d=(_pc&&_pc.data)||{}, col=_pcF.cost&&(d.costCols||[]).includes(_pcF.cost)?_pcF.cost:(d.costCols||[])[(d.costCols||[]).length-1];
   // a multipack listing's cost is the list price × the pack (owner 12/1); byCost carries it
-  const rows=(d.rows||[]).map(r=>{ const b=(r.byCost||{})[col]||null, c0=(r.costs||{})[col];
-    return Object.assign({},r,{unitCost:c0, cost:b&&b.cost!=null?b.cost:(c0!=null?c0*(r.mult||1):c0), p:b}); });
+  // lists side by side carry different cost columns (Ardell: Dealer / Salon / Volume; a paste: Price):
+  // a row without the column picked uses its own list's last one (costCol says which)
+  const rows=(d.rows||[]).map(r=>{ const cs=r.costs||{}, c=(col in cs)?col:Object.keys(cs).slice(-1)[0], b=(r.byCost||{})[c]||null, c0=cs[c];
+    return Object.assign({},r,{costCol:c, unitCost:c0, cost:b&&b.cost!=null?b.cost:(c0!=null?c0*(r.mult||1):c0), p:b}); })
+    .filter(r=>(!_pcF.list||r.list===_pcF.list)&&(!_pcF.brand||String(r.brand||'')===_pcF.brand));
   // removed lines (wrong matches, owner 12/1) leave every count, the CSV and the ASIN copy
   const nRemoved=rows.filter(r=>r.removed).length;
   return {d, col, rows:_pcF.showRemoved?rows:rows.filter(r=>!r.removed), nRemoved};
+}
+function pcDelete(what){
+  const msg=what.all?'Clear every list from the Price List Check?':what.list?'Delete the list “'+what.list+'” and all its lines?':'Delete every line whose Amazon brand is “'+what.brand+'”?';
+  if(!confirm(msg+'\n\nOnly the saved results go. Nothing else in the app changes.')) return;
+  ownerApi('/api/price-check/delete',{method:'POST',body:JSON.stringify(what)}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Not deleted',true); return; }
+    if(what.list&&_pcF.list===what.list) _pcF.list=''; if(what.brand) _pcF.brand=''; if(what.all){ _pcF.list=''; _pcF.brand=''; } pcSave();
+    toast('Deleted '+d.removed+' line'+(d.removed===1?'':'s')); loadPriceCheck();
+  }).catch(e=>toast(e.message||'Not deleted',true));
 }
 function pcRemove(upc, removed){
   ownerApi('/api/price-check/remove',{method:'POST',body:JSON.stringify({upcs:[upc], removed})}).then(d=>{
@@ -4462,7 +4486,17 @@ function renderPriceCheck(){
     const found=rows.filter(r=>r.found), shown=pcShown(rows), good=found.filter(r=>r.p&&r.p.profit>0);
     const st=sortState('pc','pmo',-1), get={name:r=>String(r.title||r.name||'').toLowerCase(), cost:r=>r.cost, price:r=>r.price, fees:r=>r.p?r.price-r.p.profit-r.cost:null, profit:r=>r.p?r.p.profit:null, margin:r=>r.p?r.p.margin:null, roi:r=>r.p?r.p.roi:null, mo:r=>r.perMo, sellers:r=>r.sellers, our:r=>r.ourMo, pmo:r=>r.p?r.p.profitMo:null, rank:r=>r.rank};
     const list=sortRows('pc', shown, get), T=(c,l,cls)=>sortTh('pc',c,l,'renderPriceCheck',cls);
-    h+='<div class="box" style="overflow-x:auto"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><b style="font-size:16px">'+esc(d.name||'Price list')+' · '+found.length+' of '+rows.length+' on Amazon · '+good.length+' profitable at '+esc(col||'')+'</b><span class="hint">checked '+new Date(d.at).toLocaleString()+(d.other?' · +$'+Number(d.other).toFixed(2)+' a unit of your own costs':'')+(d.keepaFailed?' · <span style="color:#b45309">'+d.keepaFailed+' Keepa batch(es) failed: check again</span>':'')+'</span></div>'
+    h+='<div class="box" style="overflow-x:auto"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><b style="font-size:16px">'+(_pcF.list?esc(_pcF.list):(d.lists||[]).length>1?(d.lists.length+' lists'):esc(((d.lists||[])[0]||{}).name||'Price list'))+(_pcF.brand?' · '+esc(_pcF.brand):'')+' · '+found.length+' of '+rows.length+' on Amazon · '+good.length+' profitable at '+esc(col||'')+'</b><span class="hint">last checked '+new Date(d.at).toLocaleString()+'</span></div>'
+      // the lists kept together (owner 12/1): tap one to see only it, ✕ deletes it; a brand can be picked and deleted the same way
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px"><span class="hint" style="font-weight:800">LISTS</span>'
+      +'<button class="mini" onclick="pcSet(\'list\',\'\')" style="'+(!_pcF.list?'background:#0d4450;color:#fff':'')+'">All</button>'
+      +(d.lists||[]).map(l=>'<span style="display:inline-flex;align-items:center;border:1px solid #d0d7e2;border-radius:999px;overflow:hidden;'+(_pcF.list===l.name?'background:#0d4450;color:#fff':'background:#fff')+'">'
+        +'<span onclick="pcSet(\'list\',\''+esc(String(l.name).replace(/'/g,"\\'"))+'\')" title="'+esc('Checked '+new Date(l.at).toLocaleString()+(l.other?' · +$'+Number(l.other).toFixed(2)+' a unit of your own costs':'')+(l.keepaFailed?' · '+l.keepaFailed+' Keepa batch(es) failed: check it again':''))+'" style="cursor:pointer;padding:5px 10px;font-size:12.5px;font-weight:700">'+esc(l.name)+' · '+l.count+(l.keepaFailed?' ⚠':'')+'</span>'
+        +'<span onclick="pcDelete({list:\''+esc(String(l.name).replace(/'/g,"\\'"))+'\'})" title="Delete this list" style="cursor:pointer;padding:5px 9px;border-left:1px solid #d0d7e2;color:'+(_pcF.list===l.name?'#ffd7d2':'#b42318')+';font-weight:800">✕</span></span>').join('')
+      +(()=>{ const bc={}; for(const r of (d.rows||[])) if(r.brand && (!_pcF.list||r.list===_pcF.list)) bc[r.brand]=(bc[r.brand]||0)+1; const B=Object.entries(bc).sort((a,b)=>a[0].localeCompare(b[0]));
+          return '<label class="hint" style="font-weight:800;margin-left:8px">BRAND <select onchange="pcSet(\'brand\',this.value)" style="padding:5px 8px;font-weight:700"><option value="">All brands</option>'+B.map(([b,n])=>'<option'+(b===_pcF.brand?' selected':'')+' value="'+esc(b)+'">'+esc(b)+' ('+n+')</option>').join('')+'</select></label>'
+            +(_pcF.brand?'<button class="mini" onclick="pcDelete({brand:_pcF.brand})" style="color:#b42318">🗑 Delete '+esc(_pcF.brand)+'</button>':''); })()
+      +'<button class="mini" onclick="pcDelete({all:true})" style="margin-left:auto;color:#b42318">Clear everything</button></div>'
       +'<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px">'
       +'<label class="hint" style="font-weight:800">COST <select onchange="pcSet(\'cost\',this.value)" style="padding:6px 8px;font-weight:700">'+(d.costCols||[]).map(c=>'<option'+(c===col?' selected':'')+'>'+esc(c)+'</option>').join('')+'</select></label>'
       +'<label class="hint" style="font-weight:800">PROFIT ≥ $<input type="number" step="0.5" value="'+esc(_pcF.minProfit)+'" placeholder="any" onchange="pcSet(\'minProfit\',this.value)" style="width:84px;padding:6px"></label>'
@@ -4484,7 +4518,7 @@ function renderPriceCheck(){
               :r.packOdd?'<div style="font-size:11.5px;color:#b45309;font-weight:700">⚠ Listing is a pack of '+r.pack+', the list item a '+r.rowPack+' pk: cost not multiplied, check it</div>'
               :r.pack>1&&r.mult==null?'<div style="font-size:11.5px;color:#b45309;font-weight:700">⚠ Listing looks like a pack of '+r.pack+': run the check again to price it as '+r.pack+' units</div>':'')+(r.others?'<div class="hint" style="font-size:11.5px">+'+r.others+' other listing'+(r.others===1?'':'s')+' with this UPC</div>':'')+(r.amazonSelling?'<div style="font-size:11.5px;color:#b45309;font-weight:700">Amazon sells it</div>':'')+'</td>'
           +'<td style="padding:7px 6px;text-align:center;font-family:monospace;font-size:11.5px">'+esc(r.upc)+(r.asin?'<br><span class="idchip" style="cursor:pointer;color:#008296" onclick="copyText(\''+esc(r.asin)+'\')" title="Copy">'+esc(r.asin)+'</span>':'')+'</td>'
-          +'<td style="text-align:center">'+m2(r.cost)+'</td><td style="text-align:center">'+m2(r.price)+'</td>'
+          +'<td style="text-align:center">'+m2(r.cost)+(r.costCol&&r.costCol!==col?'<div class="hint" style="font-size:10.5px">'+esc(r.costCol)+'</div>':'')+'</td><td style="text-align:center">'+m2(r.price)+'</td>'
           +'<td style="text-align:center" title="'+(r.found&&r.price!=null?esc('Referral '+(r.referralPct||15)+'% '+(r.refEst?'(est.) ':'')+'= $'+(r.referral||0).toFixed(2)+(r.fba!=null?' · FBA $'+r.fba.toFixed(2):' · FBA fee unknown')+(d.other?' · your own $'+Number(d.other).toFixed(2):'')):'')+'">'+(pr?m2(r.price-pr.profit-r.cost):(why?'<span class="hint">'+esc(why)+'</span>':'—'))+'</td>'
           +'<td style="text-align:center;font-weight:900;color:'+pc+'">'+(pr?m2(pr.profit):'—')+'</td><td style="text-align:center">'+(pr?pct(pr.margin):'—')+'</td><td style="text-align:center">'+(pr?pct(pr.roi):'—')+'</td>'
           +'<td style="text-align:center">'+n0(r.perMo)+(r.perMoEst?'<span class="hint"> ≈</span>':'')+'</td><td style="text-align:center">'+n0(r.sellers)+'</td><td style="text-align:center">'+n0(r.ourMo)+'</td>'
@@ -4498,9 +4532,9 @@ function renderPriceCheck(){
 function pcCopyAsins(){ const {rows}=pcRows(); const a=[...new Set(pcShown(rows).map(r=>r.asin).filter(Boolean))]; if(!a.length){ toast('No ASINs to copy'); return; } copyText(a.join('\n')); }
 function pcCsv(){
   const {d, col, rows}=pcRows(), q=v=>{ v=v==null?'':String(v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }, f=v=>v==null?'':Number(v).toFixed(2);
-  const L=[['Item (list)','Section','UPC','ASIN','Amazon title','Case pack','Amazon pack of',col+' each',col+' for the listing','Amazon price','Referral','FBA fee','Profit / unit','Margin %','ROI %','Sells / mo','Sellers','Amazon sells','Our share / mo','Profit / mo','Rank'].map(q).join(',')];
-  for(const r of pcShown(rows)) L.push([r.name,r.section,r.upc,r.asin||'',r.title||'',r.casePack||'',r.pack>1?r.pack:'',f(r.unitCost),f(r.cost),f(r.price),f(r.referral),f(r.fba),r.p?f(r.p.profit):'',r.p?Math.round(r.p.margin*100):'',r.p?Math.round(r.p.roi*100):'',r.perMo==null?'':Math.round(r.perMo),r.sellers==null?'':r.sellers,r.found?(r.amazonSelling?'yes':'no'):'',r.ourMo==null?'':Math.round(r.ourMo),r.p&&r.p.profitMo!=null?f(r.p.profitMo):'',r.rank||''].map(q).join(','));
-  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['﻿'+L.join('\r\n')],{type:'text/csv'})); a.download=(d.name||'price-list')+' - Amazon check.csv'; document.body.appendChild(a); a.click(); a.remove();
+  const L=[['List','Brand (Amazon)','Item (list)','Section','UPC','ASIN','Amazon title','Case pack','Amazon pack of',col+' each',col+' for the listing','Amazon price','Referral','FBA fee','Profit / unit','Margin %','ROI %','Sells / mo','Sellers','Amazon sells','Our share / mo','Profit / mo','Rank'].map(q).join(',')];
+  for(const r of pcShown(rows)) L.push([r.list||'',r.brand||'',r.name,r.section,r.upc,r.asin||'',r.title||'',r.casePack||'',r.pack>1?r.pack:'',f(r.unitCost),f(r.cost),f(r.price),f(r.referral),f(r.fba),r.p?f(r.p.profit):'',r.p?Math.round(r.p.margin*100):'',r.p?Math.round(r.p.roi*100):'',r.perMo==null?'':Math.round(r.perMo),r.sellers==null?'':r.sellers,r.found?(r.amazonSelling?'yes':'no'):'',r.ourMo==null?'':Math.round(r.ourMo),r.p&&r.p.profitMo!=null?f(r.p.profitMo):'',r.rank||''].map(q).join(','));
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['﻿'+L.join('\r\n')],{type:'text/csv'})); a.download=(_pcF.list||_pcF.brand||'Price lists')+' - Amazon check.csv'; document.body.appendChild(a); a.click(); a.remove();
 }
 function bfPoll(){ clearTimeout(_bfPoll); _bfPoll=setTimeout(()=>{ ownerApi('/api/brand-finder').then(d=>{ if(d&&d.ok){ window._bf=d; renderBrands(); if(d.job&&d.job.running) bfPoll(); else toast(d.job&&d.job.error?'Brand Finder stopped: '+d.job.error:'Brand Finder done',!!(d.job&&d.job.error)); } }).catch(()=>bfPoll()); }, 4000); }
 function bfStart(recheck){
