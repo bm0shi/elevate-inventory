@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'pcpaste-1192';
+const BUILD_ID = 'pcremove-1193';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -7639,7 +7639,29 @@ app.post('/api/price-check/start', ownerAuth, async (req, res) => {
 });
 app.get('/api/price-check', ownerAuth, async (req, res) => {
   const d = ((await pool.query("SELECT data FROM inv_cache WHERE cache_key='price_check'")).rows[0] || {}).data || null;
+  // a listing whose title shares no word with the list's name is flagged
+  // (owner 12/1: dog food on a shampoo's UPC); worked out on read, so a run
+  // saved before this is flagged too
+  if (d && Array.isArray(d.rows)) for (const r of d.rows) r.mismatch = !!r.found && priceList.nameMatch(r.name, r.title) === false;
   res.json({ ok: true, data: d, job: priceJob });
+});
+// Take wrong matches out of the saved run, or put them back (owner 12/1:
+// "need an option to delete some lines"). Marked, not deleted, so the screen
+// can list them and restore one; a new check starts clean.
+app.post('/api/price-check/remove', ownerAuth, async (req, res) => {
+  const upcs = new Set((Array.isArray(req.body && req.body.upcs) ? req.body.upcs : []).map(String).slice(0, 2000));
+  const removed = !(req.body && req.body.removed === false);
+  if (!upcs.size) return res.status(400).json({ ok: false, error: 'Pick a line first.' });
+  if (priceJob.running) return res.status(409).json({ ok: false, error: 'A check is running. Remove lines when it finishes.' });
+  const n = await withTx(async (db) => {
+    const row = (await db.query("SELECT data FROM inv_cache WHERE cache_key='price_check' FOR UPDATE")).rows[0];
+    const d = row && row.data; if (!d || !Array.isArray(d.rows)) return 0;
+    let n = 0;
+    for (const r of d.rows) if (upcs.has(String(r.upc)) && !!r.removed !== removed) { r.removed = removed; n++; }
+    if (n) await db.query("UPDATE inv_cache SET data=$1 WHERE cache_key='price_check'", [JSON.stringify(d)]);
+    return n;
+  });
+  res.json({ ok: true, changed: n });
 });
 
 // Cosmoprof brands worth adding: listings open to 3+ third-party sellers,
