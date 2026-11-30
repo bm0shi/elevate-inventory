@@ -12660,6 +12660,62 @@ function amazonSplit(p){
 }
 // Ask Amazon about one product's SKUs right now and show the raw answer next
 // to what the app saved — for when a card disagrees with Seller Central.
+// On Hand's "On the way" tile, tapped (owner 11/30: "the on the way isnt being
+// added correctly"): the app shipments holding the units, each with what
+// Amazon last said about it. A shipment Amazon has checked in, is receiving or
+// closed is already at Amazon: Mark received clears it from On the way.
+function ohTransit(asin, amzWay){
+  const old=document.getElementById('chkModal'); if(old) old.remove();
+  const m=document.createElement('div'); m.id='chkModal';
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto';
+  m.innerHTML='<div style="background:#fff;border-radius:12px;padding:18px;max-width:760px;width:100%"><b>Loading…</b></div>';
+  m.onclick=e=>{ if(e.target===m) m.remove(); };
+  document.body.appendChild(m);
+  const p=(products||[]).find(x=>x.asin===asin)||{};
+  api('/api/transit-shipments/'+encodeURIComponent(asin)).then(d=>{
+    if(!d||d.ok===false) throw new Error((d&&d.error)||'Could not load');
+    const at=s=>{ const t=new Date(s); return isNaN(t)?'':t.toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'America/Phoenix'}); };
+    const days=s=>{ const t=new Date(s).getTime(); return isFinite(t)?Math.floor((Date.now()-t)/86400000):null; };
+    const AT_AMZ=['CHECKED_IN','RECEIVING','CLOSED'];
+    const td='padding:7px 8px;border-top:1px solid #eef2f6;text-align:center';
+    const L=d.shipments||[], inShips=L.reduce((n,s)=>n+s.qty,0), loose=Math.max(0,(d.transit||0)-inShips);
+    let h='<div style="background:#fff;border-radius:12px;padding:18px;max-width:760px;width:100%">'
+      +'<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><b style="font-size:16px">🚚 On the way: '+(d.transit||0)+'</b><div class="hint">'+esc(p.name||asin)+' · '+esc(asin)+'</div>'
+      +(amzWay!=null?'<div class="hint" style="margin-top:3px">Amazon\'s own inbound count for this product: <b>'+amzWay+'</b> (that\'s what FBA cover uses).</div>':'')+'</div>'
+      +'<button class="action" onclick="document.getElementById(\'chkModal\').remove()" style="background:#5a6472">Close</button></div>';
+    if(!L.length) h+='<div class="box" style="margin-top:10px">No open app shipment holds this product.</div>';
+    else h+='<table style="width:100%;border-collapse:collapse;margin-top:12px;font-size:13.5px"><tr style="font-size:11px;color:#5a6472;font-weight:700"><td style="padding:5px 8px">Shipment</td><td style="padding:5px 8px;text-align:center">Sent</td><td style="padding:5px 8px;text-align:center">This product</td><td style="padding:5px 8px;text-align:center">Amazon says</td><td></td></tr>'
+      +L.map(s=>{
+        const st=String(s.amz_status||'').toUpperCase(), arrived=AT_AMZ.includes(st), n=days(s.created_at), unknown=!st&&n!=null&&n>21;
+        const badge=st?'<span style="padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:800;background:'+(arrived?'#fdecea':'#eef4fb')+';color:'+(arrived?'#b42318':'#2563a8')+'">'+esc(st.replace('_',' '))+'</span>'
+          :'<span class="hint">'+(unknown?'<b style="color:#b7791f">not found</b>':'not read yet')+'</span>';
+        return '<tr style="'+(arrived||unknown?'background:#fffaf0':'')+'"><td style="'+td+';text-align:left"><b>'+esc(s.shipment_name||s.shipment_id)+'</b><div class="hint" style="font-family:monospace">'+esc(s.shipment_id)+' · '+s.units+' units in all</div></td>'
+          +'<td style="'+td+'">'+at(s.created_at)+(n!=null?'<div class="hint">'+n+' day'+(n===1?'':'s')+' ago</div>':'')+'</td>'
+          +'<td style="'+td+';font-weight:800;font-size:15px">'+s.qty+'</td><td style="'+td+'">'+badge+'</td>'
+          +'<td style="'+td+'"><button onclick="ohTransitReceived(\''+esc(s.shipment_id)+'\',\''+esc(asin)+'\','+(amzWay==null?'null':amzWay)+')" style="padding:7px 11px;font-size:12.5px;font-weight:800;border-radius:6px;cursor:pointer;border:1px solid '+(arrived||unknown?'#b42318;background:#b42318;color:#fff':'#d0d7e2;background:#fff;color:#1f2733')+'">Mark received</button></td></tr>';
+      }).join('')+'</table>';
+    if(L.some(s=>AT_AMZ.includes(String(s.amz_status||'').toUpperCase())))
+      h+='<div class="box" style="margin-top:10px;background:#fdecea;border:1px solid #f3c1bb;color:#b42318;font-size:13px">Amazon has already checked in the highlighted shipment'+(L.length>1?'s':'')+', so '+(L.length>1?'they are':'it is')+' at Amazon, not on the way. The app clears these on its next Amazon check (every 2 hours); <b>Mark received</b> clears one now.</div>';
+    if(loose>0) h+='<div class="box" style="margin-top:10px;background:#fffaf0;border:1px solid #f1dfb5;font-size:13px"><b>'+loose+'</b> of the '+(d.transit||0)+' on the way '+(loose===1?'isn\'t':'aren\'t')+' in any open app shipment (an older fix or a shipment that was removed). '
+      +'<button onclick="ohTransitLoose(\''+esc(asin)+'\','+loose+','+(amzWay==null?'null':amzWay)+')" style="margin-left:6px;padding:6px 10px;font-size:12.5px;font-weight:800;border-radius:6px;cursor:pointer;border:1px solid #b7791f;background:#fff;color:#b7791f">Clear '+loose+'</button></div>';
+    h+='<div class="hint" style="margin-top:10px">Mark received only takes units off On the way. On Hand and Amazon\'s counts don\'t change.</div></div>';
+    m.innerHTML=h;
+  }).catch(e=>{ m.innerHTML='<div style="background:#fff;border-radius:12px;padding:18px">Could not load: '+esc(e.message)+'</div>'; });
+}
+function ohTransitReceived(sid, asin, amzWay){
+  if(!confirm('Mark shipment '+sid+' as received?\n\nIts units come off On the way (for every product in it). Use this when Amazon already has it.')) return;
+  api('/api/receive-shipment',{method:'POST',body:JSON.stringify({shipmentId:sid})}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Not changed',true); ohTransit(asin, amzWay); return; }
+    toast('Cleared '+d.cleared+' units from On the way'); if(typeof loadProducts==='function') loadProducts(); ohTransit(asin, amzWay);
+  }).catch(e=>toast(e.message||'Not changed',true));
+}
+function ohTransitLoose(asin, n, amzWay){
+  if(!confirm('Take '+n+' off On the way for this product?\n\nThey aren\'t in any open shipment. On Hand doesn\'t change.')) return;
+  api('/api/clear-transit',{method:'POST',body:JSON.stringify({asin, qty:n})}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Not changed',true); return; }
+    toast('Cleared '+n+' from On the way'); if(typeof loadProducts==='function') loadProducts(); ohTransit(asin, amzWay);
+  }).catch(e=>toast(e.message||'Not changed',true));
+}
 function amazonCheck(asin){
   const old=document.getElementById('chkModal'); if(old) old.remove();
   const m=document.createElement('div'); m.id='chkModal';
