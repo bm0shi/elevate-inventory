@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'packs-1188';
+const BUILD_ID = 'transit-1189';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -3768,11 +3768,30 @@ app.post('/api/receive-shipment', auth, async (req, res) => {
   res.status(out.status).json(out.body);
 });
 
+// The app shipments holding one product's "On the way" units (owner 11/30:
+// the card's On the way didn't match Amazon's inbound). Units only, no money.
+// Each with what Amazon last said about it (amz_status), so a shipment Amazon
+// already received but the app never cleared shows up and can be marked
+// received (/api/receive-shipment) from On Hand.
+app.get('/api/transit-shipments/:asin', auth, async (req, res) => {
+  const asin = String(req.params.asin || '').trim();
+  const rows = (await pool.query(`SELECT s.shipment_id, s.shipment_name, s.created_at, s.amz_status, s.amz_status_at,
+      SUM(si.qty)::int AS qty, MAX(si.shipped_as) AS shipped_as,
+      (SELECT COALESCE(SUM(x.qty),0)::int FROM inv_shipment_items x WHERE x.shipment_id = s.shipment_id) AS units
+    FROM inv_shipments s JOIN inv_shipment_items si ON si.shipment_id = s.shipment_id
+    WHERE s.status = 'in_transit' AND si.asin = $1 AND si.qty > 0
+    GROUP BY s.shipment_id ORDER BY s.created_at`, [asin])).rows;
+  const st = (await pool.query('SELECT COALESCE(transit,0)::int AS transit FROM inv_stock WHERE asin=$1', [asin])).rows[0];
+  res.json({ ok: true, asin, transit: st ? st.transit : 0, shipments: rows });
+});
+
 // mark transit as received at FBA (clears transit) — optional housekeeping
 app.post('/api/clear-transit', auth, async (req, res) => {
   const { asin, qty } = req.body;
   const q = parseInt(qty);
+  if (!asin || badQty(q)) return res.status(400).json({ ok: false, error: `asin + qty (1–${MAX_QTY}) required` });
   await pool.query('UPDATE inv_stock SET transit = GREATEST(0, transit - $1) WHERE asin=$2', [q, asin]);
+  await pool.query('INSERT INTO inv_activity(direction,asin,name,qty,note) VALUES($1,$2,$3,$4,$5)', ['checkin', asin, '', q, 'On the way cleared by hand (not in any open shipment)']);
   res.json({ ok: true });
 });
 
@@ -3822,6 +3841,17 @@ async function reconcileInTransit() {
         AND NOT EXISTS (SELECT 1 FROM inv_processed_shipments p WHERE p.shipment_id = s.shipment_id)`)).rows[0].t;
     const lookback = reconcileLookbackDays(oldest, Date.now(), parseInt(process.env.RECONCILE_LOOKBACK_DAYS, 10) || 2);
     shipments = await getReceivedShipments(lookback);
+    // Also every app shipment Amazon has checked in, is receiving or has
+    // closed by its own ID (amz_status, read per shipment in
+    // refreshShipmentStatuses), whether or not the date-range list above
+    // returned it (owner 11/30: Detangler Comb showed 418 on the way in the
+    // app while Amazon had 0 inbound and 343 at Amazon). A shipment the list
+    // missed used to stay "on the way" for good.
+    const listed = new Set(shipments.map(s => String(s.ShipmentId || '').toUpperCase()));
+    const byId = (await pool.query(`SELECT s.shipment_id, upper(s.amz_status) AS st FROM inv_shipments s
+      WHERE s.status IN ('in_transit','received') AND upper(COALESCE(s.amz_status,'')) IN ('CHECKED_IN','RECEIVING','CLOSED')
+        AND NOT EXISTS (SELECT 1 FROM inv_processed_shipments p WHERE p.shipment_id = s.shipment_id)`)).rows;
+    for (const r of byId) if (!listed.has(String(r.shipment_id).toUpperCase())) shipments.push({ ShipmentId: r.shipment_id, ShipmentStatus: r.st, byId: true });
   } catch (err) {
     console.error('[SP-API] reconcile aborted:', err.message);
     return { ok: false, error: err.message };

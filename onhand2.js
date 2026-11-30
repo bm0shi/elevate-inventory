@@ -447,10 +447,14 @@
     return '<div class="oh2-stats">' +
       cell('Pending', K.pend, n0(p.pending_prep), split(p.pending_single, p.pending_duo)) +
       cell('Prepped', K.prep, n0(p.prepped), split(p.prepped_single, p.prepped_duo)) +
-      cell('On the way', K.way, n0(t), waySub, 'Left the warehouse, not checked in at Amazon yet') +
+      // tap: the shipments behind it, with Amazon's status (owner 11/30). When
+      // the app says more is on the way than Amazon's own inbound count, say
+      // so on the tile: a shipment Amazon received may not be cleared yet.
+      '<div class="oh2-st" style="cursor:pointer" onclick="ohTransit(\'' + q1(p.asin) + '\',' + (lt.way || 0) + ')" title="Left the warehouse, not checked in at Amazon yet. Tap for the shipments."><div class="k"><i style="background:' + K.way + '"></i>On the way</div><div class="v' + (t ? '' : ' dim') + '">' + n0(t) + '</div>' +
+        (t > (lt.way || 0) ? '<div class="x" style="color:#b7791f;font-weight:700" title="Amazon\'s own inbound count is lower. Tap to see which shipments.">⚠ Amz ' + n0(lt.way || 0) + '</div>' : (waySub ? '<div class="x">' + E(waySub) + '</div>' : '')) + '</div>' +
       cell('At Amazon', K.fba, n0(lt.at), lt.way ? lt.way + ' inbound' : '', 'Bottles at Amazon across this product’s listings (single + duos)') +
       '<div class="oh2-st oh2-gt" title="On hand (pending prep and prepped included) + on the way + at Amazon"><div class="k">Total</div><div class="v">' + n0(grandTotal(p)) + '</div><div class="x">(GRAND TOTAL)</div></div>' +
-      '<div class="oh2-st" title="Days the stock at Amazon plus on the way lasts at the best-estimate sales rate"><div class="k">FBA cover</div><div class="v">' + coverBadge(cover) + '</div></div>' +
+      '<div class="oh2-st" title="Days the stock at Amazon plus Amazon\'s inbound lasts at the best-estimate sales rate. The warehouse is not counted."><div class="k">FBA cover</div><div class="v">' + coverBadge(cover) + '</div></div>' +
       '</div>';
   }
   // SELLS AS (owner 11/5: "it's getting hard to read what items I can make
