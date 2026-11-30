@@ -103,3 +103,24 @@ test('a listing that shares no word with the price list\'s name is a mismatch (o
   assert.equal(L.nameMatch('Corset 505', 'Pack of 4, 12 oz'), null);                          // nothing to compare: no verdict
   assert.equal(L.nameMatch('', 'Anything'), null);
 });
+
+test('price checks are kept side by side; a list checked again replaces only its own lines (owner 12/1)', () => {
+  // a save from before lists were kept together reads as one list
+  const old = { at: '2026-11-20T10:00:00Z', name: 'Ardell Volume', costCols: ['Volume Price'], other: 0, rows: [{ upc: '1', brand: 'Ardell' }, { upc: '2', brand: 'Purina' }] };
+  const a = L.checkLists(old);
+  assert.deepEqual(a.lists.map(l => [l.name, l.count]), [['Ardell Volume', 2]]);
+  assert.ok(a.rows.every(r => r.list === 'Ardell Volume'));
+  // adding a pasted list keeps the Ardell lines
+  let d = L.checkAdd(old, { name: "Woody's (pasted Dec 1)", at: '2026-12-01T10:00:00Z', costCols: ['Price'] }, [{ upc: '3', brand: "Woody's" }]);
+  assert.deepEqual(d.lists.map(l => [l.name, l.count]), [['Ardell Volume', 2], ["Woody's (pasted Dec 1)", 1]]);
+  assert.deepEqual(d.costCols, ['Volume Price', 'Price']);
+  assert.equal(d.at, '2026-12-01T10:00:00Z');
+  // the same list checked again replaces its own lines only
+  d = L.checkAdd(d, { name: 'Ardell Volume', at: '2026-12-02T10:00:00Z', costCols: ['Volume Price'] }, [{ upc: '1', brand: 'Ardell' }]);
+  assert.deepEqual(d.lists.map(l => [l.name, l.count]), [["Woody's (pasted Dec 1)", 1], ['Ardell Volume', 1]]);
+  assert.deepEqual(d.rows.map(r => r.upc).sort(), ['1', '3']);
+  // a list whose lines are all gone drops out
+  const left = L.checkPack(d.lists, d.rows.filter(r => r.list !== 'Ardell Volume'));
+  assert.deepEqual(left.lists.map(l => l.name), ["Woody's (pasted Dec 1)"]);
+  assert.deepEqual(L.checkLists(null), { lists: [], rows: [] });
+});
