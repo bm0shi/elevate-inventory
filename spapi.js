@@ -9,6 +9,7 @@ const qs = require('querystring');
 const { parseOrdersReport, reportWindows, orderRecords } = require('./lib/velocity');
 const hazmatLib = require('./lib/hazmat');
 const { parseReturns } = require('./lib/returns');
+const { variantFromCatalog } = require('./lib/variant');
 
 // Overridable only for local testing against a fake Amazon; never set in Railway.
 const SP_API_BASE = process.env.SPAPI_BASE_URL || 'https://sellingpartnerapi-na.amazon.com';
@@ -726,7 +727,7 @@ async function getCatalogItems(asins, onProgress) {
     i++;
     if (onProgress && i % 5 === 0) onProgress(`${i} of ${unique.length} looked up…`);
     try {
-      const url = `${SP_API_BASE}/catalog/2022-04-01/items/${asin}?marketplaceIds=${MARKETPLACE_ID}&includedData=summaries,images`;
+      const url = `${SP_API_BASE}/catalog/2022-04-01/items/${asin}?marketplaceIds=${MARKETPLACE_ID}&includedData=summaries,images,attributes`;
       const resp = await http.get(url, { headers: { 'x-amz-access-token': token } });
 
       const sum = (resp.data.summaries || [])[0] || {};
@@ -739,7 +740,9 @@ async function getCatalogItems(asins, onProgress) {
         const main = imgs.find(x => x.variant === 'MAIN') || imgs[0];
         if (main && main.link) { image = main.link; break; }
       }
-      if (name || image) out[asin] = { asin, name, brand, image };
+      // the scent / color / style that tells look-alike listings apart (lib/variant.js)
+      const variant = variantFromCatalog(resp.data);
+      if (name || image) out[asin] = { asin, name, brand, image, variant };
     } catch (e) {
       const st = e.response?.status;
       if (st === 429 && requeue(unique, asin)) { await sleep(3000); continue; }  // retry later

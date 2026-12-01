@@ -211,7 +211,7 @@
       const p = it.p, sz = typeof listingSize === 'function' ? listingSize(p.name) : '';
       const img = p.image ? '<img src="' + E(p.image) + '" alt="" loading="lazy" onerror="this.replaceWith(document.createRange().createContextualFragment(window.Palette.box))">' : ICO.box;
       return '<div class="pal-it" role="option" data-i="' + i + '"><div class="pal-ic">' + img + '</div><div class="pal-tx">'
-        + '<div class="pal-t"><span class="nm" title="' + E(p.name) + '">' + hl(p.name || p.asin, q) + '</span>' + (sz ? '<span class="sz">' + E(sz) + '</span>' : '') + '</div>'
+        + '<div class="pal-t"><span class="nm" title="' + E(p.name) + '">' + hl(p.name || p.asin, q) + '</span>' + (sz ? '<span class="sz">' + E(sz) + '</span>' : '') + (typeof variantChip === 'function' ? variantChip(p.asin, p.name) : '') + '</div>'
         + '<div class="pal-s">ASIN <b>' + hl(p.asin, q) + '</b>' + (p.sku ? ' · SKU <b>' + hl(p.sku, q) + '</b>' : '') + (p.fnsku ? ' · FNSKU <b>' + hl(p.fnsku, q) + '</b>' : '') + '</div></div>'
         + '<div class="pal-r"><b class="' + (p.onhand > 0 ? '' : 'zero') + '">' + Number(p.onhand || 0).toLocaleString() + '</b>' + (p.location ? '📍 ' + E(p.location) : 'on the shelf') + '</div>' + go + '</div>';
     }

@@ -37,6 +37,7 @@ const search = require('./lib/search');
 const health = require('./lib/health');
 const claimsLib = require('./lib/claims');
 const stuckLib = require('./lib/stuck');
+const variantLib = require('./lib/variant');
 const { normCode, LOC_ROWS, LOCATION_SLOTS, normLoc, setRackLayout, slotKey, MAX_QTY, badQty } = require('./lib/codes');
 const { planLocations } = require('./lib/locations');
 const fbmLib = require('./lib/fbm');
@@ -263,7 +264,7 @@ function noteError(req, err) {
 }
 function errorHandler(err, req, res, next) {
   console.error(`[Inventory] ${req.method} ${req.path} failed:`, err && err.message);
-  if (res.headersSent) return next(err);
+  if (res.headersSent || res.locals.replyPending) return next(err);   // replyPending: a reply waiting on its idempotency save
   // 22P02 invalid text, 22003 out of range, 23502 missing value, 23503 unknown
   // reference, 23505 duplicate: the request was bad, not the server.
   const bad = err && ['22P02', '22003', '22007', '22008', '23502', '23503', '23505'].includes(err.code);
@@ -298,11 +299,15 @@ async function idempotency(req, res, next) {
   const send = res.json.bind(res);
   res.json = (body) => {
     // Keep successful replies; forget failures so the action can be retried.
+    // The reply goes out only once it's saved: sent first, a repeat arriving
+    // right after it found no saved reply yet and got 409 "still working"
+    // (the On Hand fix-count route test caught it on CI, 12/1).
     const q = res.statusCode < 400
       ? pool.query('UPDATE inv_idempotency SET status=$2, body=$3 WHERE key=$1', [id, res.statusCode, JSON.stringify(body === undefined ? null : body)])
       : pool.query('DELETE FROM inv_idempotency WHERE key=$1', [id]);
-    q.catch(e => console.error('[Idempotency] save failed:', e.message));
-    return send(body);
+    res.locals.replyPending = true;
+    q.catch(e => console.error('[Idempotency] save failed:', e.message)).then(() => { if (!res.headersSent) send(body); });
+    return res;
   };
   next();
 }
@@ -474,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'orderno-1207';
+const BUILD_ID = 'scent-1208';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -676,6 +681,12 @@ async function initDb() {
     ALTER TABLE inv_products ADD COLUMN IF NOT EXISTS hidden_onhand BOOLEAN DEFAULT false;
     -- a single whose packs get On Hand cards of their own (owner 12/1, the glue); off = packs are rows on its card (Hollywood)
     ALTER TABLE inv_products ADD COLUMN IF NOT EXISTS pack_cards BOOLEAN DEFAULT false;
+    -- scent / variant tag shown beside the name (owner 12/1: two body butters
+    -- read the same, one Lavender Lemon, one Fragrance-Free). variant: typed by
+    -- hand, wins; variant_amz: Amazon's scent/color/style ('' = asked, none;
+    -- NULL = never asked). lib/variant.js.
+    ALTER TABLE inv_products ADD COLUMN IF NOT EXISTS variant TEXT;
+    ALTER TABLE inv_products ADD COLUMN IF NOT EXISTS variant_amz TEXT;
     ALTER TABLE inv_invoice_items ADD COLUMN IF NOT EXISTS credited_at TIMESTAMPTZ;
     -- Replies to stock-changing requests, keyed by the client's action id, so
     -- a retried or double-sent action is answered from here instead of
@@ -1759,6 +1770,7 @@ app.get('/api/products', auth, async (req, res) => {
       COALESCE(p.is_part,false) AS is_part,
       COALESCE(p.hidden_onhand,false) AS hidden_onhand,
       COALESCE(p.pack_cards,false) AS pack_cards,
+      p.variant, p.variant_amz,
       (SELECT json_agg(json_build_object('bundle_asin', b.bundle_asin, 'qty', b.qty, 'name', bp.name, 'fnsku', bp.fnsku, 'image', bp.image) ORDER BY b.qty)
          FROM inv_bundles b LEFT JOIN inv_products bp ON bp.asin=b.bundle_asin
         WHERE b.component_asin=p.asin AND (SELECT COUNT(*) FROM inv_bundles c WHERE c.bundle_asin=b.bundle_asin) = 1) AS packs,
@@ -4358,6 +4370,44 @@ app.post('/api/products/pack-cards', auth, async (req, res) => {
   if (!r.rowCount) return res.status(404).json({ ok: false, error: 'No product ' + asin + '.' });
   res.json({ ok: true, asin, on });
 });
+// Scent / variant tag typed by hand (owner 12/1). Display only; '' clears it
+// and Amazon's shows again.
+app.post('/api/products/variant', auth, async (req, res) => {
+  const asin = String((req.body && req.body.asin) || '').trim(), variant = variantLib.cleanTag(req.body && req.body.variant);
+  if (!asin) return res.status(400).json({ ok: false, error: 'Pick a product.' });
+  const r = await pool.query('UPDATE inv_products SET variant=$2 WHERE asin=$1 RETURNING variant_amz', [asin, variant || null]);
+  if (!r.rowCount) return res.status(404).json({ ok: false, error: 'No product ' + asin + '.' });
+  res.json({ ok: true, asin, variant, variant_amz: r.rows[0].variant_amz });
+});
+// Amazon's scent / color / style for listings that look alike (same name
+// before the comma) and were never asked, or the ASINs given. Runs with every
+// Amazon sync; at most 60 a time (Catalog Items, ~2 a second).
+async function fillVariants(asins) {
+  let list = asins;
+  if (!list) {
+    const { rows } = await pool.query('SELECT asin, name, variant_amz FROM inv_products WHERE COALESCE(is_part,false)=false');
+    const never = new Set(rows.filter(r => r.variant_amz == null).map(r => r.asin));
+    list = variantLib.lookAlikes(rows).filter(a => never.has(a));
+  }
+  list = [...new Set(list)].slice(0, 60);
+  if (!list.length) return { asked: 0, found: 0 };
+  const live = await getCatalogItems(list);
+  let found = 0;
+  for (const a of list) {
+    const l = live[a];
+    if (!l || l.error) continue;
+    if (l.variant) found++;
+    await pool.query('UPDATE inv_products SET variant_amz=$2 WHERE asin=$1', [a, l.variant || '']);
+  }
+  return { asked: list.length, found };
+}
+app.post('/api/products/variant/amazon', auth, async (req, res) => {
+  const asin = String((req.body && req.body.asin) || '').trim();
+  if (!/^[A-Z0-9]{10}$/.test(asin)) return res.status(400).json({ ok: false, error: 'Pick an Amazon listing.' });
+  const r = await fillVariants([asin]);
+  const row = (await pool.query('SELECT variant_amz FROM inv_products WHERE asin=$1', [asin])).rows[0];
+  res.json({ ok: true, asin, variant_amz: row ? row.variant_amz : null, asked: r.asked });
+});
 app.post('/api/products/hide', auth, async (req, res) => {
   const asin = String((req.body && req.body.asin) || '').trim(), hidden = !(req.body && req.body.hidden === false);
   if (!asin) return res.status(400).json({ ok: false, error: 'Pick a product.' });
@@ -6549,12 +6599,12 @@ app.post('/api/invoices/new-product', auth, async (req, res) => {
   if (part && asin.length < 7) return res.status(400).json({ ok: false, error: 'This line has no item number to name the part by.' });
   if (!(units >= 1 && units <= 500)) return res.status(400).json({ ok: false, error: 'Units per invoice unit is 1 to 500.' });
   if (upc && !/^\d{8,14}$/.test(upc.replace(/\s/g, ''))) return res.status(400).json({ ok: false, error: 'The barcode should be 8–14 digits. Scan the bottle, or leave it empty.' });
-  let image = null, amazon = 'not_checked';
+  let image = null, liveVariant = null, amazon = 'not_checked';
   const creds = (process.env.AMAZON_REFRESH_TOKEN_FM || process.env.AMAZON_REFRESH_TOKEN) && (process.env.AMAZON_CLIENT_ID_FM || process.env.AMAZON_CLIENT_ID);
   if (creds && !part) {
     try {
       const live = (await getCatalogItems([asin]))[asin];
-      if (live && live.name) { name = live.name; image = live.image || null; amazon = 'found'; }
+      if (live && live.name) { name = live.name; image = live.image || null; liveVariant = live.variant || ''; amazon = 'found'; }
       else if (live && live.error && /not found|NOT_FOUND|404|invalid/i.test(live.error)) {
         return res.status(400).json({ ok: false, error: `Amazon has no product ${asin}. Check the ASIN on the listing.` });
       } else amazon = 'unreachable';
@@ -6572,8 +6622,8 @@ app.post('/api/invoices/new-product', auth, async (req, res) => {
       if (owner) return { status: 409, body: { ok: false, error: `That barcode already belongs to ${owner.asin}. Check the bottle.` } };
     }
     // a double tap: the second finds the row the first just added
-    const ins = await db.query('INSERT INTO inv_products(asin, name, sku, upc, upc_norm, image, is_part) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (asin) DO NOTHING RETURNING asin',
-      [asin, name, '', upc, un, image, part]);
+    const ins = await db.query('INSERT INTO inv_products(asin, name, sku, upc, upc_norm, image, is_part, variant_amz) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (asin) DO NOTHING RETURNING asin',
+      [asin, name, '', upc, un, image, part, liveVariant]);
     if (!ins.rowCount) return { status: 409, body: { ok: false, error: `${asin} is already in the catalog. Search for it in the box above and tap Link.` } };
     await db.query('INSERT INTO inv_stock(asin) VALUES($1) ON CONFLICT (asin) DO NOTHING', [asin]);
     if (un) await db.query('INSERT INTO inv_upcs(upc_norm, upc_raw, asin) VALUES($1,$2,$3)', [un, upc, asin]);
@@ -8912,6 +8962,9 @@ function startAmazonSync(trigger) {
       if (sz.failed) result.errors.push('package sizes: ' + sz.failed + ' lookup' + (sz.failed === 1 ? '' : 's') + ' refused by Amazon');
       if (sz.none) result.notes.push(sz.none + ' listing' + (sz.none === 1 ? ' has' : 's have') + ' no package size at Amazon — type it on Pending Prep\'s capacity bar (✎)');
     } catch (e) { result.errors.push('package sizes: ' + e.message); }
+    // scents for listings whose names read the same (owner 12/1, the body butters)
+    try { amazonSync.step = 'Looking up scents for look-alike listings…'; const v = await fillVariants(); if (v.asked) result.notes.push(v.found + ' of ' + v.asked + ' look-alike listing' + (v.asked === 1 ? '' : 's') + ' got a scent / variant from Amazon'); }
+    catch (e) { result.notes.push('scents: ' + e.message); }
     // Inventory value (our prices × stock), so the figure is fresh each
     // morning instead of weeks old (owner 11/8; it took a button press and
     // minutes). Skipped when the owner's own pull is running.
