@@ -597,6 +597,7 @@
       ((p.packs || []).length ? '<button class="oh-btn quiet sm" onclick="ohPackCards(\'' + q1(p.asin) + '\',' + (p.pack_cards ? 'false' : 'true') + ')" title="' + (p.pack_cards ? 'Show its packs on this card again' : 'Give each of its packs (2-pack, 3-pack…) a card of its own') + '">' + (p.pack_cards ? '▣ Packs on this card' : '▦ Packs as own cards') + '</button>' : '') +
       '<button class="oh-btn quiet sm" onclick="ohHide(\'' + q1(p.asin) + '\',' + (p.hidden_onhand ? 'false' : 'true') + ')" title="' + (p.hidden_onhand ? 'Put this card back on On Hand' : 'Hide this card from On Hand (its stock still counts everywhere)') + '">' + (p.hidden_onhand ? '👁 Unhide' : '🙈 Hide') + '</button>' +
       (typeof editVariant === 'function' ? '<button class="oh-btn quiet sm" onclick="editVariant(\'' + q1(p.asin) + '\')" title="Scent, size or variant shown beside the name (when the name doesn\'t say it)">🏷 Scent / size</button>' : '') +
+      (typeof ppSetFnsku === 'function' && !p.is_part ? '<button class="oh-btn quiet sm" onclick="ppSetFnsku(\'' + q1(p.asin) + '\')" title="Type the FNSKU of this listing (a new listing of your own, or the wrong one is showing)">✎ FNSKU</button>' : '') +
       '<span class="sp"></span><span class="meta">' + n0(o) + ' in the warehouse</span></div>' +
       '</article>';
   }
