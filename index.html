@@ -6189,6 +6189,10 @@ function listingSize(t){
   const duo=/\bduo\b|\bset\b|\bkit\b/i.test(t);
   return (duo?'Duo'+(sz?' · ':''):'')+sz;
 }
+// scent / variant tag (owner 12/1: two body butters read the same on Pending
+// Prep, "sometimes the items dont include scent names or sizes"): typed by
+// hand, else Amazon's scent/color/style (lib/variant.js)
+function variantOf(asin){ const p=(products||[]).find(x=>x.asin===asin); return p?String(p.variant||p.variant_amz||'').trim():''; }
 function amzLinkSized(asin, name){
   let full=String(name||'');
   const p=(products||[]).find(x=>x.asin===asin); if(p&&p.name&&p.name.length>full.length) full=p.name;
@@ -6198,7 +6202,31 @@ function amzLinkSized(asin, name){
   let short=full.split(',')[0].trim(); if(short.length<12) short=full;
   if(/^PART-/.test(String(asin||''))) return '<span title="'+esc(full)+' (a part: no Amazon listing)">'+esc(short)+'</span>';
   return '<a href="https://www.amazon.com/dp/'+encodeURIComponent(asin)+'" target="_blank" rel="noopener" title="'+esc(full)+'" style="color:#0d4450;text-decoration:none;border-bottom:1px dotted #9aa5b1">'+esc(short)+'</a>'
-    +(size?' <span style="display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:#0d4450;color:#fff;font-size:11px;font-weight:800;white-space:nowrap;vertical-align:1px">'+esc(size)+'</span>':'');
+    +(size?' <span style="display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:#0d4450;color:#fff;font-size:11px;font-weight:800;white-space:nowrap;vertical-align:1px">'+esc(size)+'</span>':'')
+    +variantChip(asin, short);
+}
+function variantChip(asin, shown){
+  const v=variantOf(asin); if(!v) return '';
+  if(String(shown||'').toLowerCase().includes(v.toLowerCase())) return '';   // the name already says it
+  return ' <span class="varChip" title="Scent / variant (🏷 on its card to change)" style="display:inline-block;margin-left:4px;padding:0 7px;border-radius:999px;background:#fff;color:#0d4450;border:1.5px solid #0d4450;font-size:11px;font-weight:800;white-space:nowrap;vertical-align:1px">'+esc(v)+'</span>';
+}
+// type a scent / size tag for a listing (asks Amazon first when it never has)
+async function editVariant(asin){
+  const p=(products||[]).find(x=>x.asin===asin); if(!p){ toast('Product not loaded yet, try again',true); return; }
+  if(p.variant_amz==null && /^[A-Z0-9]{10}$/.test(asin)){
+    toast('Checking Amazon\'s listing for a scent…');
+    try{ const a=await api('/api/products/variant/amazon',{method:'POST',body:JSON.stringify({asin})}); if(a&&a.ok!==false) p.variant_amz=a.variant_amz; }catch(e){}
+  }
+  const amz=String(p.variant_amz||'');
+  const v=prompt('Scent, size or variant for:\n'+String(p.name||asin).slice(0,80)+'\n\nShown beside its name everywhere (e.g. "Lavender Lemon", "Fragrance-Free", "Size 2").'
+    +(amz?'\nAmazon\'s listing says: '+amz+'. Leave empty to use that.':'\nLeave empty for none.'), p.variant||amz);
+  if(v===null) return;
+  const d=await api('/api/products/variant',{method:'POST',body:JSON.stringify({asin, variant:(v.trim()===amz?'':v)})});
+  if(!d||d.ok===false){ toast((d&&d.error)||'Could not save the tag',true); return; }
+  p.variant=d.variant||null;
+  toast(variantOf(asin)?'Tag saved: '+variantOf(asin):'Tag removed');
+  if(typeof renderOnhand==='function'&&document.getElementById('searchOnhand')) try{ renderOnhand(); }catch(e){}
+  if(typeof loadPendingPrep==='function') try{ loadPendingPrep(); }catch(e){}
 }
 function asinChip(asin){
   return '<span onclick="copyAsin(this)" data-asin="'+esc(asin)+'" title="Click to copy the ASIN" style="cursor:pointer;font-family:monospace;color:#2563a8;font-weight:700;border:1px dashed #b8c7da;border-radius:4px;padding:0 4px;white-space:nowrap">'+esc(asin)+' ⧉</span>';
@@ -7600,7 +7628,7 @@ function renderPrepJobs(d, b, pre){
           <span style="font-size:10px;font-weight:800;letter-spacing:0.3px;color:${inPlan?'#1e8449':'#8a97a6'};text-transform:uppercase">${inPlan?'✓ In Plan':'In Plan?'}</span>
         </label></div>`;
     const divider='';   // placed between groups by the loop below, never inside a split pair
-    return `${divider}<div class="pcard ppcard${x.prelabel?' ppPre':''}" data-ppid="${x.id}" style="position:relative;flex-direction:column;align-items:stretch;gap:0;${cardBorder}">${planBadge}<div style="display:flex;gap:14px;align-items:stretch">${img}<div class="pc-body"><div class="pc-name">${nameLink}${duoBadge}</div><div class="cardChips">${x.is_duo?'':`<span class="locChip${x.location?'':' none'}">📍 ${esc(x.location||'No location')}</span>`}${healthChipFor(x.asin)}</div><div class="idStack">${idLineHtml([['ASIN',x.asin],['FNSKU',x.fnsku]])}${x.fnsku?`<button onclick="printLabels('${x.fnsku}','${esc(String(x.name).replace(/'/g,"\\'").replace(/"/g,''))}',${x.qty})" class="printBtn" title="Print ${x.qty} FNSKU labels">🖨 Print labels</button>`:`<button onclick="ppFetchFnsku('${esc(x.asin)}')" class="printBtn" style="background:#eef4fb;color:#2563a8;border:1.5px dashed #a9c4e6" title="Ask Amazon for this listing's FNSKU (its Manage FBA Inventory list, about a minute)">🔎 Get FNSKU from Amazon</button><button onclick="ppSetFnsku('${esc(x.asin)}')" class="printBtn" style="background:#fdeceb;color:#b42318;border:1.5px dashed #e8a49c;margin-top:4px" title="Type or scan it from Seller Central; the labels can print right after.">➕ or type it</button>`}</div></div><div class="pc-qty" style="min-width:86px;max-width:124px;padding-top:34px"><div class="n" style="color:#7a4fb5;font-size:30px;line-height:1">${x.qty}</div><div class="l" style="margin-top:2px">${x.is_duo&&!multi?'Duos':'To Prep'}</div>${x.is_duo?((x.components||[]).length?`<div style="margin-top:6px;font-size:13px;font-weight:900;color:#fff;background:#0d4450;border-radius:7px;padding:4px 9px;line-height:1.3">${(()=>{ const cp=casesParts(x.qty, caseQtyOf(x)); return '<span onclick="setCaseQty(\''+esc(x.asin)+'\',true)" title="Tap to change duos per case" style="cursor:pointer">📦 '+cp.main.toUpperCase()+'<div style="font-size:10px;font-weight:700;color:#cfe3e6">'+caseQtyOf(x)+(multi?' PACKS':' DUOS')+' PER CASE ✎</div></span>'; })()}</div>`:''):`<div style="margin-top:6px;font-size:12px;font-weight:900;color:#fff;background:#0d4450;border-radius:7px;padding:4px 7px;line-height:1.25;cursor:pointer;text-align:center" onclick="setCaseQty('${esc(x.asin)}')" title="Tap to change bottles per case">📦 ${casesParts(x.qty, caseQtyOf(x)).main.toUpperCase()}<div style="font-size:10px;font-weight:700;color:#cfe3e6">${casesParts(x.qty, caseQtyOf(x)).sub.toUpperCase()} ✎</div></div>`}<button onclick="editPendingPrep(${x.id},${x.qty})" title="Change the quantity (0 removes the job)" style="padding:3px 10px;font-size:11px;background:#fff;color:#45545f;border:1px solid #e3e9ee;border-radius:7px;cursor:pointer;margin-top:8px;font-weight:700">✎ Edit qty</button></div></div>${compLines}${sellStrip(x.asin)}${claimBanner}</div>`;
+    return `${divider}<div class="pcard ppcard${x.prelabel?' ppPre':''}" data-ppid="${x.id}" style="position:relative;flex-direction:column;align-items:stretch;gap:0;${cardBorder}">${planBadge}<div style="display:flex;gap:14px;align-items:stretch">${img}<div class="pc-body"><div class="pc-name">${nameLink}${duoBadge}</div><div class="cardChips">${x.is_duo?'':`<span class="locChip${x.location?'':' none'}">📍 ${esc(x.location||'No location')}</span>`}${healthChipFor(x.asin)}</div><div class="idStack">${idLineHtml([['ASIN',x.asin],['FNSKU',x.fnsku]])}${x.fnsku?`<button onclick="printLabels('${x.fnsku}','${esc(String(x.name).replace(/'/g,"\\'").replace(/"/g,''))}',${x.qty})" class="printBtn" title="Print ${x.qty} FNSKU labels">🖨 Print labels</button>`:`<button onclick="ppFetchFnsku('${esc(x.asin)}')" class="printBtn" style="background:#eef4fb;color:#2563a8;border:1.5px dashed #a9c4e6" title="Ask Amazon for this listing's FNSKU (its Manage FBA Inventory list, about a minute)">🔎 Get FNSKU from Amazon</button><button onclick="ppSetFnsku('${esc(x.asin)}')" class="printBtn" style="background:#fdeceb;color:#b42318;border:1.5px dashed #e8a49c;margin-top:4px" title="Type or scan it from Seller Central; the labels can print right after.">➕ or type it</button>`}</div></div><div class="pc-qty" style="min-width:86px;max-width:124px;padding-top:34px"><div class="n" style="color:#7a4fb5;font-size:30px;line-height:1">${x.qty}</div><div class="l" style="margin-top:2px">${x.is_duo&&!multi?'Duos':'To Prep'}</div>${x.is_duo?((x.components||[]).length?`<div style="margin-top:6px;font-size:13px;font-weight:900;color:#fff;background:#0d4450;border-radius:7px;padding:4px 9px;line-height:1.3">${(()=>{ const cp=casesParts(x.qty, caseQtyOf(x)); return '<span onclick="setCaseQty(\''+esc(x.asin)+'\',true)" title="Tap to change duos per case" style="cursor:pointer">📦 '+cp.main.toUpperCase()+'<div style="font-size:10px;font-weight:700;color:#cfe3e6">'+caseQtyOf(x)+(multi?' PACKS':' DUOS')+' PER CASE ✎</div></span>'; })()}</div>`:''):`<div style="margin-top:6px;font-size:12px;font-weight:900;color:#fff;background:#0d4450;border-radius:7px;padding:4px 7px;line-height:1.25;cursor:pointer;text-align:center" onclick="setCaseQty('${esc(x.asin)}')" title="Tap to change bottles per case">📦 ${casesParts(x.qty, caseQtyOf(x)).main.toUpperCase()}<div style="font-size:10px;font-weight:700;color:#cfe3e6">${casesParts(x.qty, caseQtyOf(x)).sub.toUpperCase()} ✎</div></div>`}<button onclick="editPendingPrep(${x.id},${x.qty})" title="Change the quantity (0 removes the job)" style="padding:3px 10px;font-size:11px;background:#fff;color:#45545f;border:1px solid #e3e9ee;border-radius:7px;cursor:pointer;margin-top:8px;font-weight:700">✎ Edit qty</button><button onclick="editVariant('${esc(x.asin)}')" title="Scent, size or variant shown beside the name (when the name doesn't say it)" style="padding:3px 10px;font-size:11px;background:#fff;color:#45545f;border:1px solid #e3e9ee;border-radius:7px;cursor:pointer;margin-top:5px;font-weight:700">🏷 Scent / size</button></div></div>${compLines}${sellStrip(x.asin)}${claimBanner}</div>`;
   };
   // "Not started" divider: after the card (or split pair) holding the last
   // job in progress. It used to be inserted before that card, and inside a
@@ -13065,7 +13093,7 @@ function renderOnhand(){
     // (a search used to bring them back: "i clicked hide … they didnt go anywhere", searching "nail")
     if(stockFilter==='hidden') return !!p.hidden_onhand && (!q || String(p.name||'').toLowerCase().includes(q) || (p.asin||'').toLowerCase().includes(q));
     if(p.hidden_onhand) return false;
-    if(q && !String(p.name||'').toLowerCase().includes(q) && !(p.asin||'').toLowerCase().includes(q)
+    if(q && !String(p.name||'').toLowerCase().includes(q) && !(p.asin||'').toLowerCase().includes(q) && !String(p.variant||p.variant_amz||'').toLowerCase().includes(q)
        && !(p.packs||[]).some(k=>String(k.bundle_asin||'').toLowerCase().includes(q)||String(k.name||'').toLowerCase().includes(q))) return false;
     if(stockFilter==='instock' && (p.onhand||0)<=0) return false;
     if(stockFilter==='outstock' && (p.onhand||0)>0) return false;
