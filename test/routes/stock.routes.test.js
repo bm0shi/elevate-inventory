@@ -882,3 +882,25 @@ test('convert a listing counted as packs: 12 two-packs on the shelf become 24 st
   assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-046764', qty: 19, isDuo: true, duoAsin: 'B0TGLUE2PK' })).status, 400);
   assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-046764', qty: 18, isDuo: true, duoAsin: 'B0TGLUE2PK' })).status, 200);
 });
+
+// owner 12/1: Ardell lashes received as single boxes but linked straight to
+// their "Pack of TWO" listing: 112 on the card are 112 boxes = 56 packs.
+test('convert a listing whose count is single items: the count stays, as singles; link and cost unchanged', { skip }, async () => {
+  await pool.query(`INSERT INTO inv_products(asin, name, sku) VALUES ('B0TARD2PK1','Test Lashes 6 Pairs (Pack of TWO)','A2') ON CONFLICT DO NOTHING`);
+  await pool.query(`INSERT INTO inv_stock(asin, onhand) VALUES ('B0TARD2PK1',112) ON CONFLICT (asin) DO UPDATE SET onhand=112`);
+  await pool.query(`INSERT INTO inv_cosmo_map(cosmo_num, asin, verified, units) VALUES ('AII:61565','B0TARD2PK1',false,1) ON CONFLICT (cosmo_num) DO UPDATE SET asin='B0TARD2PK1', units=1`);
+  await pool.query(`INSERT INTO inv_invoices(order_number, status) VALUES ('AII-TEST-1','received') ON CONFLICT DO NOTHING`);
+  await pool.query(`INSERT INTO inv_cost_history(asin, order_number, unit_cost, qty) VALUES ('B0TARD2PK1','AII-TEST-1',3.50,112)`);
+  const r = await post('/api/convert-to-pack', { asin: 'B0TARD2PK1', n: 2, counted: 'singles', part_name: 'Test Lashes 6 Pairs (1 box)' });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  assert.deepStrictEqual([r.body.single, r.body.singles, r.body.packs, r.body.counted], ['PART-AII-61565', 112, 56, 'singles']);
+  assert.strictEqual((await stock('PART-AII-61565')).onhand, 112);
+  assert.strictEqual((await stock('B0TARD2PK1')).onhand, 0);
+  const m = await one(`SELECT asin, units FROM inv_cosmo_map WHERE cosmo_num='AII:61565'`);
+  assert.deepStrictEqual([m.asin, m.units], ['PART-AII-61565', 1]);
+  const lot = await one(`SELECT asin, unit_cost::float AS c, qty FROM inv_cost_history WHERE order_number='AII-TEST-1'`);
+  assert.deepStrictEqual([lot.asin, +lot.c.toFixed(2), lot.qty], ['PART-AII-61565', 3.5, 112]);
+  // 56 two-packs fit, 57 don't
+  assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-AII-61565', qty: 57, isDuo: true, duoAsin: 'B0TARD2PK1' })).status, 400);
+  assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-AII-61565', qty: 56, isDuo: true, duoAsin: 'B0TARD2PK1' })).status, 200);
+});

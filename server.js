@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'stranded-1212';
+const BUILD_ID = 'cvsingles-1213';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -4318,6 +4318,11 @@ app.post('/api/convert-to-pack', auth, async (req, res) => {
   const b = req.body || {};
   const from = String(b.asin || '').trim().toUpperCase(), n = parseInt(b.n, 10);
   const partName = String(b.part_name || '').trim().slice(0, 200);
+  // What the shelf count is (owner 12/1, Ardell): 'packs' (each counted unit a
+  // whole pack: the glue, × n) or 'singles' (each counted unit ONE item checked
+  // in under the pack's listing: 112 lash boxes under "Pack of TWO" = 56 packs,
+  // the count, link and cost lots stay as they are, only the item changes).
+  const asSingles = b.counted === 'singles', k = asSingles ? 1 : n;
   let single = String(b.single_asin || '').trim().toUpperCase();
   const bad = e => res.status(400).json({ ok: false, error: e });
   if (!from) return bad('Pick the listing that was counted as packs.');
@@ -4343,22 +4348,22 @@ app.post('/api/convert-to-pack', auth, async (req, res) => {
     if ((await db.query('SELECT 1 FROM inv_bundles WHERE bundle_asin=$1 LIMIT 1', [single])).rows.length)
       return { status: 400, body: { ok: false, error: `${single} is itself a duo or pack. Pick the single item.` } };
     await db.query('INSERT INTO inv_stock(asin) VALUES($1),($2) ON CONFLICT (asin) DO NOTHING', [single, from]);
-    const moved = fp.onhand * n;
+    const moved = fp.onhand * k;
     // the shelf: N packs counted under the listing are N × n singles
     await db.query('UPDATE inv_stock SET onhand = onhand + $1 WHERE asin=$2', [moved, single]);
     await db.query('UPDATE inv_stock SET onhand = 0 WHERE asin=$1', [from]);
     await db.query('INSERT INTO inv_bundles(bundle_asin, component_asin, qty) VALUES($1,$2,$3)', [from, single, n]);
     // future invoices: the same Cosmo# checks in singles, n per unit it used to be
-    const links = await db.query('UPDATE inv_cosmo_map SET asin=$1, units=COALESCE(units,1)*$2 WHERE asin=$3 RETURNING cosmo_num', [single, n, from]);
+    const links = await db.query('UPDATE inv_cosmo_map SET asin=$1, units=COALESCE(units,1)*$2 WHERE asin=$3 RETURNING cosmo_num', [single, k, from]);
     await db.query(`UPDATE inv_invoice_items ii SET asin=$1 FROM inv_invoices i
       WHERE ii.order_number=i.order_number AND i.status<>'received' AND ii.asin=$2`, [single, from]);
     // cost lots per piece, so the single costs 1/n and the pack n × that
     await db.query(`UPDATE inv_cost_history h SET asin=$1, unit_cost=h.unit_cost/$3, qty=h.qty*$3 WHERE h.asin=$2
-      AND NOT EXISTS (SELECT 1 FROM inv_cost_history x WHERE x.asin=$1 AND x.order_number=h.order_number)`, [single, from, n]);
+      AND NOT EXISTS (SELECT 1 FROM inv_cost_history x WHERE x.asin=$1 AND x.order_number=h.order_number)`, [single, from, k]);
     await db.query('INSERT INTO inv_activity(direction,asin,name,qty,note) VALUES($1,$2,$3,$4,$5),($1,$6,$7,$8,$9)',
-      ['adjust', single, sp.name, moved, `Converted from ${fp.onhand} × ${fp.name || from} (now Pack of ${n})`,
+      ['adjust', single, sp.name, moved, `Converted from ${fp.onhand} × ${fp.name || from} (now Pack of ${n})${asSingles ? ', counted as single items' : ''}`,
        from, fp.name, -fp.onhand, `Became Pack of ${n} of ${sp.name || single}: ${fp.onhand} on the shelf moved as ${moved} singles`]);
-    return { status: 200, body: { ok: true, from, single, singleName: sp.name, n, packs: fp.onhand, singles: moved, links: links.rowCount } };
+    return { status: 200, body: { ok: true, from, single, singleName: sp.name, n, counted: asSingles ? 'singles' : 'packs', packs: asSingles ? Math.floor(moved / n) : fp.onhand, singles: moved, links: links.rowCount } };
   });
   if (out.status === 200) { try { await recomputeCosts(); } catch (e) { console.error('[Costs] reblend after convert failed (non-fatal):', e.message); } }
   res.status(out.status).json(out.body);
