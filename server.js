@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'skumatch-1211';
+const BUILD_ID = 'stranded-1212';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -3096,8 +3096,11 @@ app.post('/api/inbound/plans', auth, async (req, res) => {
     const seller = await ourSellerId();
     if (seller) for (const i of items) { const l = await getListingPrice(seller, i.msku).catch(() => null); if (l && l.found === false) missing.push(i.msku); }
   } catch (e) { console.error('[Inbound] listing check skipped:', e.message); }
-  const pre = inboundLib.planChecks(items, stuck.stranded || [], missing);
-  if (pre.length) return res.status(400).json({ ok: false, error: pre.join(' '), problems: pre });
+  // The stranded list is the morning's: once a stranded listing is fixed in
+  // Seller Central, "Send anyway" (skipStranded) sends it (Amazon decides).
+  const pre = inboundLib.planChecks(items, b.skipStranded ? [] : (stuck.stranded || []), missing);
+  if (pre.length) return res.status(400).json({ ok: false, error: pre.join(' '), problems: pre,
+    canSkipStranded: !b.skipStranded && !inboundLib.planChecks(items, [], missing).length, strandedAt: stuck.at || null });
   // Capacity (owner 11/5: Amazon refused a plan with FBA_INB_0132, aerosol
   // volume over the limit, after every other step had run): each bucket's
   // cubic feet against the room left, aerosol apart from flammable. Refused

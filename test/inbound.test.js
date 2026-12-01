@@ -224,6 +224,17 @@ test('before a plan goes to Amazon: a stranded SKU and a SKU Amazon does not hav
   assert.deepStrictEqual(planChecks(items.slice(1, 2), stranded, []), []);
 });
 
+// owner 12/1: TTS 16.9 active and selling, refused because 12 units of the same
+// ASIN were stranded under an old listing (Y9-81G9-X6BF).
+test('before a plan goes to Amazon: stranded units of the same ASIN under another SKU stop it too', () => {
+  const { planChecks } = require('../lib/inbound');
+  const items = [{ asin: 'B0006ZEVU4', msku: 'TTS 16.9', name: 'Tea Tree Special Shampoo 16.9 oz' }, { asin: 'B0OK1', msku: 'OK-1', name: 'Fine product' }];
+  const stranded = [{ sku: 'Y9-81G9-X6BF', asin: 'B0006ZEVU4', units: 12, reason: 'Create a new listing' }];
+  const p = planChecks(items, stranded, []);
+  assert.strictEqual(p.length, 1);
+  assert.match(p[0], /Tea Tree Special Shampoo 16\.9 oz \(TTS 16\.9\): .*STRANDED under your other listing Y9-81G9-X6BF \(12 units, Create a new listing\)/);
+});
+
 test('Amazon problems are split: a WARNING (address not verified) does not count as an error', () => {
   const { opProblems } = require('../lib/inbound');
   const r = opProblems({ operationProblems: [
