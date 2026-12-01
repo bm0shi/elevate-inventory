@@ -829,3 +829,24 @@ test('a part with 12 per invoice unit: added without an ASIN, checked in as 12 a
   assert.strictEqual((await post('/api/cosmo-map/units', { cosmo_num: 'NOPE', units: 6 })).status, 404);
   assert.strictEqual((await post('/api/cosmo-map/units', { cosmo_num: '014353', units: 900 })).status, 400);
 });
+
+test('a kit of different items (glue + nail file part) set up from its ASIN; prep takes one of each', { skip }, async () => {
+  await pool.query(`INSERT INTO inv_products(asin, name, sku) VALUES ('B0TGLUEK01','Test Nail Glue','') ON CONFLICT DO NOTHING`);
+  await pool.query(`INSERT INTO inv_products(asin, name, sku, is_part) VALUES ('PART-T99001','Test Zebra File','',true) ON CONFLICT DO NOTHING`);
+  await pool.query(`INSERT INTO inv_stock(asin, onhand) VALUES ('B0TGLUEK01',40),('PART-T99001',12) ON CONFLICT (asin) DO UPDATE SET onhand=EXCLUDED.onhand`);
+  const comps = [{ asin: 'B0TGLUEK01', qty: 1 }, { asin: 'PART-T99001', qty: 1 }];
+  assert.strictEqual((await post('/api/kits', { kit_asin: 'nope', components: comps })).status, 400);
+  assert.strictEqual((await post('/api/kits', { kit_asin: 'B0TKITK001', components: [comps[0], comps[0]] })).status, 400);
+  assert.strictEqual((await post('/api/kits', { kit_asin: 'B0TKITK001', components: [comps[0], { asin: 'B0NOTHERE1', qty: 1 }] })).status, 400);
+  const [a, b] = await Promise.all([post('/api/kits', { kit_asin: 'b0tkitk001', components: comps }), post('/api/kits', { kit_asin: 'B0TKITK001', components: comps })]);
+  assert.deepStrictEqual([a.status, b.status], [200, 200], JSON.stringify([a.body, b.body]));
+  assert.deepStrictEqual((await pool.query(`SELECT component_asin, qty FROM inv_bundles WHERE bundle_asin='B0TKITK001' ORDER BY component_asin`)).rows,
+    [{ component_asin: 'B0TGLUEK01', qty: 1 }, { component_asin: 'PART-T99001', qty: 1 }]);
+  assert.strictEqual((await one(`SELECT name FROM inv_products WHERE asin='B0TKITK001'`)).name, 'Test Nail Glue + Test Zebra File');
+  // set up as something else: refused, never redefined
+  assert.strictEqual((await post('/api/kits', { kit_asin: 'B0TKITK001', components: [comps[0], { asin: 'TSTA', qty: 1 }] })).status, 409);
+  // 12 files and 40 glue: 13 kits refused (the file runs out), 12 fine
+  assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-T99001', qty: 13, isDuo: true, duoAsin: 'B0TKITK001' })).status, 400);
+  assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-T99001', qty: 12, isDuo: true, duoAsin: 'B0TKITK001' })).status, 200);
+  assert.strictEqual(await pending('B0TKITK001'), 12);
+});
