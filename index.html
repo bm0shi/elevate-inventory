@@ -12839,12 +12839,36 @@ function ppSetFnsku(asin){
     +(cur?'\n\nA new listing of your own? Check it shows ASIN '+asin+'. Labels already printed with '+cur+' are for the old listing.':''), '');
   if(v===null) return;
   const fn=v.trim().toUpperCase();
-  if(cur && fn===cur.toUpperCase()){ toast('That\'s the FNSKU it already has'); return; }
+  // the same FNSKU again: the card has it, but maybe still the old listing's SKU (owner 12/1, Tea Tree Special Color)
+  if(cur && fn===cur.toUpperCase()){ fnskuMatchListing(asin, fn); return; }
   if(!/^[A-Z0-9]{10}$/.test(fn)){ toast('That doesn\'t look like an FNSKU (10 letters/numbers, e.g. X003QF6AJH)',true); return; }
   api('/api/remap-fnsku',{method:'POST',body:JSON.stringify({asin,fnsku:fn})}).then(d=>{
     if(!d || d.ok===false || d.error){ toast('NOT saved: '+((d&&(d.error||d.message))||'error'),true); return; }
     toast('FNSKU '+fn+' saved: Print labels is ready'); if(typeof loadProducts==='function') loadProducts(); if(typeof loadPendingPrep==='function') loadPendingPrep();
+    fnskuMatchListing(asin, fn);
   }).catch(()=>toast('NOT saved — connection problem',true));
+}
+// After a hand-set FNSKU: read Amazon's Manage FBA Inventory list (every FBA
+// listing, zero stock included) so the card moves onto the listing with that
+// FNSKU, its SKU too. A card kept the closed listing's SKU (owner 12/1: "the
+// sku doesnt match … we closed the asin and now i just created a new one").
+function fnskuMatchListing(asin, fn){
+  const was=String(((products||[]).find(x=>x.asin===asin)||{}).sku||'');
+  api('/api/fnsku/fill',{method:'POST'}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Could not ask Amazon',true); return; }
+    toast('Finding the listing with '+fn+' at Amazon to match its SKU… (about a minute)');
+    let tries=0;
+    const poll=()=>setTimeout(()=>api('/api/fnsku/fill').then(j=>{
+      if(j&&j.running&&++tries<40) return poll();
+      if(j&&j.error){ toast('Amazon: '+j.error,true); return; }
+      Promise.resolve(typeof loadProducts==='function'?loadProducts():null).then(()=>{ if(typeof loadPendingPrep==='function') loadPendingPrep();
+        const now=(products||[]).find(x=>x.asin===asin)||{};
+        if(now.sku&&now.sku!==was) toast('Matched: SKU '+now.sku+' · FNSKU '+(now.fnsku||fn));
+        else if(String(now.fnsku||'').toUpperCase()===fn.toUpperCase()) alert('FNSKU '+fn+' is saved on the card (labels print with it).\n\nAmazon\'s Manage FBA Inventory list doesn\'t show a listing with '+fn+' under '+asin+' yet'+(was?', so the card keeps SKU '+was:'')+'. New listings can take a few hours to appear there; the 6:30 AM sync checks again and moves the card onto it by itself.');
+      });
+    }).catch(()=>{ if(++tries<40) poll(); }),5000);
+    poll();
+  }).catch(e=>toast(e.message||'Could not ask Amazon',true));
 }
 function setDuoFnsku(asin){
   const p=(products||[]).find(x=>x.asin===asin)||{};
