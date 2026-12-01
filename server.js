@@ -264,7 +264,7 @@ function noteError(req, err) {
 }
 function errorHandler(err, req, res, next) {
   console.error(`[Inventory] ${req.method} ${req.path} failed:`, err && err.message);
-  if (res.headersSent) return next(err);
+  if (res.headersSent || res.locals.replyPending) return next(err);   // replyPending: a reply waiting on its idempotency save
   // 22P02 invalid text, 22003 out of range, 23502 missing value, 23503 unknown
   // reference, 23505 duplicate: the request was bad, not the server.
   const bad = err && ['22P02', '22003', '22007', '22008', '23502', '23503', '23505'].includes(err.code);
@@ -299,11 +299,15 @@ async function idempotency(req, res, next) {
   const send = res.json.bind(res);
   res.json = (body) => {
     // Keep successful replies; forget failures so the action can be retried.
+    // The reply goes out only once it's saved: sent first, a repeat arriving
+    // right after it found no saved reply yet and got 409 "still working"
+    // (the On Hand fix-count route test caught it on CI, 12/1).
     const q = res.statusCode < 400
       ? pool.query('UPDATE inv_idempotency SET status=$2, body=$3 WHERE key=$1', [id, res.statusCode, JSON.stringify(body === undefined ? null : body)])
       : pool.query('DELETE FROM inv_idempotency WHERE key=$1', [id]);
-    q.catch(e => console.error('[Idempotency] save failed:', e.message));
-    return send(body);
+    res.locals.replyPending = true;
+    q.catch(e => console.error('[Idempotency] save failed:', e.message)).then(() => { if (!res.headersSent) send(body); });
+    return res;
   };
   next();
 }
