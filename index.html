@@ -1217,6 +1217,24 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
       <div style="height:10px"></div>
       <button class="action full" id="packSaveBtn" onclick="savePack()">Save pack</button>
     </div>
+    <div class="box" style="border:1.5px solid #f1dfb5;background:#fffcf3">
+      <div style="font-weight:700;margin-bottom:4px">Counted as packs by mistake? Convert to singles</div>
+      <div class="hint" style="margin-bottom:12px">For a listing that was checked in and counted as itself (e.g. the glue 2-pack) but should be built from singles (sticks). In one step: its shelf count × the pack size goes to the single, it becomes Pack of N of the single, and its Cosmoprof link checks in singles from now on (N per invoice unit). Costs follow per piece.</div>
+      <label>1. The listing that was counted as packs</label>
+      <input type="text" id="cvFromPick" placeholder="Search by name or ASIN..." oninput="filterCv('From')" autocomplete="off">
+      <div class="picker" id="cvFromList" style="display:none"></div>
+      <div id="cvFromChosen" class="pmeta" style="margin:4px 0 10px"></div>
+      <label>2. How many singles in one (Pack of)</label>
+      <input type="number" id="cvN" min="2" max="24" value="2" inputmode="numeric" style="width:120px">
+      <div style="height:10px"></div>
+      <label>3. The single</label>
+      <label style="font-size:12.5px;font-weight:700;display:flex;gap:7px;align-items:center;text-transform:none;letter-spacing:0;color:#1f2733;margin:4px 0 6px"><input type="checkbox" id="cvMakePart" onchange="cvPartToggle()" style="width:17px;height:17px"> One single has no Amazon listing of its own: make it a part</label>
+      <div id="cvSingleWrap"><input type="text" id="cvSinglePick" placeholder="Search the single by name or ASIN..." oninput="filterCv('Single')" autocomplete="off">
+      <div class="picker" id="cvSingleList" style="display:none"></div>
+      <div id="cvSingleChosen" class="pmeta" style="margin:4px 0 10px"></div></div>
+      <div id="cvPartWrap" style="display:none"><input type="text" id="cvPartName" placeholder="e.g. Beauty Secrets Drip & Clog Proof Nail Glue (1 stick)" autocomplete="off"><div style="height:10px"></div></div>
+      <button class="action full" id="cvBtn" onclick="convertToPack()" style="background:#b7791f">Convert</button>
+    </div>
     <div class="box">
       <div style="font-weight:700;margin-bottom:4px">Kit / duo of different items (glue + nail file, shampoo + conditioner)</div>
       <div class="hint" style="margin-bottom:12px">Type the ASIN of the listing you sell, then pick what goes in it. The listing is added to the catalog if it isn't there. Prep, "can build" and shipping then take one of each item per kit.</div>
@@ -12078,6 +12096,43 @@ function savePack(){
     packSingle=null; ['packSinglePick','packAsin'].forEach(id=>document.getElementById(id).value=''); document.getElementById('packSingleChosen').textContent='';
     _bundles=null; renderBundles(); if(typeof loadProducts==='function') loadProducts();
   }).catch(e=>{ b.disabled=false; b.textContent='Save pack'; toast(e.message||'Could not save',true); });
+}
+// Counted as packs by mistake (owner 12/1: the glue "is already checked in
+// under the 2 pack"): /api/convert-to-pack moves the shelf count to singles
+const _cv={From:null, Single:null};
+function filterCv(k){
+  const q=(document.getElementById('cv'+k+'Pick').value||'').toLowerCase().trim(), el=document.getElementById('cv'+k+'List');
+  if(!q){ el.style.display='none'; return; }
+  el.style.display='block';
+  // the pack side: a plain listing (not in any bundle yet); the single: anything that isn't a bundle
+  const hit=p=>(p.name||'').toLowerCase().includes(q)||(p.asin||'').toLowerCase().includes(q);
+  el.innerHTML=products.filter(p=>hit(p)&&!p.is_bundle&&(k==='Single'||!p.is_component)).slice(0,30)
+    .map(p=>`<div class="picker-item" onclick="pickCv('${k}','${esc(p.asin)}')">${esc(p.name)} <span style="color:#9db0c9">${esc(p.asin)} · ${p.onhand||0} on hand</span></div>`).join('');
+}
+function pickCv(k, asin){
+  const p=products.find(x=>x.asin===asin); if(!p) return; _cv[k]=asin;
+  document.getElementById('cv'+k+'Pick').value=p.name;
+  document.getElementById('cv'+k+'List').style.display='none';
+  document.getElementById('cv'+k+'Chosen').textContent='✓ '+p.name+' ('+p.asin+') · '+(p.onhand||0)+' on hand';
+}
+function cvPartToggle(){ const on=document.getElementById('cvMakePart').checked; document.getElementById('cvSingleWrap').style.display=on?'none':''; document.getElementById('cvPartWrap').style.display=on?'':'none'; }
+function convertToPack(){
+  const n=parseInt(document.getElementById('cvN').value,10), part=document.getElementById('cvMakePart').checked, partName=(document.getElementById('cvPartName').value||'').trim();
+  const f=products.find(x=>x.asin===_cv.From);
+  if(!f){ toast('Pick the listing that was counted as packs',true); return; }
+  if(!(n>=2&&n<=24)){ toast('Pack of 2 to 24',true); return; }
+  if(part&&!partName){ toast('Name the single (e.g. Nail Glue, 1 stick)',true); return; }
+  if(!part&&!_cv.Single){ toast('Pick the single, or make it a part',true); return; }
+  const sName=part?partName:(products.find(x=>x.asin===_cv.Single)||{}).name, on=f.onhand||0;
+  if(!confirm('Convert '+f.name+'?\n\n• Its '+on+' on the shelf become '+(on*n)+' × '+sName+'\n• '+f.asin+' becomes Pack of '+n+' of it\n• Its Cosmoprof link checks in '+n+' singles per unit from now on\n\nThis changes stock counts.')) return;
+  const b=document.getElementById('cvBtn'); b.disabled=true;
+  api('/api/convert-to-pack',{method:'POST',idem:newIdem(),body:JSON.stringify({asin:f.asin, n, single_asin:part?'':_cv.Single, part_name:part?partName:''})}).then(d=>{
+    b.disabled=false;
+    if(!d||d.ok===false){ toast((d&&d.error)||'Not converted',true); return; }
+    alert('Done: '+d.packs+' × '+f.name+' are now '+d.singles+' × '+(d.singleName||d.single)+' ('+d.single+').\n'+f.asin+' is Pack of '+d.n+' of it'+(d.links?'; '+d.links+' Cosmoprof link'+(d.links===1?'':'s')+' now check in singles':'')+'.');
+    _cv.From=_cv.Single=null; ['cvFromPick','cvSinglePick','cvPartName'].forEach(id=>document.getElementById(id).value=''); ['cvFromChosen','cvSingleChosen'].forEach(id=>document.getElementById(id).textContent='');
+    _bundles=null; renderBundles(); if(typeof loadProducts==='function') loadProducts();
+  }).catch(e=>{ b.disabled=false; toast(e.message||'Not converted',true); });
 }
 // Kit of different items (owner 12/1: glue + nail file): /api/kits adds the
 // kit's listing if needed and sets it up as one of each item picked.

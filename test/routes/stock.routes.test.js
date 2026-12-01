@@ -850,3 +850,35 @@ test('a kit of different items (glue + nail file part) set up from its ASIN; pre
   assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-T99001', qty: 12, isDuo: true, duoAsin: 'B0TKITK001' })).status, 200);
   assert.strictEqual(await pending('B0TKITK001'), 12);
 });
+
+test('convert a listing counted as packs: 12 two-packs on the shelf become 24 sticks, the link checks in sticks, cost per stick', { skip }, async () => {
+  await pool.query(`INSERT INTO inv_products(asin, name, sku) VALUES ('B0TGLUE2PK','Test Glue 2 Pack','G2') ON CONFLICT DO NOTHING`);
+  await pool.query(`INSERT INTO inv_stock(asin, onhand) VALUES ('B0TGLUE2PK',12) ON CONFLICT (asin) DO UPDATE SET onhand=12`);
+  await pool.query(`INSERT INTO inv_cosmo_map(cosmo_num, asin, verified, units) VALUES ('046764','B0TGLUE2PK',false,1) ON CONFLICT (cosmo_num) DO UPDATE SET asin='B0TGLUE2PK', units=1`);
+  await pool.query(`INSERT INTO inv_invoices(order_number, status) VALUES ('INV-GLUE1','received'),('INV-GLUE2','pending')`);
+  await pool.query(`INSERT INTO inv_cost_history(asin, order_number, unit_cost, qty) VALUES ('B0TGLUE2PK','INV-GLUE1',4.10,12)`);
+  await pool.query(`INSERT INTO inv_invoice_items(order_number, cosmo_num, description, qty_expected, qty_received, asin) VALUES ('INV-GLUE2','046764','BS 2PK DRIP CLOG PROOF NAIL GL 2 PK',6,0,'B0TGLUE2PK')`);
+  assert.strictEqual((await post('/api/convert-to-pack', { asin: 'B0TGLUE2PK', n: 1, part_name: 'x' })).status, 400);
+  assert.strictEqual((await post('/api/convert-to-pack', { asin: 'B0TGLUE2PK', n: 2 })).status, 400);
+  const [a, b] = await Promise.all([
+    post('/api/convert-to-pack', { asin: 'B0TGLUE2PK', n: 2, part_name: 'Test Glue (1 stick)' }),
+    post('/api/convert-to-pack', { asin: 'B0TGLUE2PK', n: 2, part_name: 'Test Glue (1 stick)' })]);
+  assert.deepStrictEqual([a.status, b.status].sort(), [200, 409], JSON.stringify([a.body, b.body]));
+  const ok = a.status === 200 ? a.body : b.body;
+  assert.deepStrictEqual([ok.single, ok.packs, ok.singles, ok.links], ['PART-046764', 12, 24, 1]);
+  assert.strictEqual((await stock('PART-046764')).onhand, 24);
+  assert.strictEqual((await stock('B0TGLUE2PK')).onhand, 0);
+  assert.deepStrictEqual((await pool.query(`SELECT component_asin, qty FROM inv_bundles WHERE bundle_asin='B0TGLUE2PK'`)).rows, [{ component_asin: 'PART-046764', qty: 2 }]);
+  const m = await one(`SELECT asin, units FROM inv_cosmo_map WHERE cosmo_num='046764'`);
+  assert.deepStrictEqual([m.asin, m.units], ['PART-046764', 2]);
+  assert.strictEqual((await one(`SELECT asin FROM inv_invoice_items WHERE order_number='INV-GLUE2'`)).asin, 'PART-046764');
+  const lot = await one(`SELECT asin, unit_cost::float AS c, qty FROM inv_cost_history WHERE order_number='INV-GLUE1'`);
+  assert.deepStrictEqual([lot.asin, +lot.c.toFixed(2), lot.qty], ['PART-046764', 2.05, 24]);
+  // the pending invoice now checks in sticks: 6 cards = 12 sticks
+  await pool.query(`UPDATE inv_invoice_items SET qty_received=6 WHERE order_number='INV-GLUE2'`);
+  assert.strictEqual((await post('/api/invoices/INV-GLUE2/complete', {})).status, 200);
+  assert.strictEqual((await stock('PART-046764')).onhand, 36);
+  // and a Pack of 2 job takes 2 sticks each: 18 packs fit, 19 don't
+  assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-046764', qty: 19, isDuo: true, duoAsin: 'B0TGLUE2PK' })).status, 400);
+  assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-046764', qty: 18, isDuo: true, duoAsin: 'B0TGLUE2PK' })).status, 200);
+});
