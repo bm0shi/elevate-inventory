@@ -12085,7 +12085,7 @@ function pickPackSingle(asin){
 }
 function savePack(){
   const pack=(document.getElementById('packAsin').value||'').trim().toUpperCase(), n=parseInt(document.getElementById('packN').value,10);
-  if(!packSingle){ toast('Pick the single first',true); return; }
+  { const r=bundlePickResolve('packSinglePick', packSingle, {noBundle:true, hint:'Pick the single item.'}); if(!r){ toast('Type or pick the single first',true); return; } if(r.why){ toast(r.why,true); return; } packSingle=r.asin; }
   if(!/^[A-Z0-9]{10}$/.test(pack)){ toast('The pack\'s ASIN is 10 letters and numbers',true); return; }
   if(!(n>=2&&n<=24)){ toast('A pack holds 2 to 24',true); return; }
   const b=document.getElementById('packSaveBtn'); b.disabled=true; b.textContent='Checking with Amazon…';
@@ -12096,6 +12096,19 @@ function savePack(){
     packSingle=null; ['packSinglePick','packAsin'].forEach(id=>document.getElementById(id).value=''); document.getElementById('packSingleChosen').textContent='';
     _bundles=null; renderBundles(); if(typeof loadProducts==='function') loadProducts();
   }).catch(e=>{ b.disabled=false; b.textContent='Save pack'; toast(e.message||'Could not save',true); });
+}
+// A typed ASIN (or the exact name) counts as picked, no need to tap the list
+// (owner 12/1: "it says pick the listing … but i put the asin in the box").
+// Returns the product, or {why} when the catalog has it but it can't be used.
+function bundlePickResolve(inputId, picked, opts){
+  opts=opts||{};
+  const t=String((document.getElementById(inputId)||{}).value||'').trim(); if(picked){ const p=(products||[]).find(x=>x.asin===picked); if(p&&(!t||t===p.name||t.toUpperCase()===p.asin)) return p; }
+  if(!t) return null;
+  const p=(products||[]).find(x=>String(x.asin).toUpperCase()===t.toUpperCase())||(products||[]).find(x=>String(x.name||'').toLowerCase()===t.toLowerCase());
+  if(!p) return {why:t+' is not in the catalog'+(/^[A-Z0-9]{10}$/i.test(t)?' (check the ASIN, or add it first)':'')+'.'};
+  if(opts.noBundle && p.is_bundle) return {why:(p.name||p.asin)+' is itself a duo, kit or pack.'+(opts.hint?' '+opts.hint:'')};
+  if(opts.noComponent && p.is_component) return {why:(p.name||p.asin)+' is already inside a duo, kit or pack. Remove that one under Defined Bundles first.'};
+  return p;
 }
 // Counted as packs by mistake (owner 12/1: the glue "is already checked in
 // under the 2 pack"): /api/convert-to-pack moves the shelf count to singles
@@ -12118,11 +12131,13 @@ function pickCv(k, asin){
 function cvPartToggle(){ const on=document.getElementById('cvMakePart').checked; document.getElementById('cvSingleWrap').style.display=on?'none':''; document.getElementById('cvPartWrap').style.display=on?'':'none'; }
 function convertToPack(){
   const n=parseInt(document.getElementById('cvN').value,10), part=document.getElementById('cvMakePart').checked, partName=(document.getElementById('cvPartName').value||'').trim();
-  const f=products.find(x=>x.asin===_cv.From);
-  if(!f){ toast('Pick the listing that was counted as packs',true); return; }
+  const f=bundlePickResolve('cvFromPick', _cv.From, {noBundle:true, noComponent:true});
+  if(!f){ toast('Type the ASIN of the listing that was counted as packs (or pick it from the list)',true); return; }
+  if(f.why){ toast(f.why,true); return; }
+  if(!part){ const sp=bundlePickResolve('cvSinglePick', _cv.Single, {noBundle:true, hint:'Pick the single item.'}); if(!sp){ toast('Type the single\'s ASIN, or tick "make it a part"',true); return; } if(sp.why){ toast(sp.why,true); return; } _cv.Single=sp.asin; }
   if(!(n>=2&&n<=24)){ toast('Pack of 2 to 24',true); return; }
   if(part&&!partName){ toast('Name the single (e.g. Nail Glue, 1 stick)',true); return; }
-  if(!part&&!_cv.Single){ toast('Pick the single, or make it a part',true); return; }
+
   const sName=part?partName:(products.find(x=>x.asin===_cv.Single)||{}).name, on=f.onhand||0;
   if(!confirm('Convert '+f.name+'?\n\n• Its '+on+' on the shelf become '+(on*n)+' × '+sName+'\n• '+f.asin+' becomes Pack of '+n+' of it\n• Its Cosmoprof link checks in '+n+' singles per unit from now on\n\nThis changes stock counts.')) return;
   const b=document.getElementById('cvBtn'); b.disabled=true;
@@ -12153,7 +12168,7 @@ function pickKit(n, asin){
 function saveKit(){
   const kit=(document.getElementById('kitAsin').value||'').trim().toUpperCase();
   if(!/^[A-Z0-9]{10}$/.test(kit)){ toast('The kit\'s ASIN is 10 letters and numbers',true); return; }
-  if(!_kit[1]||!_kit[2]){ toast('Pick both items',true); return; }
+  for(const n of [1,2]){ const r=bundlePickResolve('kit'+n+'Pick', _kit[n], {noBundle:true, hint:'Pick the single item.'}); if(!r){ toast('Type or pick item '+n,true); return; } if(r.why){ toast(r.why,true); return; } _kit[n]=r.asin; }
   if(_kit[1]===_kit[2]){ toast('Pick two different items. For the same item twice, use Pack of the same item',true); return; }
   const b=document.getElementById('kitSaveBtn'); b.disabled=true; b.textContent='Checking with Amazon…';
   api('/api/kits',{method:'POST',body:JSON.stringify({kit_asin:kit, components:[{asin:_kit[1],qty:1},{asin:_kit[2],qty:1}]})}).then(d=>{
