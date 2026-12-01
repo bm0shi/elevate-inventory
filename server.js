@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'hold-1195';
+const BUILD_ID = 'onecard-1196';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -1740,6 +1740,14 @@ app.get('/api/products', auth, async (req, res) => {
       COALESCE((SELECT SUM(pr.qty * b.qty) FROM inv_prepped pr JOIN inv_bundles b ON b.bundle_asin=pr.asin WHERE b.component_asin=p.asin),0)::int AS prepped_duo,
       EXISTS(SELECT 1 FROM inv_bundles WHERE component_asin=p.asin) AS is_component,
       EXISTS(SELECT 1 FROM inv_bundles WHERE bundle_asin=p.asin) AS is_bundle,
+      -- packs (owner 12/1): a bundle of ONE item × n. pack_of on the pack's own
+      -- row (On Hand shows it on its single's card, not a card of its own);
+      -- packs on the single: each pack listing made from it, for its card and
+      -- the Prep window's "PACK OF 2" choice.
+      (SELECT MAX(b.qty)::int FROM inv_bundles b WHERE b.bundle_asin=p.asin HAVING COUNT(*) = 1) AS pack_of,
+      (SELECT json_agg(json_build_object('bundle_asin', b.bundle_asin, 'qty', b.qty, 'name', bp.name, 'fnsku', bp.fnsku, 'image', bp.image) ORDER BY b.qty)
+         FROM inv_bundles b LEFT JOIN inv_products bp ON bp.asin=b.bundle_asin
+        WHERE b.component_asin=p.asin AND (SELECT COUNT(*) FROM inv_bundles c WHERE c.bundle_asin=b.bundle_asin) = 1) AS packs,
       (SELECT json_agg(json_build_object('at', x.created_at, 'delta', x.delta) ORDER BY x.id) FROM inv_shrink x WHERE x.asin=p.asin) AS shrink
      FROM inv_products p LEFT JOIN inv_stock s ON s.asin = p.asin
      ORDER BY p.name`);
@@ -1830,6 +1838,7 @@ app.get('/api/products', auth, async (req, res) => {
       fba_amazon_asin: fbaAsinNote,   // set when Amazon files our SKU under another ASIN
       fba_as_of: fbaAsOf,
       partners: partnersByAsin[p.asin] || [],
+      packs: p.packs || [],
       salesRank: m.salesRank != null ? m.salesRank : null,
       monthlySold: m.monthlySold != null ? m.monthlySold : null,
       buyBoxPrice: m.buyBoxPrice != null ? m.buyBoxPrice : null,

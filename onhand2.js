@@ -488,7 +488,9 @@
     const copy = (label, v, t) => v ? '<span><b>' + label + '</b><span class="m" onclick="copyText(\'' + q1(v) + '\',this)" title="' + t + '">' + E(v) + '</span></span>' : '';
     const parts = (duoAsin) => {
       const b = (typeof _bundles !== 'undefined' && _bundles || []).find(x => x.bundle_asin === duoAsin);
-      let L = b ? b.components.map(c => ({ asin: c.asin, per: c.qty || 1, name: c.name })) : null;
+      // a pack of this item (owner 12/1): the one part is this bottle × n
+      const pk = (p.packs || []).find(k => k.bundle_asin === duoAsin), word = pk ? 'pack' : 'duo';
+      let L = pk ? [{ asin: p.asin, per: Math.max(1, pk.qty || 1) }] : b ? b.components.map(c => ({ asin: c.asin, per: c.qty || 1, name: c.name })) : null;
       if (!L) L = [{ asin: p.asin, per: 1 }].concat((p.partners || []).filter(pt => pt.bundle_asin === duoAsin).map(pt => ({ asin: pt.asin, per: 1, name: pt.name })));
       // this bottle first, as part A
       L.sort((x, y) => (y.asin === p.asin) - (x.asin === p.asin));
@@ -496,15 +498,15 @@
       const build = each.length ? Math.max(0, Math.min(...each.map(x => x.can))) : 0;
       const short = each.filter(x => x.can === build && build === 0).map((x, i) => 'ABCD'.charAt(each.indexOf(x)));
       const tiles = each.map((x, i) => '<div class="sa-tile"><span class="sa-ab">' + 'ABCD'.charAt(i) + '</span>' +
-        '<div class="sa-tn">' + (x.c.asin === p.asin ? 'This bottle' : named(x.c.asin, x.c.name)) + '<small>' + (x.c.asin === p.asin ? 'the product on this card' : E(x.c.asin)) + (x.c.per > 1 ? ' · ×' + x.c.per + ' per duo' : '') + '</small></div>' +
+        '<div class="sa-tn">' + (x.c.asin === p.asin ? 'This bottle' : named(x.c.asin, x.c.name)) + '<small>' + (x.c.asin === p.asin ? 'the product on this card' : E(x.c.asin)) + (x.c.per > 1 ? ' · ×' + x.c.per + ' per ' + word : '') + '</small></div>' +
         '<div class="sa-free"><b style="color:' + (x.f > 0 ? '#18794e' : '#b42318') + '">' + n0(x.f) + '</b><span>free</span></div></div>').join('');
       const res = build > 0
-        ? '<div class="sa-res ok"><span>Can build</span><b>' + n0(build) + '</b><small>duo' + (build === 1 ? '' : 's') + ' now</small></div>'
+        ? '<div class="sa-res ok"><span>Can build</span><b>' + n0(build) + '</b><small>' + word + (build === 1 ? '' : 's') + ' now</small></div>'
         : '<div class="sa-res no"><span>Can’t build</span><b>0</b><small>part ' + short.join(' & ') + ' is short</small></div>';
       return { html: '<div class="sa-ptl">Built from</div><div class="sa-parts">' + tiles + res + '</div>',
         sum: '<span>' + each.map((x, i) => '<b>' + 'ABCD'.charAt(i) + '</b> ' + n0(x.f)).join(' · ') + ' → ' + (build > 0 ? '<span class="ok">can build ' + n0(build) + '</span>' : '<span class="no">can’t build</span>') + '</span>' };
     };
-    const nDuo = rows.filter(r => r.label === 'Duo').length, nSingle = rows.length - nDuo;
+    const nPack = rows.filter(r => r.label === 'Duo' && r.pack).length, nDuo = rows.filter(r => r.label === 'Duo').length - nPack, nSingle = rows.length - nDuo - nPack;
     const body = rows.map(r => {
       const d = byAsin(r.asin);
       if (r.label !== 'Duo') return '<tr class="g-single"><td class="lst"><span class="sa-kind single">SINGLE</span>' +
@@ -513,9 +515,9 @@
       // The parts fold away to one line (owner 11/5): tap it for the tiles.
       const withParts = !p.is_bundle, key = p.asin + '|' + r.asin, open = !!(window._saOpen && window._saOpen.has(key));
       const pt = withParts ? parts(r.asin) : null;
-      return '<tr class="g-duo' + (withParts ? ' top' + (open ? ' open' : '') : '') + '" data-sak="' + E(key) + '"><td class="lst"><span class="sa-kind duo">DUO</span>' +
+      return '<tr class="g-duo' + (withParts ? ' top' + (open ? ' open' : '') : '') + '" data-sak="' + E(key) + '"><td class="lst"><span class="sa-kind duo">' + (r.pack ? 'PACK OF ' + r.pack : 'DUO') + '</span>' +
         '<div class="sa-name">' + named(r.asin, r.name || d.name) + '</div><div class="sa-meta">' + copy('ASIN', r.asin, 'Copy duo ASIN') + copy('FNSKU', d.fnsku, 'Copy duo FNSKU') +
-        '<span><b>Case</b><span class="e" onclick="setCaseQty(\'' + q1(r.asin) + '\',true)" title="Tap to change duos per case">' + cq + ' duos ✎</span></span></div>' +
+        '<span><b>Case</b><span class="e" onclick="setCaseQty(\'' + q1(r.asin) + '\',true)" title="Tap to change ' + (r.pack ? 'packs' : 'duos') + ' per case">' + cq + (r.pack ? ' packs' : ' duos') + ' ✎</span></span></div>' +
         (pt ? '<button class="sa-bf' + (open ? ' open' : '') + '" onclick="ohSaToggle(\'' + q1(key) + '\',this)" title="Show the bottles it\'s built from"><span style="color:' + K.muted + ';font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase">Parts</span>' + pt.sum + '<span class="car">▾</span></button>' : '') +
         '</td>' + metrics(r) + '</tr>' +
         (pt ? '<tr class="g-duo pr' + (open ? ' show' : '') + '" data-sak="' + E(key) + '"><td class="pt" colspan="7">' + pt.html + '</td></tr>' : '');
@@ -523,7 +525,7 @@
     const tAt = rows.reduce((n, r) => n + r.at * r.per, 0), tWay = rows.reduce((n, r) => n + r.way * r.per, 0);
     const foot = rows.length > 1 ? '<tr class="tot"><td class="lst">All listings · in bottles</td><td class="bs g1"></td><td class="bs"></td>' + num(tAt, 'At Amazon', 'ba g1') + num(tWay, 'On the way', 'ba') + num(tAt + tWay, 'Total', 'ba') + '<td class="g1"></td></tr>' : '';
     return '<details class="oh2-more" open data-k="sells-' + E(p.asin) + '"><summary>Sells as <span class="cnt">· ' +
-      [nSingle ? nSingle + ' single' : '', nDuo ? nDuo + ' duo' + (nDuo === 1 ? '' : 's') : ''].filter(Boolean).join(' + ') + '</span>' +
+      [nSingle ? nSingle + ' single' : '', nPack ? nPack + ' pack' + (nPack === 1 ? '' : 's') : '', nDuo ? nDuo + ' duo' + (nDuo === 1 ? '' : 's') : ''].filter(Boolean).join(' + ') + '</span>' +
       (p.fba_as_of ? '<a href="#" onclick="event.preventDefault();amazonCheck(\'' + q1(p.asin) + '\')" style="margin-left:auto;font-size:12.5px;font-weight:700;color:#2563a8">Check with Amazon</a>' : '') + '</summary>' +
       '<table class="sa"><thead><tr class="grp"><th></th><th colspan="2" class="gs">Sales</th><th colspan="3" class="ga">At Amazon</th><th class="gh">Health</th></tr><tr><th>Listing</th><th title="Our own units sold, the last 30 days">Sold<br>30d</th><th title="What one third-party seller sells a month, all of them on the listing">3P avg<br>/ mo</th><th>At<br>Amazon</th><th>On the<br>way</th><th title="At Amazon + on the way">Total</th><th title="Days at Amazon + on the way lasts at the best-estimate sales rate">FBA<br>cover</th></tr></thead><tbody>' +
       body + foot + '</tbody></table></details>';
@@ -580,7 +582,7 @@
       '<div style="min-width:0"><div class="oh2-name">' + name + '</div><div class="oh2-tags">' +
         '<span class="oh2-tag loc' + (p.location ? '' : ' none') + '" onclick="editLocation(\'' + q1(p.asin) + '\')" title="Pallet location — tap to change">📍 <b>' + E(p.location || 'Set location') + '</b></span>' +
         healthChip(p) + duoChip(p, available) +
-        (p.is_bundle ? '<span class="oh2-tag duo">This is a duo</span>' : '') +
+        (p.is_bundle ? (pk => '<span class="oh2-tag duo">' + (pk ? 'Pack of ' + pk : 'This is a duo') + '</span>')(typeof packOfAsin === 'function' ? packOfAsin(p.asin) : null) : '') +
         (typeof fbmMark === 'function' ? fbmMark(p.asin) : '') +
       '</div>' + idLine([['ASIN', p.asin], ['SKU', p.sku], ['FNSKU', p.fnsku]]) + '</div>' +
       '<div class="oh2-av"><div class="n' + (available <= 0 ? ' zero' : '') + '">' + n0(available) + '</div><div class="l">Available</div>' + cases + '</div></div>' +
