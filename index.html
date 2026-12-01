@@ -5511,21 +5511,26 @@ function setCaseQty(asin, duo){
   }).catch(()=>toast('Not saved — connection problem',true));
 }
 // Prep window: cases ↔ quantity, kept in step.
+// A PACK OF n picked: cases are of the single, the quantity is packs
+// (1 case of 12 = 6 two-packs; owner 12/1: "100 singles would be 50 two packs")
+function prepPackPicked(){ const el=document.querySelector('#prepModal .prepModeDuo:checked'); return el&&Number(el.dataset.pack)>1?Number(el.dataset.pack):1; }
+// switching single / pack keeps the cases typed and re-works the quantity
+function prepModeChanged(per){ if((document.getElementById('prepCasesInput')||{}).value) prepCasesChanged(per); else prepQtyChanged(per); }
 function prepCasesChanged(per){
-  const c=parseInt(document.getElementById('prepCasesInput').value,10);
+  const c=parseInt(document.getElementById('prepCasesInput').value,10), n=prepPackPicked();
   const q=document.getElementById('prepQtyInput');
-  if(c>0){ q.value=c*per; } else if(document.getElementById('prepCasesInput').value==='') q.value='';
+  if(c>0){ q.value=Math.floor(c*per/n); } else if(document.getElementById('prepCasesInput').value==='') q.value='';
   prepCasesNote(per);
 }
 function prepQtyChanged(per){
-  const q=parseInt(document.getElementById('prepQtyInput').value,10);
+  const q=parseInt(document.getElementById('prepQtyInput').value,10), n=prepPackPicked();
   const c=document.getElementById('prepCasesInput');
-  c.value=q>0&&q%per===0?q/per:'';
+  c.value=q>0&&(q*n)%per===0?q*n/per:'';
   prepCasesNote(per);
 }
 function prepCasesNote(per){
-  const q=parseInt(document.getElementById('prepQtyInput').value,10), el=document.getElementById('prepCasesNote');
-  if(el) el.textContent=q>0?'= '+q.toLocaleString()+' units · '+casesText(q,per):'';
+  const q=parseInt(document.getElementById('prepQtyInput').value,10), el=document.getElementById('prepCasesNote'), n=prepPackPicked();
+  if(el) el.textContent=q>0?(n>1?'= '+q.toLocaleString()+' packs of '+n+' · '+(q*n).toLocaleString()+' singles · '+casesText(q*n,per):'= '+q.toLocaleString()+' units · '+casesText(q,per)):'';
 }
 
 // ==================== PENDING PREP (work orders) ====================
@@ -5544,7 +5549,12 @@ function requestPrep(asin, canDuo, pre){
     const o=duoOpts[pt.bundle_asin]=duoOpts[pt.bundle_asin]||{asin:pt.bundle_asin, partners:[]};
     o.partners.push(pt);
   }
+  // packs of this item (owner 12/1: "single or two pack from the same card and
+  // if i do two pack, it needs to be the two pack asin"): the pack's own ASIN
+  // and FNSKU, n singles each, so it builds free ÷ n
+  for(const k of (canDuo&&p.packs)||[]) duoOpts[k.bundle_asin]={asin:k.bundle_asin, partners:[], pack:Math.max(1,k.qty||1)};
   const duoList=Object.values(duoOpts).map(o=>{
+    if(o.pack){ const dp=(products||[]).find(x=>x.asin===o.asin)||{}; return Object.assign(o,{name:dp.name||o.asin, image:dp.image, fnsku:dp.fnsku, canBuild:Math.floor(avail/o.pack)}); }
     const dp=(products||[]).find(x=>x.asin===o.asin)||{};
     const partnerFree=o.partners.map(pt=>{ const q=(products||[]).find(x=>x.asin===pt.asin)||{}; return Math.max(0,(q.onhand!=null?q.onhand:pt.onhand||0)-(q.pending_prep||0)-(q.prepped||0)); });
     return Object.assign(o,{name:dp.name||o.asin, image:dp.image, fnsku:dp.fnsku, canBuild:Math.min(avail, ...partnerFree)});
@@ -5572,16 +5582,16 @@ function requestPrep(asin, canDuo, pre){
       <div style="margin-top:16px">
         <div style="font-size:13px;font-weight:700;margin-bottom:8px">Prep as:</div>
         <label style="text-transform:none;letter-spacing:0;font-weight:400;color:#1f2733;display:flex;align-items:center;gap:9px;padding:11px;border:2px solid #e2e8f0;border-radius:8px;cursor:pointer;margin-bottom:8px" onclick="document.getElementById('prepModeSingle').checked=true">
-          <input type="radio" name="prepMode" id="prepModeSingle" checked onchange="prepDoAllLabel()" style="width:18px;height:18px">
+          <input type="radio" name="prepMode" id="prepModeSingle" checked onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px">
           <span><b>SINGLES</b> <span style="color:#5a6472;font-size:12px">— just this item</span></span>
         </label>
         ${duoList.length ? duoList.map((o,i)=>`
         <label style="text-transform:none;letter-spacing:0;font-weight:400;color:#1f2733;display:flex;align-items:center;gap:9px;padding:9px 11px;border:2px solid #fdeceb;background:#fffafa;border-radius:8px;cursor:pointer;margin-bottom:8px">
-          <input type="radio" name="prepMode" class="prepModeDuo" value="${esc(o.asin)}" data-can="${o.canBuild}" data-name="${esc(String(o.name).slice(0,60))}" onchange="prepDoAllLabel()" style="width:18px;height:18px;flex:none">
+          <input type="radio" name="prepMode" class="prepModeDuo" value="${esc(o.asin)}" data-can="${o.canBuild}" data-pack="${o.pack||''}" data-name="${esc(String(o.name).slice(0,60))}" onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px;flex:none">
           ${o.image?`<img src="${esc(o.image)}" onerror="this.style.display='none'" style="width:42px;height:42px;object-fit:contain;border-radius:6px;background:#fff;border:1px solid #f3d9d6;flex:none">`:''}
-          <span style="font-size:12.5px;line-height:1.3"><b style="color:#c0392b">DUO</b> <b>${esc(String(o.name).slice(0,70))}</b><br>
+          <span style="font-size:12.5px;line-height:1.3"><b style="color:#c0392b">${o.pack?'PACK OF '+o.pack:'DUO'}</b> <b>${esc(String(o.name).slice(0,70))}</b><br>
             <span style="font-family:monospace;color:#2563a8">${esc(o.asin)}</span>${o.fnsku?` · <span style="font-family:monospace">${esc(o.fnsku)}</span>`:''}<br>
-            <span style="color:#5a6472">with ${o.partners.map(pt=>esc(pt.asin)+' (<b style="color:'+(pt.onhand>0?'#1e8449':'#c0392b')+'">'+pt.onhand+'</b> on hand)').join(', ')} · <b style="color:${o.canBuild>0?'#7a4fb5':'#c0392b'}">${o.canBuild>0?'can build '+o.canBuild:'⛔ can\'t build any: a bottle is short'}</b></span></span>
+            <span style="color:#5a6472">${o.pack?o.pack+' of this item in each · quantity = number of packs':'with '+o.partners.map(pt=>esc(pt.asin)+' (<b style="color:'+(pt.onhand>0?'#1e8449':'#c0392b')+'">'+pt.onhand+'</b> on hand)').join(', ')} · <b style="color:${o.canBuild>0?'#7a4fb5':'#c0392b'}">${o.canBuild>0?'can build '+o.canBuild:'⛔ can\'t build any: a bottle is short'}</b></span></span>
         </label>`).join('') : `
         <label style="text-transform:none;letter-spacing:0;font-weight:400;color:#1f2733;display:flex;align-items:center;gap:9px;padding:11px;border:2px solid #fdeceb;background:#fffafa;border-radius:8px;cursor:pointer">
           <input type="radio" name="prepMode" class="prepModeDuo" value="" style="width:18px;height:18px">
@@ -5607,7 +5617,7 @@ function prepDoAllLabel(){
   const b=document.getElementById('prepDoAll'); if(!b) return;
   const duoEl=document.querySelector('#prepModal .prepModeDuo:checked');
   const max=duoEl&&duoEl.dataset.can!=null ? Number(duoEl.dataset.can) : (window._prepAvail||0);
-  b.innerHTML='✅ DO ALL <span style="font-weight:700;opacity:.9">('+max.toLocaleString()+(duoEl?' duos':'')+')</span>';
+  b.innerHTML='✅ DO ALL <span style="font-weight:700;opacity:.9">('+max.toLocaleString()+(duoEl?(Number(duoEl.dataset.pack)>1?' packs of '+duoEl.dataset.pack:' duos'):'')+')</span>';
   b.disabled=!(max>0); b.style.background=max>0?'#1e8449':'#cfd6dd'; b.style.cursor=max>0?'pointer':'not-allowed';
 }
 function prepDoAll(asin, per){
@@ -5641,7 +5651,8 @@ function submitPrepRequest(asin){
   api('/api/pending-prep/add',{method:'POST',body:JSON.stringify({asin,qty,isDuo,duoAsin,staged,prelabel})}).then(d=>{
     if(!d || d.ok===false || d.error){ if(d&&d.notEnough) alert('⛔ NOT ENOUGH STOCK\n\n'+d.error); else toast((d&&d.error)||'Could not add',true); loadProducts(); return; }
     const dn=d.isDuo?(((products||[]).find(x=>x.asin===d.asin)||{}).name||d.asin):'';
-    toast((d.prelabel?'Added to PRELABELING (not for a shipment): ':d.staged?'Added to the NEXT BATCH: ':'Added to Pending Prep: ')+qty+(d.isDuo?' duos — '+String(dn).slice(0,40):' units'));
+    const pk=d.isDuo&&packOfAsin(d.asin);
+    toast((d.prelabel?'Added to PRELABELING (not for a shipment): ':d.staged?'Added to the NEXT BATCH: ':'Added to Pending Prep: ')+qty+(d.isDuo?(pk?' packs of '+pk+' — ':' duos — ')+String(dn).slice(0,40):' units'));
     loadProducts();
   });
 }
@@ -12693,9 +12704,20 @@ function listingRows(p){
     const per=comp ? ((comp.components.find(c=>c.asin===p.asin)||{}).qty||1) : 1;
     rows.push({label:'Duo', asin:pt.bundle_asin, per, at:onh(d), way:inb(d), name:d.name, sold:d.monthlySold});
   }
-  if(p.is_bundle) rows.push({label:'Duo', asin:p.asin, per:1, at:onh(p), way:inb(p), sold:p.monthlySold});
+  // Packs of this same item (owner 12/1: Hollywood Fashion Secrets "is sold
+  // either as a single pack or two pack. but the system separated it"): a
+  // bundle of ONE item × n has no partner, so it never reached the single's
+  // card. Every bundle holding this item is listed; pack = n when it's a pack.
+  for(const k of (p.packs||[])){
+    if(seen.has(k.bundle_asin) || k.bundle_asin===p.asin) continue; seen.add(k.bundle_asin);
+    const d=byAsin(k.bundle_asin), per=Math.max(1,k.qty||1);
+    rows.push({label:'Duo', pack:per, asin:k.bundle_asin, per, at:onh(d), way:inb(d), name:d.name||k.name, sold:d.monthlySold});
+  }
+  if(p.is_bundle) rows.push({label:'Duo', pack:p.pack_of||0, asin:p.asin, per:1, at:onh(p), way:inb(p), sold:p.monthlySold});
   return rows;
 }
+// "Pack of 2" for a bundle of one item × n, else null (a duo of two items)
+function packOfAsin(asin){ const p=(products||[]).find(x=>x.asin===asin); return p&&p.pack_of?p.pack_of:null; }
 // Bottle totals across a product's listings: at Amazon, on the way, sold / mo
 // (Keepa, as in the Sold / mo column) and the best-estimate sales rate (FBA cover).
 function listingTotals(p){
@@ -12847,7 +12869,11 @@ function renderOnhand(){
   if(!ssAvg) loadSsAvg();   // FBA cover uses the other sellers' average
   // filter
   let list=products.filter(p=>{
-    if(q && !String(p.name||'').toLowerCase().includes(q) && !(p.asin||'').toLowerCase().includes(q)) return false;
+    // a pack listing lives on its single's card (owner 12/1: "it shouldn't be
+    // two separate cards"); searching the pack's name or ASIN finds the single
+    if(p.pack_of) return false;
+    if(q && !String(p.name||'').toLowerCase().includes(q) && !(p.asin||'').toLowerCase().includes(q)
+       && !(p.packs||[]).some(k=>String(k.bundle_asin||'').toLowerCase().includes(q)||String(k.name||'').toLowerCase().includes(q))) return false;
     if(stockFilter==='instock' && (p.onhand||0)<=0) return false;
     if(stockFilter==='outstock' && (p.onhand||0)>0) return false;
     // same rule as the dashboard's Low stock count: 1 to 20 on the shelf
