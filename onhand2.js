@@ -515,7 +515,7 @@
       // The parts fold away to one line (owner 11/5): tap it for the tiles.
       const withParts = !p.is_bundle, key = p.asin + '|' + r.asin, open = !!(window._saOpen && window._saOpen.has(key));
       const pt = withParts ? parts(r.asin) : null;
-      return '<tr class="g-duo' + (withParts ? ' top' + (open ? ' open' : '') : '') + '" data-sak="' + E(key) + '"><td class="lst"><span class="sa-kind duo">' + (r.pack ? 'PACK OF ' + r.pack : 'DUO') + '</span>' +
+      return '<tr class="g-duo' + (withParts ? ' top' + (open ? ' open' : '') : '') + '" data-sak="' + E(key) + '"><td class="lst"><span class="sa-kind duo">' + (r.pack ? 'MULTI-PACK · ' + r.pack : (p.is_part || ((typeof _bundles !== 'undefined' && _bundles || []).find(x => x.bundle_asin === r.asin) || { components: [] }).components.some(c => ((products || []).find(q => q.asin === c.asin) || {}).is_part)) ? 'MULTI-PACK' : 'DUO') + '</span>' +
         '<div class="sa-name">' + named(r.asin, r.name || d.name) + '</div><div class="sa-meta">' + copy('ASIN', r.asin, 'Copy duo ASIN') + copy('FNSKU', d.fnsku, 'Copy duo FNSKU') +
         '<span><b>Case</b><span class="e" onclick="setCaseQty(\'' + q1(r.asin) + '\',true)" title="Tap to change ' + (r.pack ? 'packs' : 'duos') + ' per case">' + cq + (r.pack ? ' packs' : ' duos') + ' ✎</span></span></div>' +
         (pt ? '<button class="sa-bf' + (open ? ' open' : '') + '" onclick="ohSaToggle(\'' + q1(key) + '\',this)" title="Show the bottles it\'s built from"><span style="color:' + K.muted + ';font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase">Parts</span>' + pt.sum + '<span class="car">▾</span></button>' : '') +
@@ -582,7 +582,7 @@
       '<div style="min-width:0"><div class="oh2-name">' + name + '</div><div class="oh2-tags">' +
         '<span class="oh2-tag loc' + (p.location ? '' : ' none') + '" onclick="editLocation(\'' + q1(p.asin) + '\')" title="Pallet location — tap to change">📍 <b>' + E(p.location || 'Set location') + '</b></span>' +
         healthChip(p) + duoChip(p, available) +
-        (p.is_bundle ? (pk => '<span class="oh2-tag duo">' + (pk ? 'Pack of ' + pk : 'This is a duo') + '</span>')(typeof packOfAsin === 'function' ? packOfAsin(p.asin) : null) : '') +
+        (p.is_bundle ? (pk => '<span class="oh2-tag duo">' + (pk ? 'Multi-pack · ' + pk : 'This is a duo') + '</span>')(typeof packOfAsin === 'function' ? packOfAsin(p.asin) : null) : '') +
         (p.is_part ? '<span class="oh2-tag" title="Counted on the shelf, sold only inside its bundles; never sent to Amazon">Part · no Amazon listing</span>' : '') +
         (typeof fbmMark === 'function' ? fbmMark(p.asin) : '') +
       '</div>' + idLine([['ASIN', p.asin], ['SKU', p.sku], ['FNSKU', p.fnsku]]) + '</div>' +
