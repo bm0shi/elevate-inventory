@@ -764,3 +764,36 @@ test('a pack of 3: set up once, refused past the shelf (3 singles each), prepped
   assert.strictEqual(bulk.body.done, 1, JSON.stringify(bulk.body));
   assert.strictEqual((await one(`SELECT qty FROM inv_bundles WHERE bundle_asin='B0TSTPACK2'`)).qty, 2);
 });
+
+test('hold unlinked lines: linked ones check in, unlinked ones wait on <order>-HOLD and reach On Hand only when it is completed', { skip }, async () => {
+  await pool.query(`INSERT INTO inv_invoices(order_number, status, supplier, invoice_date) VALUES ('AII-HOLD1','pending','Pro Beauty Shops','11/20/26')`);
+  await pool.query(`INSERT INTO inv_invoice_items(order_number, cosmo_num, description, qty_expected, qty_received, asin) VALUES
+    ('AII-HOLD1','PROBEAUTYSHOPS:67867','HF COVERUPS',10,10,'TSTA'),
+    ('AII-HOLD1','PROBEAUTYSHOPS:61010','ARD LASH 110',12,0,NULL),
+    ('AII-HOLD1','PROBEAUTYSHOPS:61565','ARD LASH DEMI',6,0,NULL)`);
+  const A0 = (await stock('TSTA')).onhand;
+  // without hold or force: the hard stop still stands
+  assert.strictEqual((await post('/api/invoices/AII-HOLD1/complete', {})).status, 409);
+  // a practice run says where they'd go and changes nothing
+  const dry = await post('/api/invoices/AII-HOLD1/complete', { hold: true, dryRun: true });
+  assert.strictEqual(dry.body.heldTo, 'AII-HOLD1-HOLD');
+  assert.strictEqual((await one(`SELECT COUNT(*)::int AS n FROM inv_invoices WHERE order_number='AII-HOLD1-HOLD'`)).n, 0);
+  // hold, twice at once: one completes, the other is refused; the linked line lands once
+  const [a, b] = await Promise.all([post('/api/invoices/AII-HOLD1/complete', { hold: true }), post('/api/invoices/AII-HOLD1/complete', { hold: true })]);
+  assert.deepStrictEqual([a.status, b.status].sort(), [200, 409]);
+  const ok = a.status === 200 ? a.body : b.body;
+  assert.deepStrictEqual([ok.heldTo, ok.heldCount, ok.heldUnits, ok.unmappedCount], ['AII-HOLD1-HOLD', 2, 18, 0]);
+  assert.strictEqual((await stock('TSTA')).onhand, A0 + 10);
+  const held = await one(`SELECT status, held_from, supplier FROM inv_invoices WHERE order_number='AII-HOLD1-HOLD'`);
+  assert.deepStrictEqual([held.status, held.held_from, held.supplier], ['pending', 'AII-HOLD1', 'Pro Beauty Shops']);
+  assert.strictEqual((await one(`SELECT COUNT(*)::int AS n FROM inv_invoice_items WHERE order_number='AII-HOLD1-HOLD'`)).n, 2);
+  assert.strictEqual((await one(`SELECT COUNT(*)::int AS n FROM inv_invoice_items WHERE order_number='AII-HOLD1'`)).n, 1);
+  // approved later: link them, count them, complete the hold invoice
+  await pool.query(`UPDATE inv_invoice_items SET asin='TSTB', qty_received=12 WHERE order_number='AII-HOLD1-HOLD' AND cosmo_num='PROBEAUTYSHOPS:61010'`);
+  await pool.query(`UPDATE inv_invoice_items SET asin='TSTA', qty_received=6 WHERE order_number='AII-HOLD1-HOLD' AND cosmo_num='PROBEAUTYSHOPS:61565'`);
+  const B0 = (await stock('TSTB')).onhand;
+  assert.strictEqual((await post('/api/invoices/AII-HOLD1-HOLD/complete', {})).status, 200);
+  assert.strictEqual((await stock('TSTB')).onhand, B0 + 12);
+  assert.strictEqual((await stock('TSTA')).onhand, A0 + 16);
+  assert.strictEqual((await post('/api/invoices/AII-HOLD1-HOLD/complete', {})).status, 409);
+});

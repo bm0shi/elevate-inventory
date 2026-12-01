@@ -8277,7 +8277,7 @@ function loadInvoiceList(){
     const sel=document.getElementById('invoicePick');
     const pending=list.filter(i=>i.status==='pending');
     sel.innerHTML='<option value="">— pick an invoice —</option>'+
-      pending.map(i=>`<option value="${esc(i.order_number)}">${i.supplier?esc(i.supplier)+' ':''}#${esc(i.order_number)} · ${esc(i.invoice_date)} · ${i.received}/${i.expected} received</option>`).join('');
+      pending.map(i=>`<option value="${esc(i.order_number)}">${i.held_from?'⏸ ON HOLD · ':''}${i.supplier?esc(i.supplier)+' ':''}#${esc(i.order_number)} · ${esc(i.invoice_date)} · ${i.held_from?i.lines+' line'+(i.lines===1?'':'s')+' waiting to be linked':i.received+'/'+i.expected+' received'}</option>`).join('');
     loadSuppliers();
     const mgr=document.getElementById('invManager');
     if(mgr && mgr.style.display!=='none') renderInvoiceManager();
@@ -11868,20 +11868,32 @@ function showShortWarn(order, short, onGo, unver){
   document.getElementById('shortBack').onclick=()=>m.remove();
   document.getElementById('shortGo').onclick=()=>{ m.remove(); onGo(); };
 }
-function runCompleteInvoice(c, force, skipStock){
+function runCompleteInvoice(c, force, skipStock, hold){
   // One request at a time: a second tap while the first is still running
   // used to add the invoice's stock twice.
   if(window._completing) return;
   window._completing=true;
-  api('/api/invoices/'+currentInvoice+'/complete',{method:'POST',body:JSON.stringify({locations:c.locations,force:!!force,skipStock:!!skipStock})}).then(d=>{
+  api('/api/invoices/'+currentInvoice+'/complete',{method:'POST',body:JSON.stringify({locations:c.locations,force:!!force,skipStock:!!skipStock,hold:!!hold})}).then(d=>{
     window._completing=false;
     if(d && d.ok===false && d.error==='already_completed'){ alert(d.message); return; }
     // HARD STOP — unlinked lines would be silently lost, so the server refuses.
+    // Three ways out (owner 12/1: "i need a way to complete this check in but
+    // leave the items not linked as pending … because i havent gotten approval
+    // to sell ardell yet"): hold them on their own pending invoice, discard
+    // them, or go back and link them.
     if(d && d.ok===false && d.error==='unmapped_lines'){
-      const list=(d.unmapped||[]).map(u=>'  • #'+itemNo(u.cosmo_num)+'  '+String(u.description||'').slice(0,44)+'  ('+(u.qty_received||u.qty_expected||0)+' units)').join('\n');
-      const go=confirm('STOP — '+d.unmapped.length+' line'+(d.unmapped.length===1?' is':'s are')+' not linked to a product:\n\n'+list
-        +'\n\nThese '+d.unmappedUnits+' units would be DISCARDED and never reach On Hand.\n\nOK = discard them anyway\nCancel = go back and link them (recommended)');
-      if(go) completeInvoice(true, skipStock);
+      const n=d.unmapped.length, m=document.createElement('div');
+      m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto';
+      m.innerHTML='<div style="background:#fff;border-radius:12px;padding:18px;max-width:600px;width:100%;box-sizing:border-box;margin:auto 0">'
+        +'<b style="font-size:16px">'+n+' line'+(n===1?' is':'s are')+' not linked to a product ('+d.unmappedUnits+' units)</b>'
+        +'<div style="max-height:220px;overflow:auto;margin:8px 0;font-size:13px">'+(d.unmapped||[]).map(u=>'<div style="padding:3px 0;border-bottom:1px solid #eef2f6">#'+esc(itemNo(u.cosmo_num))+' · '+esc(String(u.description||'').slice(0,60))+' · <b>'+(u.qty_received||u.qty_expected||0)+'</b></div>').join('')+'</div>'
+        +'<button class="action full" id="ucHold" style="background:#0d4450;text-align:left;white-space:normal;line-height:1.35">⏸ Hold them for later<div style="font-weight:500;font-size:12.5px;opacity:.9">Check in the linked lines now. The '+n+' unlinked line'+(n===1?'':'s')+' move'+(n===1?'s':'')+' to a pending invoice <b>'+esc(currentInvoice)+'-HOLD</b>. Link them there when you\'re ready (e.g. once Amazon approves the brand), then complete it to add them to On Hand.</div></button>'
+        +'<button class="action full" id="ucBack" style="margin-top:8px;background:#e2e8f0;color:#1f2733;white-space:normal">Go back and link them</button>'
+        +'<button class="action full" id="ucDiscard" style="margin-top:8px;background:#c0392b;white-space:normal">Discard them (never reach On Hand)</button></div>';
+      document.body.appendChild(m);
+      document.getElementById('ucBack').onclick=()=>m.remove();
+      document.getElementById('ucHold').onclick=()=>{ m.remove(); runCompleteInvoice(c, false, skipStock, true); };
+      document.getElementById('ucDiscard').onclick=()=>{ if(!confirm('Discard '+d.unmappedUnits+' units? They never reach On Hand.')) return; m.remove(); completeInvoice(true, skipStock); };
       return;
     }
     let msg = d.skipStock
@@ -11889,6 +11901,7 @@ function runCompleteInvoice(c, force, skipStock){
       : 'Added '+d.added+' units to on hand.';
     if(d.locationsSet) msg+='\nPallet locations set: '+d.locationsSet+'.';
     if(d.unmappedCount) msg+='\nDISCARDED (not linked): '+d.unmappedCount+' line'+(d.unmappedCount===1?'':'s')+'.';
+    if(d.heldTo) msg+='\nHELD for later: '+d.heldCount+' unlinked line'+(d.heldCount===1?'':'s')+' ('+d.heldUnits+' units) are on pending invoice '+d.heldTo+'. Open it from the invoice list to link them and complete it.';
     if(d.discrepancies && d.discrepancies.length){
       msg+='\n\nDISCREPANCIES:\n'+d.discrepancies.map(x=>`${x.description}: expected ${x.expected}, received ${x.received}`).join('\n');
       if(d.discrepancies.some(x=>x.received<x.expected)) msg+='\n\nShort units are saved as owed by Cosmoprof. When they arrive: All invoices → Open → Receive late units.';
