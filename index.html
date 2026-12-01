@@ -1706,17 +1706,24 @@ function nsDelAddr(){
   if(!confirm('Remove this ship-from address?')) return;
   nsSaveAddresses(((_ns.setup&&_ns.setup.addresses)||[]).filter(x=>x.id!==_ns.editAddr), null);
 }
-function nsCreate(force){
+function nsCreate(force, skipStranded){
   const name=(document.getElementById('nsName')||{}).value||'';
   const items=_ns.items.map(r=>({asin:r.asin, qty:parseInt(r.qty)||0, exp:r.exp||null}));
   if(items.some(i=>!(i.qty>0))){ toast('Every product needs a quantity',true); return; }
   const noExp=_ns.items.filter(r=>r.needsExp&&!r.exp); if(noExp.length){ toast('Amazon requires an expiration date for: '+noExp.map(r=>r.name||r.asin).join(', '),true); return; }
-  if(!confirm('Create this shipment plan at Amazon?\n\n'+items.length+' products · '+items.reduce((t,i)=>t+i.qty,0)+' units\n\nThis is free and can be cancelled. Amazon then shows the destination options and their fees.')) return;
+  if(!skipStranded && !confirm('Create this shipment plan at Amazon?\n\n'+items.length+' products · '+items.reduce((t,i)=>t+i.qty,0)+' units\n\nThis is free and can be cancelled. Amazon then shows the destination options and their fees.')) return;
   const b=document.getElementById('nsGo'); if(b){ b.disabled=true; b.textContent='Sending to Amazon…'; }
-  ownerApi('/api/inbound/plans',{method:'POST',body:JSON.stringify({name, items, addressId:_ns.addressId, force:!!force})}).then(d=>{
+  ownerApi('/api/inbound/plans',{method:'POST',body:JSON.stringify({name, items, addressId:_ns.addressId, force:!!force, skipStranded:!!skipStranded})}).then(d=>{
     if(!d||d.ok===false){
       // The pre-checks name each product Amazon would refuse (stranded, no listing): list them, one per line.
       if(d&&d.capacity&&d.problems&&d.problems.length){ _ns.capProblems=d.problems; _ns.capFit=d.fit||null; nsCapPaint(); const x=document.getElementById('nsCapBox'); if(x) x.scrollIntoView({behavior:'smooth',block:'center'}); }
+      // only stranded problems: the list is the morning's, so a listing fixed since can be sent anyway
+      else if(d&&d.problems&&d.problems.length&&d.canSkipStranded){
+        const when=d.strandedAt?new Date(d.strandedAt).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'the last sync';
+        if(b){ b.disabled=false; b.textContent='Create plan with Amazon & get destinations →'; }
+        if(confirm('⛔ Not sent to Amazon yet:\n\n• '+d.problems.join('\n\n• ')+'\n\nAmazon\'s stranded list is from '+when+'. Already fixed it in Seller Central?\nOK = send anyway (Amazon decides) · Cancel = fix it or take it off the shipment first')) nsCreate(force, true);
+        return;
+      }
       else if(d&&d.problems&&d.problems.length) alert('⛔ Not sent to Amazon — fix these first:\n\n• '+d.problems.join('\n\n• '));
       else toast((d&&d.error)||'Not created',true);
       if(b){ b.disabled=false; b.textContent='Create plan with Amazon & get destinations →'; } return; }
