@@ -13014,9 +13014,10 @@ function renderOnhand(){
     // a pack listing lives on its single's card (owner 12/1: "it shouldn't be
     // two separate cards"); searching the pack's name or ASIN finds the single
     if(p.pack_of) return false;
-    // hidden cards (owner 12/1: the nail file parts) only under the Hidden chip; a search still finds them
+    // hidden cards (owner 12/1: the nail file parts) only under the Hidden chip, searched or not
+    // (a search used to bring them back: "i clicked hide … they didnt go anywhere", searching "nail")
     if(stockFilter==='hidden') return !!p.hidden_onhand && (!q || String(p.name||'').toLowerCase().includes(q) || (p.asin||'').toLowerCase().includes(q));
-    if(p.hidden_onhand && !q) return false;
+    if(p.hidden_onhand) return false;
     if(q && !String(p.name||'').toLowerCase().includes(q) && !(p.asin||'').toLowerCase().includes(q)
        && !(p.packs||[]).some(k=>String(k.bundle_asin||'').toLowerCase().includes(q)||String(k.name||'').toLowerCase().includes(q))) return false;
     if(stockFilter==='instock' && (p.onhand||0)<=0) return false;
