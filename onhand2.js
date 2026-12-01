@@ -305,7 +305,7 @@
   `;
   function injectCss() { if (document.getElementById('oh2css')) return; const s = document.createElement('style'); s.id = 'oh2css'; s.textContent = CSS; document.head.appendChild(s); }
 
-  const FILTERS = [['all', 'All'], ['instock', 'In stock'], ['lowstock', 'Low (1–20)'], ['outstock', 'Out of stock'], ['duoonly', 'Duo items'], ['duobuildable', 'Duos I can build'], ['sspicks', '⭐ Smart Scout picks']];
+  const FILTERS = [['all', 'All'], ['instock', 'In stock'], ['lowstock', 'Low (1–20)'], ['outstock', 'Out of stock'], ['duoonly', 'Duo items'], ['duobuildable', 'Duos I can build'], ['sspicks', '⭐ Smart Scout picks'], ['hidden', '🙈 Hidden']];
   const searchIco = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 
   // ---------- chrome: header, tiles, sticky toolbar ----------
@@ -591,6 +591,7 @@
       '<div class="oh2-foot"><button class="oh-btn primary sm" onclick="requestPrep(\'' + q1(p.asin) + '\',' + (p.is_component || p.is_bundle ? 'true' : 'false') + ')">Prep</button><button class="oh-btn sm oh2-pre" onclick="requestPrep(\'' + q1(p.asin) + '\',' + (p.is_component || p.is_bundle ? 'true' : 'false') + ',true)" title="Label now, not part of any shipment">Prelabeling only</button>' +
       '<button class="oh-btn ghost sm" onclick="ohAdjust(\'' + q1(p.asin) + '\')" title="Units missing on the floor (or found again): corrects On Hand and keeps a log on this card">Fix count</button>' +
       (p.fba_as_of ? '<button class="oh-btn quiet sm" onclick="amazonCheck(\'' + q1(p.asin) + '\')">Check with Amazon</button>' : '') +
+      '<button class="oh-btn quiet sm" onclick="ohHide(\'' + q1(p.asin) + '\',' + (p.hidden_onhand ? 'false' : 'true') + ')" title="' + (p.hidden_onhand ? 'Put this card back on On Hand' : 'Hide this card from On Hand (its stock still counts everywhere)') + '">' + (p.hidden_onhand ? '👁 Unhide' : '🙈 Hide') + '</button>' +
       '<span class="sp"></span><span class="meta">' + n0(o) + ' in the warehouse</span></div>' +
       '</article>';
   }
@@ -614,7 +615,8 @@
       lowstock: ['✓', 'Nothing low on stock', 'Every product has more than 20 on the shelf.'],
       outstock: ['✓', 'Nothing out of stock', 'Every product has at least one unit on the shelf.'],
       sspicks: ['⭐', 'No Smart Scout picks yet', 'Tick products on Admin → Smart Scout Orders and they line up here.'],
-      duoonly: ['🧴', 'No duo items', 'Products that pair into duos show here.']
+      duoonly: ['🧴', 'No duo items', 'Products that pair into duos show here.'],
+      hidden: ['🙈', 'No hidden cards', 'Tap 🙈 Hide on a card to keep it off On Hand; it shows here.']
     };
     const m = q ? ['🔍', 'No match for “' + q + '”', 'Try part of the name, or the ASIN.'] : (M[filter] || ['📦', 'No products yet', 'Add a product to the catalog, or sync with Amazon.']);
     return '<div class="oh2-empty"><div class="ill">' + m[0] + '</div><b>' + E(m[1]) + '</b><span>' + E(m[2]) + '</span></div>';
