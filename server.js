@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'hide-1202';
+const BUILD_ID = 'fnskufill-1203';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -10023,7 +10023,9 @@ async function pullStuck(onStep) {
     catch (e) { out.errors.push(label + ': ' + e.message); }
   };
   await one('stranded inventory', 'GET_STRANDED_INVENTORY_UI_DATA', stuckLib.parseStranded, 'stranded');
-  await one('unsellable units', 'GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA', stuckLib.parseUnsellable, 'unsellable');
+  // the same report lists every FBA listing's SKU and FNSKU, stock or none:
+  // fills new listings' blanks (owner 12/1, packs and kits with no FNSKU)
+  await one('unsellable units', 'GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA', (body) => { fillIdsFromListings(stuckLib.parseListingIds(body)).catch(e => console.error('[FNSKU] fill from Manage FBA Inventory:', e.message)); return stuckLib.parseUnsellable(body); }, 'unsellable');
   // The planning report also says each SKU's storage type (Aerosol,
   // Flammable, Standard-Size...): saved on the product so a plan is checked
   // against the right capacity bucket before Amazon sees it (lib/capacity.js).
@@ -10034,6 +10036,40 @@ async function pullStuck(onStep) {
   await saveCache('stuck_stock', out);
   return out;
 }
+// Blank seller SKUs and FNSKUs from Amazon's Manage FBA Inventory rows (owner
+// 12/1: "the kits there is asins ive inputted, you cant pull the fnskus using
+// the asins?"). An FNSKU belongs to a seller SKU, not an ASIN; this report has
+// every FBA listing of ours, including ones with no stock yet, which the
+// inventory summaries can leave out. Only blanks are filled: a SKU's own
+// FNSKU first, then by ASIN when Amazon has exactly one FBA FNSKU for it and
+// no other product has it. A pinned FNSKU (set by hand) is never touched.
+async function fillIdsFromListings(rows) {
+  const map = {}; for (const r of rows) map[r.sku] = { fnSku: r.fnsku, asin: r.asin };
+  const skus = await fillBlankSkus(map);
+  let fnskus = 0;
+  for (const r of rows) if (r.fnsku) fnskus += (await pool.query("UPDATE inv_products SET fnsku=$1 WHERE sku=$2 AND (fnsku IS NULL OR fnsku='') AND NOT EXISTS (SELECT 1 FROM inv_products x WHERE UPPER(x.fnsku)=UPPER($1)) RETURNING asin", [r.fnsku, r.sku])).rowCount;
+  const byAsin = {}; for (const r of rows) if (r.fnsku) (byAsin[r.asin] = byAsin[r.asin] || new Set()).add(r.fnsku.toUpperCase());
+  for (const [a, set] of Object.entries(byAsin)) if (set.size === 1) {
+    const fn = [...set][0];
+    fnskus += (await pool.query("UPDATE inv_products SET fnsku=$1 WHERE asin=$2 AND (fnsku IS NULL OR fnsku='') AND NOT EXISTS (SELECT 1 FROM inv_products x WHERE UPPER(x.fnsku)=UPPER($1)) RETURNING asin", [fn, a])).rowCount;
+  }
+  if (skus || fnskus) console.log(`[FNSKU] From Manage FBA Inventory: ${skus} SKU(s), ${fnskus} FNSKU(s) filled.`);
+  return { listings: rows.length, skus, fnskus };
+}
+// On demand (Pending Prep's "Get from Amazon" on a card with no FNSKU): the
+// report takes a minute or two, so /start + status like the other pulls.
+let idJob = { running: false, error: null, result: null, at: null };
+app.post('/api/fnsku/fill', auth, async (req, res) => {
+  if (idJob.running) return res.json({ ok: true, already: true });
+  idJob = { running: true, error: null, result: null, at: new Date().toISOString() };
+  res.json({ ok: true, started: true });
+  (async () => {
+    try { idJob.result = await fillIdsFromListings(stuckLib.parseListingIds(await getSnapshotReport('GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA', 'Manage FBA Inventory'))); }
+    catch (e) { idJob.error = e.message; }
+    finally { idJob.running = false; }
+  })();
+});
+app.get('/api/fnsku/fill', auth, (req, res) => res.json({ ok: true, ...idJob }));
 // Amazon's storage-type words onto the catalog (by ASIN; the owner's own
 // call in storage_type still wins, see kindOf). Logged when a type changes.
 async function saveStorageTypes(rows) {

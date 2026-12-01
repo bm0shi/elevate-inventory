@@ -36,3 +36,14 @@ test('storage type per SKU from the planning report; a report without the column
   assert.deepStrictEqual(S.parseStorageTypes(body), [{ sku: 'SKU1', asin: 'B0AAAAAAA1', raw: 'Aerosol' }, { sku: 'SKU3', asin: 'B0AAAAAAA3', raw: 'Standard-Size' }]);
   assert.deepStrictEqual(S.parseStorageTypes('sku\tasin\tavailable\nSKU1\tB0AAAAAAA1\t5\n'), []);
 });
+
+test('Manage FBA Inventory rows give every listing\'s SKU, FNSKU and ASIN, stock or none (owner 12/1: new packs had no FNSKU)', () => {
+  const { parseListingIds } = require('../lib/stuck');
+  const body = 'sku\tfnsku\tasin\tproduct-name\tafn-fulfillable-quantity\n'
+    + 'BS-GLUE-2PK\tX005NEWPK2\tB0GJ3B7B3R\tBeauty Secrets Nail Glue 2 Pack\t0\n'
+    + 'TT-SHAMP-338\tX003EHAVQ1\tB000MD65FO\tTea Tree Special Shampoo\t2238\n'
+    + '\t\t\tblank line of a report\t\n';
+  assert.deepEqual(parseListingIds(body), [
+    { sku: 'BS-GLUE-2PK', fnsku: 'X005NEWPK2', asin: 'B0GJ3B7B3R' },
+    { sku: 'TT-SHAMP-338', fnsku: 'X003EHAVQ1', asin: 'B000MD65FO' }]);
+});
