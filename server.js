@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'packhead-1214';
+const BUILD_ID = 'prepset-1215';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -2750,7 +2750,17 @@ async function planPart1(id, step) {
       const pd = inboundLib.prepDetailsBody(mp, picks, sug);
       if (pd.error) throw new Error(pd.error);
       await step('Setting the prep category at Amazon…');
-      const r = await amzInbound.setPrepDetails(pd.body);
+      // Amazon refusing the steps names the lists it takes (owner 12/1, SET
+      // with the sticker only): send its list once, for the SKUs it named.
+      let r;
+      try { r = await amzInbound.setPrepDetails(pd.body); }
+      catch (e) {
+        const fix = inboundLib.prepTypesFromRefusal(e.message);
+        const fixed = pd.body.mskuPrepDetails.map(d => fix[d.msku] ? { ...d, prepTypes: fix[d.msku] } : d);
+        if (!Object.keys(fix).length || !fixed.some(d => fix[d.msku])) throw e;
+        console.log(`[Inbound] plan ${id}: prep steps refused, sending Amazon's own: ${JSON.stringify(fix)}`);
+        r = await amzInbound.setPrepDetails({ ...pd.body, mskuPrepDetails: fixed });
+      }
       if (r && r.operationId) await amzInbound.waitOperation(r.operationId, { onProgress: step });
       for (const i of p.items) if (picks[i.msku]) {
         i.prepCatSent = true; i.needsPrepCat = false;
