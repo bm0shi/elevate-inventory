@@ -283,3 +283,15 @@ test('capacity refusal (owner 11/5, FBA_INB_0132): Amazon\'s storage name → ou
   assert.strictEqual(ib.capacityRefused('exceeds the allowed volume for FLAMMABLE storage'), 'hazmat');
   assert.strictEqual(ib.capacityRefused('FBA_INB_0180: Expiration date required'), null);
 });
+
+// owner 12/1: Amazon refused SET with the sticker only and named the lists it takes
+test('prep steps Amazon refused: the list it names, bagging first; SET defaults to set creation + bag + label', () => {
+  const ib = require('../lib/inbound');
+  const msg = 'Amazon 400 on POST /items/prepDetails: {"errors":[{"code":"BadRequest","message":"ERROR: Expected one of the following prep type lists: [[ITEM_BUBBLEWRAP, ITEM_SETCREAT, ITEM_LABELING], [ITEM_SETCREAT, ITEM_POLYBAGGING, ITEM_LABELING]] for input MskuPrepDetailInput(msku=Ardell Naked Lash 421, 4pair (Pack of 2), prepCategory=SET, prepTypes=[ITEM_SETSTK]).","details":""},{"code":"BadRequest","message":"ERROR: Expected one of the following prep type lists: [[ITEM_BUBBLEWRAP]] for input MskuPrepDetailInput(msku=Ardell Natural 110 Pair ( Pack of FOUR), prepCategory=FRAGILE, prepTypes=[ITEM_NO_PREP])."}]}';
+  assert.deepStrictEqual(ib.prepTypesFromRefusal(msg), {
+    'Ardell Naked Lash 421, 4pair (Pack of 2)': ['ITEM_SETCREAT', 'ITEM_POLYBAGGING', 'ITEM_LABELING'],
+    'Ardell Natural 110 Pair ( Pack of FOUR)': ['ITEM_BUBBLEWRAP'],
+  });
+  assert.deepStrictEqual(ib.prepTypesFromRefusal('something else'), {});
+  assert.deepStrictEqual(ib.prepDetailsBody('M', { X: 'SET' }, null).body.mskuPrepDetails[0].prepTypes, ['ITEM_SETCREAT', 'ITEM_POLYBAGGING', 'ITEM_LABELING']);
+});
