@@ -4286,14 +4286,19 @@ function shrinkPhoto(f){
   });
 }
 let _photoInv=null;
-async function readPhotoInvoice(files){
+let _photoInvFiles=null;
+async function readPhotoInvoice(files, typed){
   if(!files||!files.length) return;
+  _photoInvFiles=files;
   const box=document.getElementById('photoInvBox'), btn=document.getElementById('photoInvBtn');
   btn.disabled=true; btn.textContent='Reading the paper invoice…';
   box.innerHTML='<div class="box" style="margin-top:10px;text-align:center">Reading '+files.length+' file'+(files.length===1?'':'s')+'… this takes about half a minute.</div>';
   const fd=new FormData();
   for(const f of files) fd.append('files', await shrinkPhoto(f));
   if(curSupplier()) fd.append('supplier', curSupplier());
+  // the order # typed in when the page didn't show one (a screenshot cut off above "Order #…")
+  if(typed&&typed.order_number) fd.append('order_number', typed.order_number);
+  if(typed&&typed.order_date) fd.append('order_date', typed.order_date);
   fetch('/api/invoices/read-photo',{method:'POST',headers:{'x-app-password':PW},body:fd}).then(r=>r.json()).then(d=>{
     btn.disabled=false; btn.textContent='📷 Paper invoice (photo or scan)';
     if(!d||d.ok===false){ box.innerHTML='<div class="box" style="margin-top:10px;color:#b42d2d">'+esc((d&&d.error)||'Could not read it')+'</div>'; return; }
@@ -4307,7 +4312,14 @@ function paintPhotoInvoice(){
     replace:['Replaces the one waiting to be checked in','#f3f5f7','#5a6876'], same:['Already added. Waiting to be checked in','#f3f5f7','#5a6876'],
     refused:['Won\'t be added','#fff4e5','#7a4600'] };
   let h='<div class="box" style="margin-top:10px;border:2px solid #9cbbe0"><div style="font-weight:800;font-size:17px;margin-bottom:6px">Here’s what was read. Check it against the paper.</div>';
-  for(const p of (d.problems||[])) h+='<div style="color:#b42d2d;margin:4px 0">⚠ '+esc(p)+'</div>';
+  if(d.needNumber){
+    // owner 12/1: an order page screenshotted below its "Order #60428" heading. Type it instead of redoing the screenshot
+    h+='<div style="background:#fff8ec;border:1px solid #f3c98b;border-radius:8px;padding:10px 12px;margin:6px 0">'
+      +'<div style="font-weight:800;margin-bottom:6px">The order number isn’t on this page (it was cut off above). Type it from the email or order page:</div>'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="photoInvNo" placeholder="Order # e.g. 60428" style="width:170px" inputmode="text">'
+      +'<input id="photoInvDate" placeholder="Date (optional) e.g. 11/17/26" style="width:190px">'
+      +'<button class="action" onclick="photoInvRetry()">Read again with this number</button></div></div>';
+  } else for(const p of (d.problems||[])) h+='<div style="color:#b42d2d;margin:4px 0">⚠ '+esc(p)+'</div>';
   const canAdd=d.invoices.some(i=>i.slips.some(x=>x.state!=='refused'&&x.state!=='same'));
   for(const inv of d.invoices){
     h+='<div style="margin:14px 0 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:16px">'+(inv.supplier?esc(inv.supplier)+' · ':'')+'Invoice #'+esc(inv.orderNumber)+'</b><span class="hint">'+esc(inv.date||'no date')+' · '+inv.slips.length+' slip'+(inv.slips.length===1?'':'s')+(inv.printedSupplier?' · printed by '+esc(inv.printedSupplier):'')+'</span></div>'
@@ -4326,6 +4338,11 @@ function paintPhotoInvoice(){
   h+='<div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">'+(canAdd?'<button class="action" id="photoInvAdd" onclick="addPhotoInvoice()">Add to Order Check-In</button>':'')
     +'<button class="mini" onclick="_photoInv=null;document.getElementById(\'photoInvBox\').innerHTML=\'\'">'+(canAdd?'Cancel':'Close')+'</button></div></div>';
   box.innerHTML=h;
+}
+function photoInvRetry(){
+  const no=(document.getElementById('photoInvNo').value||'').replace(/^#/,'').trim(), dt=(document.getElementById('photoInvDate').value||'').trim();
+  if(!/\d{3}/.test(no)){ toast('Type the order number (at least 3 digits)',true); return; }
+  readPhotoInvoice(_photoInvFiles, {order_number:no, order_date:dt});
 }
 function addPhotoInvoice(){
   const b=document.getElementById('photoInvAdd'); if(b){ b.disabled=true; b.textContent='Adding…'; }

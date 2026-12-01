@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'orderpage-1206';
+const BUILD_ID = 'orderno-1207';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -7274,7 +7274,18 @@ app.post('/api/invoices/read-photo', auth, upload.array('files', 8), async (req,
   let data;
   try { data = JSON.parse(msg.content.filter(b => b.type === 'text').map(b => b.text).join('')); }
   catch (e) { return res.status(502).json({ ok: false, error: 'The invoice reader sent back something unreadable. Try again.' }); }
+  // The order number typed in when the page didn't show one (owner 12/1: a
+  // screenshot of an order page cut off above its "Order #60428" heading):
+  // documents with no readable number take it, and the date if none was read.
+  const typedNo = String((req.body && req.body.order_number) || '').replace(/^#/, '').trim().slice(0, 40);
+  const typedDate = String((req.body && req.body.order_date) || '').trim().slice(0, 20);
+  if (other && typedNo && data && Array.isArray(data.documents)) for (const d of data.documents) {
+    if (String(d.document_number || '').replace(/\D/g, '').length < 3) d.document_number = typedNo;
+    if (!String(d.date || '').trim() && typedDate) d.date = typedDate;
+  }
   const r = other ? invoicePhoto.toInvoicesAny(data, supplier) : invoicePhoto.toInvoices(data);
+  // nothing came out because the number was missing: the screen asks for it
+  r.needNumber = other && !r.invoices.length && r.problems.some(p => /number couldn't be read/.test(p));
   // Each slip is one delivery, saved on its own (lib/invoice-parts.js): the
   // first under the invoice number, a later one as 262106088-2 …
   const slips = [];
@@ -7314,7 +7325,7 @@ app.post('/api/invoices/read-photo', auth, upload.array('files', 8), async (req,
     out.push({ orderNumber: inv.orderNumber, date: inv.date, warnings: inv.warnings, slips: rows, supplier: other ? supplier : null, printedSupplier: inv.printedSupplier || null, backordered: inv.backordered || [] });
   }
   const u = msg.usage || {};
-  res.json({ ok: true, token, invoices: out, problems: r.problems, supplier: other ? supplier : null });
+  res.json({ ok: true, token, invoices: out, problems: r.problems, supplier: other ? supplier : null, needNumber: !!r.needNumber });
   console.log(`[Photo invoice] read ${files.length} file(s): ${r.invoices.length} invoice(s), ${slips.length} slip(s), ${u.input_tokens || 0} in / ${u.output_tokens || 0} out tokens.`);
 });
 // Save what was read (after the screen showed it): each slip becomes its
