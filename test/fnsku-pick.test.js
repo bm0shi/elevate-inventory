@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { findConflicts, resolvePins } = require('../lib/fnsku-pick');
+const { findConflicts, resolvePins, mergeListings } = require('../lib/fnsku-pick');
 
 // The real case: Extra-Body Sculpting Gel, old SKU kept by the app, new listing made Oct 16.
 const gel = { asin: 'B0FPJH8RZL', sku: 'BS-47MN-GI3G', fnsku: 'X00565HNWX' };
@@ -45,4 +45,28 @@ test('a hand fix holds over the sync until Amazon shows that FNSKU, then moves t
   assert.deepStrictEqual(resolvePins({ B0FPJH8RZL: 'x005diwtz9' }, fbaGel), [{ asin: 'B0FPJH8RZL', fnsku: 'X005DIWTZ9', sku: 'Extra Body Sculpt Gel - 5.1oz', release: true, skus: ['BS-47MN-GI3G', 'Extra Body Sculpt Gel - 5.1oz'] }]);
   // the new listing not in Amazon's stock list yet: keep the hand fix
   assert.deepStrictEqual(resolvePins({ B0FPJH8RZL: 'X005DIWTZ9' }, { a: fbaGel['BS-47MN-GI3G'] }), [{ asin: 'B0FPJH8RZL', fnsku: 'X005DIWTZ9', sku: null, release: false, skus: ['BS-47MN-GI3G'] }]);
+});
+
+// owner 12/1: a new listing with no stock yet isn't in the FBA Inventory API,
+// only in the Manage FBA Inventory report, so the check never saw it.
+test('a new zero-stock listing from the Manage FBA Inventory report is checked too', () => {
+  const p = { asin: 'B0GGTEST01', sku: 'OLD-SKU', fnsku: 'X00OLDFNSK' };
+  const api = { 'OLD-SKU': { sku: 'OLD-SKU', asin: 'B0GGTEST01', fnSku: 'X00OLDFNSK', total: 0 } };
+  assert.strictEqual(findConflicts([p], api, {}).conflicts.length, 0);
+  const merged = mergeListings(api, [{ sku: 'NEW-SKU', asin: 'B0GGTEST01', fnsku: 'X00NEWFNSK' }, { sku: 'OLD-SKU', asin: 'B0GGTEST01', fnsku: 'X00OLDFNSK' }]);
+  assert.strictEqual(Object.keys(merged).length, 2);
+  assert.strictEqual(merged['OLD-SKU'], api['OLD-SKU']);   // the API's own row is kept
+  const r = findConflicts([p], merged, {});
+  assert.strictEqual(r.conflicts.length, 1);
+  assert.deepStrictEqual(r.conflicts[0].options.map(o => o.fnsku).sort(), ['X00NEWFNSK', 'X00OLDFNSK']);
+  // the old listing deleted at Amazon: the report's new one is switched to by itself
+  const gone = mergeListings({}, [{ sku: 'NEW-SKU', asin: 'B0GGTEST01', fnsku: 'X00NEWFNSK' }]);
+  assert.deepStrictEqual(findConflicts([p], gone, {}).autoSwitch.map(a => a.fnsku), ['X00NEWFNSK']);
+});
+
+test('no saved SKU and one listing with another FNSKU: switched to it', () => {
+  const p = { asin: 'B0GGTEST02', sku: '', fnsku: 'X00SEEDOLD' };
+  const r = findConflicts([p], { S1: { sku: 'S1', asin: 'B0GGTEST02', fnSku: 'X00LIVE001' } }, {});
+  assert.deepStrictEqual(r.autoSwitch.map(a => [a.sku, a.fnsku, a.from.sku]), [['S1', 'X00LIVE001', null]]);
+  assert.strictEqual(findConflicts([{ ...p, fnsku: 'X00LIVE001' }], { S1: { sku: 'S1', asin: 'B0GGTEST02', fnSku: 'X00LIVE001' } }, {}).autoSwitch.length, 0);
 });

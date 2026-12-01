@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'fnsku-1209';
+const BUILD_ID = 'fnskucheck-1210';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -10129,6 +10129,14 @@ async function fillIdsFromListings(rows) {
     fnskus += (await pool.query("UPDATE inv_products SET fnsku=$1 WHERE asin=$2 AND (fnsku IS NULL OR fnsku='') AND NOT EXISTS (SELECT 1 FROM inv_products x WHERE UPPER(x.fnsku)=UPPER($1)) RETURNING asin", [fn, a])).rowCount;
   }
   if (skus || fnskus) console.log(`[FNSKU] From Manage FBA Inventory: ${skus} SKU(s), ${fnskus} FNSKU(s) filled.`);
+  // every FBA listing, zero stock included, for checkFnskuListings; checked
+  // now when the API map is in hand (the morning sync, Get FNSKU from Amazon)
+  const ids = rows.filter(r => r.fnsku).map(r => ({ sku: r.sku, asin: r.asin, fnsku: r.fnsku }));
+  if (ids.length) {
+    await saveCache('myi_listings', { at: new Date().toISOString(), rows: ids });
+    if (lastFbaMap) try { const lr = await checkFnskuListings(null); console.log(`[FNSKU] Listing check with the report: ${lr.autoSwitch.length} switched, ${lr.conflicts.length} to pick.`); }
+    catch (e) { console.error('[FNSKU] listing check with the report failed:', e.message); }
+  }
   return { listings: rows.length, skus, fnskus };
 }
 // On demand (Pending Prep's "Get from Amazon" on a card with no FNSKU): the
@@ -11114,7 +11122,15 @@ app.post('/api/products/set-sku', auth, async (req, res) => {
 // whose saved listing is gone, with one other left, switches to it; any other
 // ASIN Amazon shows under two FNSKUs is listed for the owner to pick on Pending
 // Prep / Prepped & Ready, and nothing is guessed.
+// The last FBA Inventory API map, for a check run when only the Manage FBA
+// Inventory report is new (the morning sync reads it after the stock pull).
+let lastFbaMap = null;
 async function checkFnskuListings(fba) {
+  if (fba) lastFbaMap = fba;
+  // Listings with no stock yet are only in the Manage FBA Inventory report
+  // (owner 12/1, a new listing the check never saw): add its last rows.
+  const myi = (await pool.query("SELECT data FROM inv_cache WHERE cache_key='myi_listings'")).rows[0];
+  fba = fnskuPick.mergeListings(fba || lastFbaMap || {}, (myi && myi.data && myi.data.rows) || []);
   // Hand fixes first (fnskuPick.resolvePins): the sync above has just put the
   // saved SKU's FNSKU back, which undid "🔧 Fix a wrong FNSKU mapping".
   const pinRow = (await pool.query("SELECT data FROM inv_cache WHERE cache_key='fnsku_pin'")).rows[0];
@@ -11138,9 +11154,21 @@ async function checkFnskuListings(fba) {
   r.conflicts = r.conflicts.filter(c => !pins[c.asin]);
   for (const a of r.autoSwitch) {
     await pool.query('UPDATE inv_products SET sku=$2, fnsku=$3 WHERE asin=$1', [a.asin, a.sku, a.fnsku]);
-    console.log(`[FBA] ${a.asin}: saved listing ${a.from.sku} is gone from Amazon; switched to ${a.sku} / ${a.fnsku}.`);
+    console.log(`[FBA] ${a.asin}: saved listing ${a.from.sku || '(none)'} is gone from Amazon; switched to ${a.sku} / ${a.fnsku}.`);
   }
+  const prevRow = (await pool.query("SELECT data FROM inv_cache WHERE cache_key='fnsku_conflicts'")).rows[0];
+  const prevAsins = new Set((((prevRow && prevRow.data) || {}).conflicts || []).map(c => c.asin));
   await saveCache('fnsku_conflicts', { at: new Date().toISOString(), conflicts: r.conflicts, switched: r.autoSwitch });
+  // Say so on the phone (owner 12/1: check "automatically"): labels printed
+  // with the old FNSKU go to the old listing, so a switch or a pick matters.
+  const fresh = r.conflicts.filter(c => !prevAsins.has(c.asin));
+  if (r.autoSwitch.length || fresh.length) try {
+    const ids = [...r.autoSwitch.map(a => a.asin), ...fresh.map(c => c.asin)];
+    const nm = {}; (await pool.query('SELECT asin, name FROM inv_products WHERE asin = ANY($1)', [ids])).rows.forEach(x => { nm[x.asin] = String(x.name || x.asin).slice(0, 60); });
+    const lines = [...r.autoSwitch.map(a => `• ${nm[a.asin] || a.asin}: now ${a.fnsku} (was ${a.from.fnsku || 'none'}). Reprint labels not yet shipped.`),
+      ...fresh.map(c => `• ${nm[c.asin] || c.asin}: Amazon has ${c.options.length} listings (${c.options.map(o => o.fnsku).join(', ')}). Pick one on Pending Prep.`)];
+    sendAlert('Elevate Inventory: FNSKU ' + (r.autoSwitch.length ? 'changed' : 'needs a pick'), lines.join('\n').slice(0, 1500), { tags: 'label' });
+  } catch (e) { console.error('[FBA] FNSKU alert failed:', e.message); }
   return r;
 }
 // What the floor sees: products with more than one Amazon listing to pick from.
