@@ -466,7 +466,8 @@
   // Replaces the two tables that repeated the duos ("Pairs into duos" and
   // "At Amazon by listing").
   function sellsAs(p, available) {
-    const rows = typeof listingRows === 'function' ? listingRows(p) : [];
+    // packs on their own cards leave this card's table (owner 12/1: "easier … than one giant card")
+    const rows = (typeof listingRows === 'function' ? listingRows(p) : []).filter(r => !(p.pack_cards && r.pack && r.asin !== p.asin));
     if (!rows.length) return '';
     const byAsin = a => (products || []).find(x => x.asin === a) || {};
     const freeOf = a => { if (a === p.asin) return available; const x = byAsin(a); return Math.max(0, (x.onhand || 0) - (x.pending_prep || 0) - (x.prepped || 0)); };
@@ -547,6 +548,8 @@
     return '<span class="st-chip ' + cls + '" title="Days the stock at Amazon + on the way lasts at the best-estimate sales rate"><i></i>' + (cls === 'crit' ? 'Low at Amazon' : cls === 'warn' ? 'Watch' : 'Healthy') + ' · ' + n0(d) + 'd</span>';
   }
   function duoChip(p, available) {
+    // a pack / kit / duo on its own card: how many its parts build now (owner 12/1, packs as own cards)
+    if (p.is_bundle && typeof bundleCanBuild === 'function') { const B = bundleCanBuild(p.asin); return '<span class="st-chip duo" title="How many of this listing its parts build from free stock right now">Can build ' + n0(B.n) + '</span>'; }
     let best = 0;
     for (const pt of (p.partners || [])) best = Math.max(best, Math.min(available, pt.onhand || 0));
     return best > 0 ? '<span class="st-chip duo" title="Duos you can build from free bottles right now (the best one)">Can build ' + n0(best) + ' duo' + (best === 1 ? '' : 's') + '</span>' : '';
@@ -591,6 +594,7 @@
       '<div class="oh2-foot"><button class="oh-btn primary sm" onclick="requestPrep(\'' + q1(p.asin) + '\',' + (p.is_component || p.is_bundle ? 'true' : 'false') + ')">Prep</button><button class="oh-btn sm oh2-pre" onclick="requestPrep(\'' + q1(p.asin) + '\',' + (p.is_component || p.is_bundle ? 'true' : 'false') + ',true)" title="Label now, not part of any shipment">Prelabeling only</button>' +
       '<button class="oh-btn ghost sm" onclick="ohAdjust(\'' + q1(p.asin) + '\')" title="Units missing on the floor (or found again): corrects On Hand and keeps a log on this card">Fix count</button>' +
       (p.fba_as_of ? '<button class="oh-btn quiet sm" onclick="amazonCheck(\'' + q1(p.asin) + '\')">Check with Amazon</button>' : '') +
+      ((p.packs || []).length ? '<button class="oh-btn quiet sm" onclick="ohPackCards(\'' + q1(p.asin) + '\',' + (p.pack_cards ? 'false' : 'true') + ')" title="' + (p.pack_cards ? 'Show its packs on this card again' : 'Give each of its packs (2-pack, 3-pack…) a card of its own') + '">' + (p.pack_cards ? '▣ Packs on this card' : '▦ Packs as own cards') + '</button>' : '') +
       '<button class="oh-btn quiet sm" onclick="ohHide(\'' + q1(p.asin) + '\',' + (p.hidden_onhand ? 'false' : 'true') + ')" title="' + (p.hidden_onhand ? 'Put this card back on On Hand' : 'Hide this card from On Hand (its stock still counts everywhere)') + '">' + (p.hidden_onhand ? '👁 Unhide' : '🙈 Hide') + '</button>' +
       '<span class="sp"></span><span class="meta">' + n0(o) + ' in the warehouse</span></div>' +
       '</article>';
