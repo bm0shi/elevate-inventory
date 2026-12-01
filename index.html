@@ -555,6 +555,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
         <option value="duoonly">Duo items only</option>
         <option value="duobuildable">🧴 Duos &amp; packs I can build now (one-tap prep)</option>
         <option value="sspicks">⭐ Smart Scout selections</option>
+        <option value="hidden">🙈 Hidden cards</option>
       </select>
       <span class="viewtoggle" id="vt_onhand"><button onclick="setView('onhand',false)">Compact</button><button onclick="setView('onhand',true)">Big</button></span>
       <button class="action" onclick="syncFba()" id="syncBtn" style="padding:12px 16px;font-size:14px">↻ Sync with Amazon</button>
@@ -12829,6 +12830,14 @@ function listingRows(p){
   return rows;
 }
 // "Pack of 2" for a bundle of one item × n, else null (a duo of two items)
+function ohHide(asin, hide){
+  const p=(products||[]).find(x=>x.asin===asin)||{};
+  if(hide && !confirm('Hide '+String(p.name||asin).slice(0,60)+' from On Hand?\n\nIts stock still counts everywhere (what can be built, Prep, shipping). Find it again under the 🙈 Hidden chip.')) return;
+  api('/api/products/hide',{method:'POST',body:JSON.stringify({asin, hidden:!!hide})}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Not changed',true); return; }
+    p.hidden_onhand=!!hide; toast(hide?'Hidden: find it under 🙈 Hidden':'Back on On Hand'); renderOnhand();
+  }).catch(e=>toast(e.message||'Not changed',true));
+}
 function packOfAsin(asin){ const p=(products||[]).find(x=>x.asin===asin); return p&&p.pack_of?p.pack_of:null; }
 // Bottle totals across a product's listings: at Amazon, on the way, sold / mo
 // (Keepa, as in the Sold / mo column) and the best-estimate sales rate (FBA cover).
@@ -12984,6 +12993,9 @@ function renderOnhand(){
     // a pack listing lives on its single's card (owner 12/1: "it shouldn't be
     // two separate cards"); searching the pack's name or ASIN finds the single
     if(p.pack_of) return false;
+    // hidden cards (owner 12/1: the nail file parts) only under the Hidden chip; a search still finds them
+    if(stockFilter==='hidden') return !!p.hidden_onhand && (!q || String(p.name||'').toLowerCase().includes(q) || (p.asin||'').toLowerCase().includes(q));
+    if(p.hidden_onhand && !q) return false;
     if(q && !String(p.name||'').toLowerCase().includes(q) && !(p.asin||'').toLowerCase().includes(q)
        && !(p.packs||[]).some(k=>String(k.bundle_asin||'').toLowerCase().includes(q)||String(k.name||'').toLowerCase().includes(q))) return false;
     if(stockFilter==='instock' && (p.onhand||0)<=0) return false;

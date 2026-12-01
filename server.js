@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'multipack-1201';
+const BUILD_ID = 'hide-1202';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -672,6 +672,8 @@ async function initDb() {
     -- of the product one invoice unit holds (a 12-Count = 12 files).
     ALTER TABLE inv_products ADD COLUMN IF NOT EXISTS is_part BOOLEAN DEFAULT false;
     ALTER TABLE inv_cosmo_map ADD COLUMN IF NOT EXISTS units INTEGER DEFAULT 1;
+    -- On Hand cards hidden by hand (owner 12/1: the nail file parts "are going to be in my way there on the onhand"). Display only: stock still counts everywhere.
+    ALTER TABLE inv_products ADD COLUMN IF NOT EXISTS hidden_onhand BOOLEAN DEFAULT false;
     ALTER TABLE inv_invoice_items ADD COLUMN IF NOT EXISTS credited_at TIMESTAMPTZ;
     -- Replies to stock-changing requests, keyed by the client's action id, so
     -- a retried or double-sent action is answered from here instead of
@@ -1753,6 +1755,7 @@ app.get('/api/products', auth, async (req, res) => {
       -- the Prep window's "PACK OF 2" choice.
       (SELECT MAX(b.qty)::int FROM inv_bundles b WHERE b.bundle_asin=p.asin HAVING COUNT(*) = 1) AS pack_of,
       COALESCE(p.is_part,false) AS is_part,
+      COALESCE(p.hidden_onhand,false) AS hidden_onhand,
       (SELECT json_agg(json_build_object('bundle_asin', b.bundle_asin, 'qty', b.qty, 'name', bp.name, 'fnsku', bp.fnsku, 'image', bp.image) ORDER BY b.qty)
          FROM inv_bundles b LEFT JOIN inv_products bp ON bp.asin=b.bundle_asin
         WHERE b.component_asin=p.asin AND (SELECT COUNT(*) FROM inv_bundles c WHERE c.bundle_asin=b.bundle_asin) = 1) AS packs,
@@ -4341,6 +4344,15 @@ app.post('/api/convert-to-pack', auth, async (req, res) => {
   });
   if (out.status === 200) { try { await recomputeCosts(); } catch (e) { console.error('[Costs] reblend after convert failed (non-fatal):', e.message); } }
   res.status(out.status).json(out.body);
+});
+// Hide / show a product's On Hand card (owner 12/1, the nail file parts).
+// Display only: no stock, prep or shipment changes.
+app.post('/api/products/hide', auth, async (req, res) => {
+  const asin = String((req.body && req.body.asin) || '').trim(), hidden = !(req.body && req.body.hidden === false);
+  if (!asin) return res.status(400).json({ ok: false, error: 'Pick a product.' });
+  const r = await pool.query('UPDATE inv_products SET hidden_onhand=$2 WHERE asin=$1 RETURNING name', [asin, hidden]);
+  if (!r.rowCount) return res.status(404).json({ ok: false, error: 'No product ' + asin + '.' });
+  res.json({ ok: true, asin, hidden });
 });
 app.post('/api/packs', auth, async (req, res) => {
   const b = req.body || {};
