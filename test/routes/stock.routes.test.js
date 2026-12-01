@@ -797,3 +797,35 @@ test('hold unlinked lines: linked ones check in, unlinked ones wait on <order>-H
   assert.strictEqual((await stock('TSTA')).onhand, A0 + 16);
   assert.strictEqual((await post('/api/invoices/AII-HOLD1-HOLD/complete', {})).status, 409);
 });
+
+test('a part with 12 per invoice unit: added without an ASIN, checked in as 12 a box, late units too, cost per piece', { skip }, async () => {
+  await pool.query(`INSERT INTO inv_invoices(order_number, status, invoice_date) VALUES ('INV-FILES','pending','12/01/26')`);
+  await pool.query(`INSERT INTO inv_invoice_items(order_number, cosmo_num, description, qty_expected, qty_received, unit_cost) VALUES ('INV-FILES','014353','BS 100/180 WASHABLE ZEBRA 12CT 12 CT',3,0,6.99)`);
+  // a part: no ASIN typed, no Amazon; refused without a name, then added with 12 a box
+  assert.strictEqual((await post('/api/invoices/new-product', { part: true, cosmo_num: '014353', name: '' })).status, 400);
+  assert.strictEqual((await post('/api/invoices/new-product', { part: true, cosmo_num: '014353', name: 'Zebra file', units: 0 })).status, 400);
+  const a = await post('/api/invoices/new-product', { part: true, cosmo_num: '014353', name: 'Beauty Secrets Washable Zebra File', units: 12 });
+  assert.strictEqual(a.status, 200, JSON.stringify(a.body));
+  assert.strictEqual(a.body.asin, 'PART-014353');
+  assert.strictEqual((await one(`SELECT is_part FROM inv_products WHERE asin='PART-014353'`)).is_part, true);
+  assert.strictEqual((await one(`SELECT units FROM inv_cosmo_map WHERE cosmo_num='014353'`)).units, 12);
+  // 2 of the 3 boxes came: 24 files on the shelf, the line stays in boxes (1 owed)
+  await pool.query(`UPDATE inv_invoice_items SET qty_received=2 WHERE order_number='INV-FILES'`);
+  const c = await post('/api/invoices/INV-FILES/complete', {});
+  assert.strictEqual(c.status, 200, JSON.stringify(c.body));
+  assert.strictEqual(c.body.added, 24);
+  assert.strictEqual((await stock('PART-014353')).onhand, 24);
+  const line = await one(`SELECT id, qty_owed FROM inv_invoice_items WHERE order_number='INV-FILES'`);
+  assert.strictEqual(line.qty_owed, 1);
+  const lot = await one(`SELECT unit_cost::float AS c, qty FROM inv_cost_history WHERE order_number='INV-FILES'`);
+  assert.deepStrictEqual([+lot.c.toFixed(4), lot.qty], [0.5825, 24]);
+  // the late box: 12 more files, once
+  const late = await post('/api/invoices/INV-FILES/receive-late', { id: line.id, qty: 1 });
+  assert.strictEqual(late.status, 200, JSON.stringify(late.body));
+  assert.strictEqual((await stock('PART-014353')).onhand, 36);
+  assert.strictEqual((await post('/api/invoices/INV-FILES/receive-late', { id: line.id, qty: 1 })).status, 409);
+  // the units can be changed on a link, and only on a link
+  assert.strictEqual((await post('/api/cosmo-map/units', { cosmo_num: '014353', units: 6 })).body.units, 6);
+  assert.strictEqual((await post('/api/cosmo-map/units', { cosmo_num: 'NOPE', units: 6 })).status, 404);
+  assert.strictEqual((await post('/api/cosmo-map/units', { cosmo_num: '014353', units: 900 })).status, 400);
+});

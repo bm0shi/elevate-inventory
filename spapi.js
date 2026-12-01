@@ -528,7 +528,13 @@ async function getSnapshotReport(reportType, label) {
 // offers lookup below took 5+ minutes for the catalog ("Inventory Value
 // taking forever"). Listings this can't price (no offer of ours) go to the
 // Buy Box lookup afterwards, so nothing that was priced before goes missing.
+// Only real Amazon ASINs ever leave the app (owner 12/1: nail files with no
+// Amazon listing are parts in the catalog, id PART-014353). Every catalog-wide
+// pull (names, images, prices, sizes, hazmat, offers) goes through these
+// functions, so a part is dropped here instead of failing a batch at Amazon.
+const onlyAsins = list => (list || []).filter(a => /^[A-Z0-9]{10}$/.test(String(a || '')));
 async function getMyPrices(asins, onProgress) {
+  asins = onlyAsins(asins);
   const pricesLib = require('./lib/prices');
   const unique = [...new Set(asins.filter(Boolean))];
   const prices = {};
@@ -601,6 +607,7 @@ async function getOfferPrices(asins, onProgress) {
 
 // Get product images via Catalog Items API (2022-04-01). Returns { asin: imageUrl }.
 async function getCatalogImages(asins) {
+  asins = onlyAsins(asins);
   const token = await getAccessToken();
   const images = {};
   const unique = [...new Set(asins.filter(Boolean))];
@@ -630,6 +637,7 @@ async function getCatalogImages(asins) {
 // Amazon's own seller id on the US marketplace is ATVPDKIKX0DER.
 const AMAZON_SELLER_ID = 'ATVPDKIKX0DER';
 async function getLiveOffers(asins, onProgress) {
+  asins = onlyAsins(asins);
   const token = await getAccessToken();
   const out = {};
   let i = 0;
@@ -678,6 +686,7 @@ async function getLiveOffers(asins, onProgress) {
 // { asin: { sellers: [{ id, fba, bb }], total } }, for Brand Finder's exact
 // third-party count and the brand's own store (owner 11/8). 0.5 calls/s.
 async function getOfferSellers(asins, onProgress) {
+  asins = onlyAsins(asins);
   const out = {};
   let i = 0;
   for (const asin of asins) {
@@ -708,6 +717,7 @@ async function getOfferSellers(asins, onProgress) {
 // "The Conditioner". A stale title breaks description matching on invoices, so
 // this pulls the live title straight from the Catalog Items API.
 async function getCatalogItems(asins, onProgress) {
+  asins = onlyAsins(asins);
   const token = await getAccessToken();
   const out = {};
   const unique = [...new Set(asins.filter(Boolean))];
@@ -783,6 +793,7 @@ async function searchCatalogByCode(codes, onProgress) {
 // { asin: { dimensions } | { error } } — an error is kept per ASIN, never
 // turned into "no size", so a failed lookup can be retried.
 async function getItemDimensions(asins, onProgress) {
+  asins = onlyAsins(asins);
   const out = {};
   const unique = [...new Set(asins.filter(Boolean))];
   let i = 0;
@@ -814,6 +825,7 @@ async function getItemDimensions(asins, onProgress) {
 // error = Amazon refused a call (status + message), so a refusal is visible
 // instead of quietly reading as "don't know".
 async function getHazmatStatus(asins, onProgress, onResult) {
+  asins = onlyAsins(asins);
   const out = {};
   const unique = [...new Set(asins.filter(Boolean))];
   const errText = (e) => (e.response ? e.response.status + ' ' + JSON.stringify(e.response.data || '').slice(0, 200) : e.message);
