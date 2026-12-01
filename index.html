@@ -5569,7 +5569,17 @@ function requestPrep(asin, canDuo, pre){
   // if i do two pack, it needs to be the two pack asin"): the pack's own ASIN
   // and FNSKU, n singles each, so it builds free ÷ n
   for(const k of (canDuo&&p.packs)||[]) duoOpts[k.bundle_asin]={asin:k.bundle_asin, partners:[], pack:Math.max(1,k.qty||1)};
+  // Prep from a pack's, kit's or duo's own card (owner 12/1: packs on their own
+  // cards): the one choice is this listing, built from its parts, so it can
+  // build min(free ÷ per) of them; never "singles" of a bundle.
+  if(p.is_bundle){
+    const B=bundleCanBuild(p.asin), comps=B.comps, freeOf=B.freeOf;
+    duoOpts[p.asin]={asin:p.asin, partners:[], self:true, pack:p.pack_of||0, multi:!!(p.pack_of||comps.some(c=>c.x.is_part)),
+      canBuild:B.n,
+      built:comps.map(c=>(c.per>1?c.per+'× ':'')+String(c.x.name||c.x.asin).slice(0,40)+' ('+freeOf(c.x)+' free)').join(' + ')};
+  }
   const duoList=Object.values(duoOpts).map(o=>{
+    if(o.self) return Object.assign(o,{name:p.name||o.asin, image:p.image, fnsku:p.fnsku});
     if(o.pack){ const dp=(products||[]).find(x=>x.asin===o.asin)||{}; return Object.assign(o,{name:dp.name||o.asin, image:dp.image, fnsku:dp.fnsku, canBuild:Math.floor(avail/o.pack)}); }
     const dp=(products||[]).find(x=>x.asin===o.asin)||{};
     const partnerFree=o.partners.map(pt=>{ const q=(products||[]).find(x=>x.asin===pt.asin)||{}; return Math.max(0,(q.onhand!=null?q.onhand:pt.onhand||0)-(q.pending_prep||0)-(q.prepped||0)); });
@@ -5598,16 +5608,16 @@ function requestPrep(asin, canDuo, pre){
       <div style="margin-top:16px">
         <div style="font-size:13px;font-weight:700;margin-bottom:8px">Prep as:</div>
         <label style="text-transform:none;letter-spacing:0;font-weight:400;color:#1f2733;display:flex;align-items:center;gap:9px;padding:11px;border:2px solid #e2e8f0;border-radius:8px;cursor:pointer;margin-bottom:8px" onclick="document.getElementById('prepModeSingle').checked=true">
-          <input type="radio" name="prepMode" id="prepModeSingle" ${p.is_part&&duoList.length?'disabled':'checked'} onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px">
-          <span><b>SINGLES</b> <span style="color:#5a6472;font-size:12px">— ${p.is_part?'a part: not sold on its own, pick its bundle below':'just this item'}</span></span>
+          <input type="radio" name="prepMode" id="prepModeSingle" ${(p.is_part||p.is_bundle)&&duoList.length?'disabled':'checked'} onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px">
+          <span><b>SINGLES</b> <span style="color:#5a6472;font-size:12px">— ${p.is_bundle?'not for a pack or kit: it\'s built from its parts below':p.is_part?'a part: not sold on its own, pick its bundle below':'just this item'}</span></span>
         </label>
         ${duoList.length ? duoList.map((o,i)=>`
         <label style="text-transform:none;letter-spacing:0;font-weight:400;color:#1f2733;display:flex;align-items:center;gap:9px;padding:9px 11px;border:2px solid #fdeceb;background:#fffafa;border-radius:8px;cursor:pointer;margin-bottom:8px">
-          <input type="radio" name="prepMode" class="prepModeDuo" value="${esc(o.asin)}" ${p.is_part&&i===0?'checked':''} data-can="${o.canBuild}" data-pack="${o.pack||''}" data-name="${esc(String(o.name).slice(0,60))}" onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px;flex:none">
+          <input type="radio" name="prepMode" class="prepModeDuo" value="${esc(o.asin)}" ${(p.is_part||p.is_bundle)&&i===0?'checked':''} data-can="${o.canBuild}" data-self="${o.self?1:''}" data-pack="${o.self?'':(o.pack||'')}" data-name="${esc(String(o.name).slice(0,60))}" onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px;flex:none">
           ${o.image?`<img src="${esc(o.image)}" onerror="this.style.display='none'" style="width:42px;height:42px;object-fit:contain;border-radius:6px;background:#fff;border:1px solid #f3d9d6;flex:none">`:''}
-          <span style="font-size:12.5px;line-height:1.3"><b style="color:#c0392b">${o.pack?'MULTI-PACK · '+o.pack:(o.partners.some(pt=>((products||[]).find(q=>q.asin===pt.asin)||{}).is_part)||p.is_part?'MULTI-PACK':'DUO')}</b> <b>${esc(String(o.name).slice(0,70))}</b><br>
+          <span style="font-size:12.5px;line-height:1.3"><b style="color:#c0392b">${o.pack?'MULTI-PACK · '+o.pack:(o.multi||o.partners.some(pt=>((products||[]).find(q=>q.asin===pt.asin)||{}).is_part)||p.is_part?'MULTI-PACK':'DUO')}</b> <b>${esc(String(o.name).slice(0,70))}</b><br>
             <span style="font-family:monospace;color:#2563a8">${esc(o.asin)}</span>${o.fnsku?` · <span style="font-family:monospace">${esc(o.fnsku)}</span>`:''}<br>
-            <span style="color:#5a6472">${o.pack?o.pack+' of this item in each · quantity = number of packs':'with '+o.partners.map(pt=>esc(pt.asin)+' (<b style="color:'+(pt.onhand>0?'#1e8449':'#c0392b')+'">'+pt.onhand+'</b> on hand)').join(', ')} · <b style="color:${o.canBuild>0?'#7a4fb5':'#c0392b'}">${o.canBuild>0?'can build '+o.canBuild:'⛔ can\'t build any: a bottle is short'}</b></span></span>
+            <span style="color:#5a6472">${o.self?'built from '+esc(o.built||'its parts')+' · quantity = how many of this listing':o.pack?o.pack+' of this item in each · quantity = number of packs':'with '+o.partners.map(pt=>esc(pt.asin)+' (<b style="color:'+(pt.onhand>0?'#1e8449':'#c0392b')+'">'+pt.onhand+'</b> on hand)').join(', ')} · <b style="color:${o.canBuild>0?'#7a4fb5':'#c0392b'}">${o.canBuild>0?'can build '+o.canBuild:'⛔ can\'t build any: a bottle is short'}</b></span></span>
         </label>`).join('') : `
         <label style="text-transform:none;letter-spacing:0;font-weight:400;color:#1f2733;display:flex;align-items:center;gap:9px;padding:11px;border:2px solid #fdeceb;background:#fffafa;border-radius:8px;cursor:pointer">
           <input type="radio" name="prepMode" class="prepModeDuo" value="" style="width:18px;height:18px">
@@ -5633,7 +5643,7 @@ function prepDoAllLabel(){
   const b=document.getElementById('prepDoAll'); if(!b) return;
   const duoEl=document.querySelector('#prepModal .prepModeDuo:checked');
   const max=duoEl&&duoEl.dataset.can!=null ? Number(duoEl.dataset.can) : (window._prepAvail||0);
-  b.innerHTML='✅ DO ALL <span style="font-weight:700;opacity:.9">('+max.toLocaleString()+(duoEl?(Number(duoEl.dataset.pack)>1?' packs of '+duoEl.dataset.pack:' duos'):'')+')</span>';
+  b.innerHTML='✅ DO ALL <span style="font-weight:700;opacity:.9">('+max.toLocaleString()+(duoEl?(duoEl.dataset.self?'':Number(duoEl.dataset.pack)>1?' packs of '+duoEl.dataset.pack:' duos'):'')+')</span>';
   b.disabled=!(max>0); b.style.background=max>0?'#1e8449':'#cfd6dd'; b.style.cursor=max>0?'pointer':'not-allowed';
 }
 function prepDoAll(asin, per){
@@ -12851,6 +12861,21 @@ function listingRows(p){
   return rows;
 }
 // "Pack of 2" for a bundle of one item × n, else null (a duo of two items)
+// How many of a pack / kit / duo listing its parts build right now: each part's
+// free stock ÷ how many go in, the lowest of them (packs from p.packs, duo and
+// kit parts from p.partners). Used by its own On Hand card and its Prep window.
+function bundleCanBuild(bAsin){
+  const comps=(products||[]).map(x=>{ const k=(x.packs||[]).find(k=>k.bundle_asin===bAsin); if(k) return {x, per:Math.max(1,k.qty||1)}; return (x.partners||[]).some(pt=>pt.bundle_asin===bAsin)?{x, per:1}:null; }).filter(Boolean);
+  const freeOf=x=>Math.max(0,(x.onhand||0)-(x.pending_prep||0)-(x.prepped||0));
+  return { n: comps.length?Math.min(...comps.map(c=>Math.floor(freeOf(c.x)/c.per))):0, comps, freeOf };
+}
+function ohPackCards(asin, on){
+  api('/api/products/pack-cards',{method:'POST',body:JSON.stringify({asin, on:!!on})}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Not changed',true); return; }
+    const p=(products||[]).find(x=>x.asin===asin); if(p) p.pack_cards=!!on;
+    toast(on?'Its packs now have their own cards':'Its packs are back on this card'); renderOnhand();
+  }).catch(e=>toast(e.message||'Not changed',true));
+}
 function ohHide(asin, hide){
   const p=(products||[]).find(x=>x.asin===asin)||{};
   if(hide && !confirm('Hide '+String(p.name||asin).slice(0,60)+' from On Hand?\n\nIts stock still counts everywhere (what can be built, Prep, shipping). Find it again under the 🙈 Hidden chip.')) return;
@@ -13010,10 +13035,13 @@ function renderOnhand(){
   if(stockFilter==='duobuildable'){ if(oh2On()) OH2.render(body, [], {filter:stockFilter, q, custom:true}); renderDuoBuilder(body, q); return; }
   if(!ssAvg) loadSsAvg();   // FBA cover uses the other sellers' average
   // filter
+  // a single set to "Packs as own cards" (owner 12/1, the glue: "easier for me
+  // that way than one giant card with everything") lets its packs out
+  const ownCardPacks=new Set((products||[]).filter(x=>x.pack_cards).flatMap(x=>(x.packs||[]).map(k=>k.bundle_asin)));
   let list=products.filter(p=>{
     // a pack listing lives on its single's card (owner 12/1: "it shouldn't be
     // two separate cards"); searching the pack's name or ASIN finds the single
-    if(p.pack_of) return false;
+    if(p.pack_of && !ownCardPacks.has(p.asin)) return false;
     // hidden cards (owner 12/1: the nail file parts) only under the Hidden chip, searched or not
     // (a search used to bring them back: "i clicked hide … they didnt go anywhere", searching "nail")
     if(stockFilter==='hidden') return !!p.hidden_onhand && (!q || String(p.name||'').toLowerCase().includes(q) || (p.asin||'').toLowerCase().includes(q));

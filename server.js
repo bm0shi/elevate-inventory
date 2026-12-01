@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'hide2-1204';
+const BUILD_ID = 'packcards-1205';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -674,6 +674,8 @@ async function initDb() {
     ALTER TABLE inv_cosmo_map ADD COLUMN IF NOT EXISTS units INTEGER DEFAULT 1;
     -- On Hand cards hidden by hand (owner 12/1: the nail file parts "are going to be in my way there on the onhand"). Display only: stock still counts everywhere.
     ALTER TABLE inv_products ADD COLUMN IF NOT EXISTS hidden_onhand BOOLEAN DEFAULT false;
+    -- a single whose packs get On Hand cards of their own (owner 12/1, the glue); off = packs are rows on its card (Hollywood)
+    ALTER TABLE inv_products ADD COLUMN IF NOT EXISTS pack_cards BOOLEAN DEFAULT false;
     ALTER TABLE inv_invoice_items ADD COLUMN IF NOT EXISTS credited_at TIMESTAMPTZ;
     -- Replies to stock-changing requests, keyed by the client's action id, so
     -- a retried or double-sent action is answered from here instead of
@@ -1756,6 +1758,7 @@ app.get('/api/products', auth, async (req, res) => {
       (SELECT MAX(b.qty)::int FROM inv_bundles b WHERE b.bundle_asin=p.asin HAVING COUNT(*) = 1) AS pack_of,
       COALESCE(p.is_part,false) AS is_part,
       COALESCE(p.hidden_onhand,false) AS hidden_onhand,
+      COALESCE(p.pack_cards,false) AS pack_cards,
       (SELECT json_agg(json_build_object('bundle_asin', b.bundle_asin, 'qty', b.qty, 'name', bp.name, 'fnsku', bp.fnsku, 'image', bp.image) ORDER BY b.qty)
          FROM inv_bundles b LEFT JOIN inv_products bp ON bp.asin=b.bundle_asin
         WHERE b.component_asin=p.asin AND (SELECT COUNT(*) FROM inv_bundles c WHERE c.bundle_asin=b.bundle_asin) = 1) AS packs,
@@ -4347,6 +4350,14 @@ app.post('/api/convert-to-pack', auth, async (req, res) => {
 });
 // Hide / show a product's On Hand card (owner 12/1, the nail file parts).
 // Display only: no stock, prep or shipment changes.
+// A single's packs as On Hand cards of their own, or rows on its card (display only).
+app.post('/api/products/pack-cards', auth, async (req, res) => {
+  const asin = String((req.body && req.body.asin) || '').trim(), on = !!(req.body && req.body.on);
+  if (!asin) return res.status(400).json({ ok: false, error: 'Pick a product.' });
+  const r = await pool.query('UPDATE inv_products SET pack_cards=$2 WHERE asin=$1 RETURNING asin', [asin, on]);
+  if (!r.rowCount) return res.status(404).json({ ok: false, error: 'No product ' + asin + '.' });
+  res.json({ ok: true, asin, on });
+});
 app.post('/api/products/hide', auth, async (req, res) => {
   const asin = String((req.body && req.body.asin) || '').trim(), hidden = !(req.body && req.body.hidden === false);
   if (!asin) return res.status(400).json({ ok: false, error: 'Pick a product.' });
