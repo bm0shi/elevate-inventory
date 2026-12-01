@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'pclists-1194';
+const BUILD_ID = 'hold-1195';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -663,6 +663,8 @@ async function initDb() {
     -- Who the invoice is from (owner 11/23, other suppliers): NULL = Cosmoprof.
     -- Another supplier's item and order numbers carry its key (lib/invoice-photo.js).
     ALTER TABLE inv_invoices ADD COLUMN IF NOT EXISTS supplier TEXT;
+    -- an invoice made of the lines held back when another was checked in (owner 12/1: not approved to sell Ardell yet)
+    ALTER TABLE inv_invoices ADD COLUMN IF NOT EXISTS held_from TEXT;
     ALTER TABLE inv_invoice_items ADD COLUMN IF NOT EXISTS credited_at TIMESTAMPTZ;
     -- Replies to stock-changing requests, keyed by the client's action id, so
     -- a retried or double-sent action is answered from here instead of
@@ -4315,13 +4317,13 @@ app.post('/api/invoices/add', auth, async (req, res) => {
 // List invoices (pending + recent)
 app.get('/api/invoices', auth, async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT i.order_number, i.invoice_date, i.status, i.created_at, i.supplier,
+    `SELECT i.order_number, i.invoice_date, i.status, i.created_at, i.supplier, i.held_from,
             COUNT(ii.id)::int AS lines,
             COALESCE(SUM(ii.qty_expected),0)::int AS expected,
             COALESCE(SUM(ii.qty_received),0)::int AS received,
             COALESCE(SUM(ii.qty_owed),0)::int AS owed
      FROM inv_invoices i LEFT JOIN inv_invoice_items ii ON ii.order_number = i.order_number
-     GROUP BY i.order_number, i.invoice_date, i.status, i.created_at, i.supplier
+     GROUP BY i.order_number, i.invoice_date, i.status, i.created_at, i.supplier, i.held_from
      ORDER BY i.created_at DESC LIMIT 100`);
   res.json(rows);
 });
@@ -6449,11 +6451,18 @@ app.post('/api/invoices/:orderNumber/receive-all', auth, pendingInvoiceOnly, asy
 //                    NOTHING to stock, activity, locations, or invoice status.
 //   force:  true  -> proceed even though some lines are still unmapped
 //                    (those units are discarded — the UI must say so).
-// Without force, unmapped lines hard-stop with 409 so nothing is silently lost.
+//   hold:   true  -> check in the linked lines and move the unlinked ones to
+//                    their own pending invoice, <order>-HOLD (owner 12/1: "i
+//                    havent gotten approval to sell ardell yet … once we do get
+//                    approval, we'll come back to them and link them and add to
+//                    on hand"). Nothing of theirs reaches On Hand until that one
+//                    is completed; their counts and costs go with them.
+// Without force or hold, unmapped lines hard-stop with 409 so nothing is silently lost.
 app.post('/api/invoices/:orderNumber/complete', auth, async (req, res) => {
   const order = req.params.orderNumber;
   const dryRun = !!(req.body && req.body.dryRun);
   const force  = !!(req.body && req.body.force);
+  const hold   = !!(req.body && req.body.hold) && !force;
   // skipStock: the goods were physically received and counted into On Hand at
   // some earlier point (before this invoice was loaded, or by a manual count).
   // Record everything EXCEPT the stock increment, so quantities are not
@@ -6480,7 +6489,7 @@ app.post('/api/invoices/:orderNumber/complete', auth, async (req, res) => {
 
   // ---- HARD STOP: never silently drop unmapped lines ----
   const unmapped = lines.rows.filter(l => !l.asin);
-  if (unmapped.length && !force) {
+  if (unmapped.length && !force && !hold) {
     return { status: 409, body: {
       ok: false,
       error: 'unmapped_lines',
@@ -6498,6 +6507,28 @@ app.post('/api/invoices/:orderNumber/complete', auth, async (req, res) => {
   const discrepancies = [];
   const preview = [];
 
+  // HOLD: the unlinked lines leave this invoice for <order>-HOLD (pending), so
+  // completing this one never touches them. A -HOLD already checked in gets a
+  // -HOLD2 beside it; one still pending takes these lines too.
+  let heldTo = null;
+  const heldUnits = hold ? unmapped.reduce((n, l) => n + (l.qty_received || l.qty_expected || 0), 0) : 0;
+  if (hold && unmapped.length) {
+    for (let n = 1; ; n++) {
+      const name = order + '-HOLD' + (n > 1 ? n : '');
+      const ex = (await db.query('SELECT status FROM inv_invoices WHERE order_number=$1', [name])).rows[0];
+      if (!ex || ex.status !== 'received') { heldTo = name; break; }
+    }
+    if (!dryRun) {
+      await db.query(`INSERT INTO inv_invoices(order_number, invoice_date, status, supplier, held_from)
+        SELECT $1, invoice_date, 'pending', supplier, $2 FROM inv_invoices WHERE order_number=$2
+        ON CONFLICT (order_number) DO NOTHING`, [heldTo, order]);
+      await db.query('UPDATE inv_invoice_items SET order_number=$1 WHERE id = ANY($2::int[]) AND order_number=$3', [heldTo, unmapped.map(l => l.id), order]);
+      await db.query('INSERT INTO inv_activity(direction,asin,name,qty,note) VALUES($1,$2,$3,$4,$5)',
+        ['in', '', 'Invoice ' + order, 0, unmapped.length + ' unlinked line(s), ' + heldUnits + ' units, held on ' + heldTo + ': not in On Hand yet']);
+    }
+  }
+  const work = hold ? lines.rows.filter(l => l.asin) : lines.rows;
+
   // Pallet locations picked during check-in: { asin: 'A-1', ... }
   const locs = (req.body && req.body.locations) || {};
   let locSet = 0;
@@ -6511,7 +6542,9 @@ app.post('/api/invoices/:orderNumber/complete', auth, async (req, res) => {
   }
   if (locSet && !dryRun) console.log(`[Location] Set ${locSet} pallet locations from invoice ${order}.`);
 
-  for (const l of lines.rows) {
+  if (heldTo) for (const l of unmapped) preview.push({ description: l.description, cosmo_num: l.cosmo_num, asin: null,
+    qty: l.qty_received, expected: l.qty_expected, willAdd: false, reason: 'not linked — held on ' + heldTo });
+  for (const l of work) {
     if (!l.asin) {
       preview.push({ description: l.description, cosmo_num: l.cosmo_num, asin: null,
                      qty: l.qty_received, expected: l.qty_expected, willAdd: false, reason: 'unmapped — DISCARDED' });
@@ -6572,7 +6605,7 @@ app.post('/api/invoices/:orderNumber/complete', auth, async (req, res) => {
          WHERE (i.order_number=$1 OR i.base_order=$1) AND i.order_number<>$2 AND i.status='received' AND ii.qty_owed > 0
          ORDER BY ii.id FOR UPDATE OF ii`, [base, order])).rows
         .sort((a, b) => invoiceParts.partNo(a.order_number, base) - invoiceParts.partNo(b.order_number, base));
-      const got = lines.rows.filter(l => l.qty_received > 0).map(l => ({ cosmo_num: l.cosmo_num, qty: l.qty_received }));
+      const got = work.filter(l => l.qty_received > 0).map(l => ({ cosmo_num: l.cosmo_num, qty: l.qty_received }));
       for (const t of invoiceParts.owedTakeoff(owed, got)) {
         await db.query('UPDATE inv_invoice_items SET qty_owed = qty_owed - $1 WHERE id=$2', [t.take, t.id]);
       }
@@ -6583,7 +6616,8 @@ app.post('/api/invoices/:orderNumber/complete', auth, async (req, res) => {
   return { status: 200, body: {
     ok: true, dryRun, skipStock, added, discrepancies, preview,
     locationsSet: locSet,
-    unmappedCount: unmapped.length,
+    unmappedCount: heldTo ? 0 : unmapped.length,
+    heldTo, heldCount: heldTo ? unmapped.length : 0, heldUnits,
     lineCount: lines.rows.length
   } };
   };
