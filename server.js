@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'onecard-1196';
+const BUILD_ID = 'parts-1197';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -665,6 +665,13 @@ async function initDb() {
     ALTER TABLE inv_invoices ADD COLUMN IF NOT EXISTS supplier TEXT;
     -- an invoice made of the lines held back when another was checked in (owner 12/1: not approved to sell Ardell yet)
     ALTER TABLE inv_invoices ADD COLUMN IF NOT EXISTS held_from TEXT;
+    -- Parts and units per invoice unit (owner 12/1: Beauty Secrets nail files
+    -- come 12 to a Cosmoprof item and have no Amazon listing of their own; each
+    -- goes into a "glue + file" listing). is_part: in the catalog to be counted
+    -- and bundled, never sent to Amazon or Keepa (id PART-…). units: how many
+    -- of the product one invoice unit holds (a 12-Count = 12 files).
+    ALTER TABLE inv_products ADD COLUMN IF NOT EXISTS is_part BOOLEAN DEFAULT false;
+    ALTER TABLE inv_cosmo_map ADD COLUMN IF NOT EXISTS units INTEGER DEFAULT 1;
     ALTER TABLE inv_invoice_items ADD COLUMN IF NOT EXISTS credited_at TIMESTAMPTZ;
     -- Replies to stock-changing requests, keyed by the client's action id, so
     -- a retried or double-sent action is answered from here instead of
@@ -1745,6 +1752,7 @@ app.get('/api/products', auth, async (req, res) => {
       -- packs on the single: each pack listing made from it, for its card and
       -- the Prep window's "PACK OF 2" choice.
       (SELECT MAX(b.qty)::int FROM inv_bundles b WHERE b.bundle_asin=p.asin HAVING COUNT(*) = 1) AS pack_of,
+      COALESCE(p.is_part,false) AS is_part,
       (SELECT json_agg(json_build_object('bundle_asin', b.bundle_asin, 'qty', b.qty, 'name', bp.name, 'fnsku', bp.fnsku, 'image', bp.image) ORDER BY b.qty)
          FROM inv_bundles b LEFT JOIN inv_products bp ON bp.asin=b.bundle_asin
         WHERE b.component_asin=p.asin AND (SELECT COUNT(*) FROM inv_bundles c WHERE c.bundle_asin=b.bundle_asin) = 1) AS packs,
@@ -4355,7 +4363,9 @@ app.get('/api/invoices/:orderNumber', auth, async (req, res) => {
             -- scan proves the Cosmo# link, so the screen flags the unproven ones
             -- (and products with no barcode saved) for one bottle to be scanned.
             EXISTS(SELECT 1 FROM inv_cosmo_map c WHERE c.cosmo_num=ii.cosmo_num AND c.asin=ii.asin AND c.verified) AS verified,
-            EXISTS(SELECT 1 FROM inv_upcs u WHERE u.asin=ii.asin) AS has_upc
+            EXISTS(SELECT 1 FROM inv_upcs u WHERE u.asin=ii.asin) AS has_upc,
+            COALESCE((SELECT c.units FROM inv_cosmo_map c WHERE c.cosmo_num=ii.cosmo_num AND c.asin=ii.asin),1)::int AS units,
+            COALESCE(p.is_part,false) AS is_part
      FROM inv_invoice_items ii LEFT JOIN inv_products p ON p.asin = ii.asin
      WHERE ii.order_number=$1 ORDER BY ii.id`, [req.params.orderNumber]);
 
@@ -6361,11 +6371,24 @@ app.post('/api/cosmo-map', auth, async (req, res) => {
   // barcode scan confirms it.
   await pool.query(
     `INSERT INTO inv_cosmo_map(cosmo_num, asin, verified, source) VALUES($1,$2,false,'picked')
-     ON CONFLICT (cosmo_num) DO UPDATE SET asin=$2, verified=false, verified_at=NULL, verified_upc=NULL, source='picked'`,
+     ON CONFLICT (cosmo_num) DO UPDATE SET asin=$2, verified=false, verified_at=NULL, verified_upc=NULL, source='picked',
+       units = CASE WHEN inv_cosmo_map.asin = $2 THEN inv_cosmo_map.units ELSE 1 END`,
     [cosmo_num, asin]);
   // backfill any invoice lines using this cosmo_num
   await pool.query('UPDATE inv_invoice_items SET asin=$1 WHERE cosmo_num=$2 AND asin IS NULL', [asin, cosmo_num]);
   res.json({ ok: true });
+});
+
+// How many of the product one invoice unit holds (owner 12/1: "Washable Zebra
+// File 12-Count" is 1 on the invoice, 12 files on the shelf). Check-in, late
+// units and the cost lot multiply by it; Shortages stay in invoice units.
+app.post('/api/cosmo-map/units', auth, async (req, res) => {
+  const cosmo = String((req.body && req.body.cosmo_num) || '').trim(), units = parseInt(req.body && req.body.units, 10);
+  if (!cosmo) return res.status(400).json({ ok: false, error: 'Pick the invoice line.' });
+  if (!(units >= 1 && units <= 500)) return res.status(400).json({ ok: false, error: 'Units per invoice unit is 1 to 500.' });
+  const r = await pool.query('UPDATE inv_cosmo_map SET units=$2 WHERE cosmo_num=$1 RETURNING asin', [cosmo, units]);
+  if (!r.rowCount) return res.status(404).json({ ok: false, error: 'Link the line to a product first.' });
+  res.json({ ok: true, units });
 });
 
 // A brand-new product on an invoice line: add it to the catalog and link the
@@ -6378,16 +6401,22 @@ app.post('/api/cosmo-map', auth, async (req, res) => {
 // like any picked link.
 app.post('/api/invoices/new-product', auth, async (req, res) => {
   const b = req.body || {};
-  const asin = String(b.asin || '').trim().toUpperCase();
   const cosmo = String(b.cosmo_num || '').trim();
+  // A part has no Amazon listing (owner 12/1: a nail file that only sells
+  // inside "glue + file"): its id comes from the supplier's item #, PART-014353.
+  const part = !!b.part;
+  const asin = part ? 'PART-' + cosmo.replace(/^[^:]*:/, m => m.slice(0, -1) + '-').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 30) : String(b.asin || '').trim().toUpperCase();
+  const units = b.units == null || b.units === '' ? 1 : parseInt(b.units, 10);
   const upc = String(b.upc || '').trim();
   let name = String(b.name || '').trim().slice(0, 300);
-  if (!/^[A-Z0-9]{10}$/.test(asin)) return res.status(400).json({ ok: false, error: 'An ASIN is 10 letters and numbers, like B07DXL29H6.' });
   if (!cosmo) return res.status(400).json({ ok: false, error: 'Pick the invoice line first.' });
+  if (!part && !/^[A-Z0-9]{10}$/.test(asin)) return res.status(400).json({ ok: false, error: 'An ASIN is 10 letters and numbers, like B07DXL29H6.' });
+  if (part && asin.length < 7) return res.status(400).json({ ok: false, error: 'This line has no item number to name the part by.' });
+  if (!(units >= 1 && units <= 500)) return res.status(400).json({ ok: false, error: 'Units per invoice unit is 1 to 500.' });
   if (upc && !/^\d{8,14}$/.test(upc.replace(/\s/g, ''))) return res.status(400).json({ ok: false, error: 'The barcode should be 8–14 digits. Scan the bottle, or leave it empty.' });
   let image = null, amazon = 'not_checked';
   const creds = (process.env.AMAZON_REFRESH_TOKEN_FM || process.env.AMAZON_REFRESH_TOKEN) && (process.env.AMAZON_CLIENT_ID_FM || process.env.AMAZON_CLIENT_ID);
-  if (creds) {
+  if (creds && !part) {
     try {
       const live = (await getCatalogItems([asin]))[asin];
       if (live && live.name) { name = live.name; image = live.image || null; amazon = 'found'; }
@@ -6408,16 +6437,16 @@ app.post('/api/invoices/new-product', auth, async (req, res) => {
       if (owner) return { status: 409, body: { ok: false, error: `That barcode already belongs to ${owner.asin}. Check the bottle.` } };
     }
     // a double tap: the second finds the row the first just added
-    const ins = await db.query('INSERT INTO inv_products(asin, name, sku, upc, upc_norm, image) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (asin) DO NOTHING RETURNING asin',
-      [asin, name, '', upc, un, image]);
+    const ins = await db.query('INSERT INTO inv_products(asin, name, sku, upc, upc_norm, image, is_part) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (asin) DO NOTHING RETURNING asin',
+      [asin, name, '', upc, un, image, part]);
     if (!ins.rowCount) return { status: 409, body: { ok: false, error: `${asin} is already in the catalog. Search for it in the box above and tap Link.` } };
     await db.query('INSERT INTO inv_stock(asin) VALUES($1) ON CONFLICT (asin) DO NOTHING', [asin]);
     if (un) await db.query('INSERT INTO inv_upcs(upc_norm, upc_raw, asin) VALUES($1,$2,$3)', [un, upc, asin]);
     await db.query(
-      `INSERT INTO inv_cosmo_map(cosmo_num, asin, verified, source) VALUES($1,$2,false,'new_product')
-       ON CONFLICT (cosmo_num) DO UPDATE SET asin=$2, verified=false, verified_at=NULL, verified_upc=NULL, source='new_product'`, [cosmo, asin]);
+      `INSERT INTO inv_cosmo_map(cosmo_num, asin, verified, source, units) VALUES($1,$2,false,'new_product',$3)
+       ON CONFLICT (cosmo_num) DO UPDATE SET asin=$2, verified=false, verified_at=NULL, verified_upc=NULL, source='new_product', units=$3`, [cosmo, asin, units]);
     const lines = await db.query('UPDATE inv_invoice_items SET asin=$1 WHERE cosmo_num=$2 AND asin IS NULL', [asin, cosmo]);
-    return { status: 200, body: { ok: true, asin, name, amazon, linesLinked: lines.rowCount } };
+    return { status: 200, body: { ok: true, asin, name, amazon, part, units, linesLinked: lines.rowCount } };
   });
   res.status(out.status).json(out.body);
 });
@@ -6490,8 +6519,11 @@ app.post('/api/invoices/:orderNumber/complete', auth, async (req, res) => {
         message: `Invoice ${order} is already checked in — its stock was added then. Nothing was changed.` } };
     }
   }
+  // units: how many of the product one invoice unit holds (a 12-Count file = 12)
   const lines = await db.query(
-    'SELECT id, asin, cosmo_num, description, qty_expected, qty_received, unit_cost FROM inv_invoice_items WHERE order_number=$1',
+    `SELECT ii.id, ii.asin, ii.cosmo_num, ii.description, ii.qty_expected, ii.qty_received, ii.unit_cost,
+       COALESCE((SELECT c.units FROM inv_cosmo_map c WHERE c.cosmo_num=ii.cosmo_num AND c.asin=ii.asin),1)::int AS units
+     FROM inv_invoice_items ii WHERE ii.order_number=$1`,
     [order]);
   const invMeta = await db.query('SELECT invoice_date FROM inv_invoices WHERE order_number=$1', [order]);
   const invDate = invMeta.rows[0] ? invMeta.rows[0].invoice_date : null;
@@ -6560,30 +6592,33 @@ app.post('/api/invoices/:orderNumber/complete', auth, async (req, res) => {
       continue;
     }
     if (l.qty_received > 0) {
+      // the shelf counts the product, the invoice counts its own units
+      const u = Math.max(1, l.units || 1), pieces = l.qty_received * u;
       if (!dryRun) {
         if (!skipStock) {
-          await db.query('INSERT INTO inv_stock(asin, onhand) VALUES($2,$1) ON CONFLICT (asin) DO UPDATE SET onhand = inv_stock.onhand + $1', [l.qty_received, l.asin]);
+          await db.query('INSERT INTO inv_stock(asin, onhand) VALUES($2,$1) ON CONFLICT (asin) DO UPDATE SET onhand = inv_stock.onhand + $1', [pieces, l.asin]);
           await db.query('INSERT INTO inv_activity(direction,asin,name,qty,note) SELECT $1,$2,name,$3,$4 FROM inv_products WHERE asin=$2',
-            ['in', l.asin, l.qty_received, 'Received invoice ' + order]);
+            ['in', l.asin, pieces, 'Received invoice ' + order + (u > 1 ? ` (${l.qty_received} × ${u})` : '')]);
         } else {
           // audit trail only — zero quantity so no count moves
           await db.query('INSERT INTO inv_activity(direction,asin,name,qty,note) SELECT $1,$2,name,$3,$4 FROM inv_products WHERE asin=$2',
             ['in', l.asin, 0, 'Invoice ' + order + ' recorded — stock NOT added (already counted)']);
         }
       }
-      added += l.qty_received;
+      added += pieces;
       // Record the purchase lot: what was paid, when, how many. Sale pricing is
-      // preserved rather than overwriting the regular cost.
+      // preserved rather than overwriting the regular cost. Per piece when an
+      // invoice unit holds several ($6.99 a 12-Count = $0.5825 a file).
       if (!dryRun && l.unit_cost != null && l.qty_received > 0) {
         await db.query(
           `INSERT INTO inv_cost_history(asin, order_number, invoice_date, unit_cost, qty)
            VALUES($1,$2,$3,$4,$5)
            ON CONFLICT (order_number, asin) DO UPDATE SET unit_cost=$4, qty=$5, invoice_date=$3`,
-          [l.asin, order, invDate, l.unit_cost, l.qty_received]);
+          [l.asin, order, invDate, Number(l.unit_cost) / u, pieces]);
       }
-      preview.push({ description: l.description, asin: l.asin, qty: l.qty_received,
+      preview.push({ description: l.description, asin: l.asin, qty: pieces, units: u,
                      expected: l.qty_expected, location: locs[l.asin] || null,
-                     unitCost: l.unit_cost != null ? Number(l.unit_cost) : null,
+                     unitCost: l.unit_cost != null ? Number(l.unit_cost) / u : null,
                      willAdd: !skipStock,
                      reason: skipStock ? 'cost + location recorded, stock unchanged' : undefined });
     } else {
@@ -6655,24 +6690,28 @@ app.post('/api/invoices/:orderNumber/receive-late', auth, async (req, res) => {
     if (inv.rows[0].status !== 'received') {
       return { status: 409, body: { ok: false, error: 'This invoice is not checked in yet. Type the count in the Received box instead.' } };
     }
-    const ln = await db.query('SELECT id, asin, description, qty_received, qty_owed, unit_cost FROM inv_invoice_items WHERE id=$1 AND order_number=$2 FOR UPDATE', [id, order]);
+    const ln = await db.query(`SELECT ii.id, ii.asin, ii.description, ii.qty_received, ii.qty_owed, ii.unit_cost,
+        COALESCE((SELECT c.units FROM inv_cosmo_map c WHERE c.cosmo_num=ii.cosmo_num AND c.asin=ii.asin),1)::int AS units
+      FROM inv_invoice_items ii WHERE ii.id=$1 AND ii.order_number=$2 FOR UPDATE OF ii`, [id, order]);
     const l = ln.rows[0];
     if (!l || !l.asin) return { status: 404, body: { ok: false, error: 'Line not found on this invoice.' } };
     if (!(l.qty_owed > 0)) return { status: 409, body: { ok: false, error: 'Nothing is owed on this line.' } };
     if (qty > l.qty_owed) {
       return { status: 409, body: { ok: false, error: `Only ${l.qty_owed} still owed on this line. Use Receiving for any extra units.` } };
     }
-    await db.query('INSERT INTO inv_stock(asin, onhand) VALUES($2,$1) ON CONFLICT (asin) DO UPDATE SET onhand = inv_stock.onhand + $1', [qty, l.asin]);
+    // qty is in invoice units; the shelf gets the pieces (a 12-Count = 12 files)
+    const u = Math.max(1, l.units || 1);
+    await db.query('INSERT INTO inv_stock(asin, onhand) VALUES($2,$1) ON CONFLICT (asin) DO UPDATE SET onhand = inv_stock.onhand + $1', [qty * u, l.asin]);
     await db.query('INSERT INTO inv_activity(direction,asin,name,qty,note) SELECT $1,$2,name,$3,$4 FROM inv_products WHERE asin=$2',
-      ['in', l.asin, qty, 'Late units, invoice ' + order]);
+      ['in', l.asin, qty * u, 'Late units, invoice ' + order + (u > 1 ? ` (${qty} × ${u})` : '')]);
     await db.query('UPDATE inv_invoice_items SET qty_received = qty_received + $1, qty_owed = qty_owed - $1 WHERE id=$2', [qty, id]);
     if (l.unit_cost != null) {
       await db.query(
         `INSERT INTO inv_cost_history(asin, order_number, invoice_date, unit_cost, qty) VALUES($1,$2,$3,$4,$5)
          ON CONFLICT (order_number, asin) DO UPDATE SET qty = inv_cost_history.qty + $5`,
-        [l.asin, order, inv.rows[0].invoice_date, l.unit_cost, qty]);
+        [l.asin, order, inv.rows[0].invoice_date, Number(l.unit_cost) / u, qty * u]);
     }
-    return { status: 200, body: { ok: true, added: qty, owed: l.qty_owed - qty, received: l.qty_received + qty } };
+    return { status: 200, body: { ok: true, added: qty * u, units: u, owed: l.qty_owed - qty, received: l.qty_received + qty } };
   });
   if (out.status === 200) {
     try { await recomputeCosts(); } catch (e) { console.error('[Costs] reblend failed (non-fatal):', e.message); }

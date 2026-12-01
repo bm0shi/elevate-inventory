@@ -5582,12 +5582,12 @@ function requestPrep(asin, canDuo, pre){
       <div style="margin-top:16px">
         <div style="font-size:13px;font-weight:700;margin-bottom:8px">Prep as:</div>
         <label style="text-transform:none;letter-spacing:0;font-weight:400;color:#1f2733;display:flex;align-items:center;gap:9px;padding:11px;border:2px solid #e2e8f0;border-radius:8px;cursor:pointer;margin-bottom:8px" onclick="document.getElementById('prepModeSingle').checked=true">
-          <input type="radio" name="prepMode" id="prepModeSingle" checked onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px">
-          <span><b>SINGLES</b> <span style="color:#5a6472;font-size:12px">— just this item</span></span>
+          <input type="radio" name="prepMode" id="prepModeSingle" ${p.is_part&&duoList.length?'disabled':'checked'} onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px">
+          <span><b>SINGLES</b> <span style="color:#5a6472;font-size:12px">— ${p.is_part?'a part: not sold on its own, pick its bundle below':'just this item'}</span></span>
         </label>
         ${duoList.length ? duoList.map((o,i)=>`
         <label style="text-transform:none;letter-spacing:0;font-weight:400;color:#1f2733;display:flex;align-items:center;gap:9px;padding:9px 11px;border:2px solid #fdeceb;background:#fffafa;border-radius:8px;cursor:pointer;margin-bottom:8px">
-          <input type="radio" name="prepMode" class="prepModeDuo" value="${esc(o.asin)}" data-can="${o.canBuild}" data-pack="${o.pack||''}" data-name="${esc(String(o.name).slice(0,60))}" onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px;flex:none">
+          <input type="radio" name="prepMode" class="prepModeDuo" value="${esc(o.asin)}" ${p.is_part&&i===0?'checked':''} data-can="${o.canBuild}" data-pack="${o.pack||''}" data-name="${esc(String(o.name).slice(0,60))}" onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px;flex:none">
           ${o.image?`<img src="${esc(o.image)}" onerror="this.style.display='none'" style="width:42px;height:42px;object-fit:contain;border-radius:6px;background:#fff;border:1px solid #f3d9d6;flex:none">`:''}
           <span style="font-size:12.5px;line-height:1.3"><b style="color:#c0392b">${o.pack?'PACK OF '+o.pack:'DUO'}</b> <b>${esc(String(o.name).slice(0,70))}</b><br>
             <span style="font-family:monospace;color:#2563a8">${esc(o.asin)}</span>${o.fnsku?` · <span style="font-family:monospace">${esc(o.fnsku)}</span>`:''}<br>
@@ -5606,7 +5606,7 @@ function requestPrep(asin, canDuo, pre){
       </div>
     </div>`;
   document.body.appendChild(modal);
-  setTimeout(()=>{ ['prepCasesInput','prepQtyInput'].forEach(id=>{ const i=document.getElementById(id); if(i) i.addEventListener('keydown',e=>{ if(e.key==='Enter') submitPrepRequest(asin); }); }); const c=document.getElementById('prepCasesInput'); if(c) c.focus(); },50);
+  setTimeout(()=>{ ['prepCasesInput','prepQtyInput'].forEach(id=>{ const i=document.getElementById(id); if(i) i.addEventListener('keydown',e=>{ if(e.key==='Enter') submitPrepRequest(asin); }); }); const c=document.getElementById('prepCasesInput'); if(c) c.focus(); prepDoAllLabel(); },50);
 }
 function closePrepModal(){ const m=document.getElementById('prepModal'); if(m) m.remove(); }
 // DO ALL (owner 11/5: "an option that just says DO ALL, so I can click it and
@@ -6120,6 +6120,7 @@ function ssDemand(l, st){
 }
 // Product name → its Amazon page; ASIN → click to copy.
 function amzLink(asin, name){
+  if(/^PART-/.test(String(asin||''))) return '<span title="A part: no Amazon listing">'+esc(String(name||asin))+'</span>';
   return '<a href="https://www.amazon.com/dp/'+encodeURIComponent(asin)+'" target="_blank" rel="noopener" title="Open on Amazon" style="color:#0d4450;text-decoration:none;border-bottom:1px dotted #9aa5b1">'+esc(String(name||asin))+'</a>';
 }
 // Short name + a bold size tag, so the listing reads at a glance (owner:
@@ -6144,6 +6145,7 @@ function amzLinkSized(asin, name){
   if(!full) full=asin;
   const size=listingSize(full)||listingSize(name);
   let short=full.split(',')[0].trim(); if(short.length<12) short=full;
+  if(/^PART-/.test(String(asin||''))) return '<span title="'+esc(full)+' (a part: no Amazon listing)">'+esc(short)+'</span>';
   return '<a href="https://www.amazon.com/dp/'+encodeURIComponent(asin)+'" target="_blank" rel="noopener" title="'+esc(full)+'" style="color:#0d4450;text-decoration:none;border-bottom:1px dotted #9aa5b1">'+esc(short)+'</a>'
     +(size?' <span style="display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:#0d4450;color:#fff;font-size:11px;font-weight:800;white-space:nowrap;vertical-align:1px">'+esc(size)+'</span>':'');
 }
@@ -8515,7 +8517,10 @@ function newProdForm(cosmo){
   if(box.innerHTML){ box.innerHTML=''; return; }
   const l=(typeof _reconLines!=='undefined'?_reconLines:[]).find(x=>String(x.cosmo_num)===String(cosmo))||{};
   box.innerHTML='<div style="margin-top:8px;padding:11px;background:#f4fbf7;border:1px solid #cdebdb;border-radius:6px">'
-    +'<label style="font-size:12px">ASIN (from the Amazon listing)</label><input type="text" id="npA_'+esc(cosmo)+'" placeholder="B07DXL29H6" autocomplete="off" autocapitalize="characters" style="width:100%">'
+    // a part (owner 12/1: a nail file that only sells inside "glue + file"): no ASIN, an id from the item #
+    +'<label style="font-size:12.5px;font-weight:700;display:flex;gap:7px;align-items:flex-start;text-transform:none;letter-spacing:0;margin-bottom:8px;color:#1f2733"><input type="checkbox" id="npP_'+esc(cosmo)+'" onchange="npPartToggle(\''+esc(cosmo)+'\')" style="width:17px;height:17px;margin-top:1px"> No Amazon listing of its own: a part that only sells inside a bundle (e.g. a nail file in "glue + file")</label>'
+    +'<div id="npAW_'+esc(cosmo)+'"><label style="font-size:12px">ASIN (from the Amazon listing)</label><input type="text" id="npA_'+esc(cosmo)+'" placeholder="B07DXL29H6" autocomplete="off" autocapitalize="characters" style="width:100%"></div>'
+    +'<label style="font-size:12px;margin-top:8px;display:block">1 on the invoice = how many on the shelf? (a 12-Count box = 12)</label><input type="number" id="npQ_'+esc(cosmo)+'" min="1" max="500" value="'+(((/(\d+)\s*-?\s*(?:ct|count)\b/i.exec(l.description||'')||[])[1])||1)+'" inputmode="numeric" style="width:100px">'
     +'<label style="font-size:12px;margin-top:8px;display:block">Name with size (Amazon\'s title replaces it when Amazon answers)</label><input type="text" id="npN_'+esc(cosmo)+'" value="'+esc(l.description||'')+'" autocomplete="off" style="width:100%">'
     +'<label style="font-size:12px;margin-top:8px;display:block">Barcode (optional: scan a bottle)</label><input type="text" id="npU_'+esc(cosmo)+'" inputmode="numeric" autocomplete="off" style="width:100%">'
     // packs (owner 11/24): the line arrives as singles; the listings we sell may be packs of 2, 3…
@@ -8551,10 +8556,16 @@ async function npSavePacks(single, packs){
   }
   return { ok, bad };
 }
+function npPartToggle(cosmo){
+  const on=(document.getElementById('npP_'+cosmo)||{}).checked, w=document.getElementById('npAW_'+cosmo); if(w) w.style.display=on?'none':'';
+}
 function newProdSave(cosmo){
   const v=id=>(document.getElementById(id+cosmo)||{}).value||'';
-  const asin=v('npA_').trim().toUpperCase(), name=v('npN_').trim(), upc=v('npU_').trim();
-  if(!/^[A-Z0-9]{10}$/.test(asin)){ toast('An ASIN is 10 letters and numbers, like B07DXL29H6',true); return; }
+  const part=!!(document.getElementById('npP_'+cosmo)||{}).checked, units=parseInt(v('npQ_'),10)||1;
+  const asin=part?'':v('npA_').trim().toUpperCase(), name=v('npN_').trim(), upc=v('npU_').trim();
+  if(!part && !/^[A-Z0-9]{10}$/.test(asin)){ toast('An ASIN is 10 letters and numbers, like B07DXL29H6',true); return; }
+  if(part && !name){ toast('Type the part\'s name (e.g. Beauty Secrets Washable Zebra File)',true); return; }
+  if(!(units>=1&&units<=500)){ toast('1 on the invoice = 1 to 500 on the shelf',true); return; }
   const packs=npPacksOf(cosmo);
   for(const p of packs){
     if(!/^[A-Z0-9]{10}$/.test(p.pack_asin)){ toast('A pack\'s ASIN is 10 letters and numbers: '+p.pack_asin,true); return; }
@@ -8562,7 +8573,7 @@ function newProdSave(cosmo){
     if(!(p.n>=2&&p.n<=24)){ toast('A pack holds 2 to 24',true); return; }
   }
   const b=document.getElementById('npB_'+cosmo); if(b){ b.disabled=true; b.textContent='Checking with Amazon…'; }
-  api('/api/invoices/new-product',{method:'POST',body:JSON.stringify({asin,name,upc,cosmo_num:cosmo})}).then(async d=>{
+  api('/api/invoices/new-product',{method:'POST',body:JSON.stringify({asin,name,upc,cosmo_num:cosmo,part,units})}).then(async d=>{
     if(!d||d.ok===false){ toast((d&&d.error)||'Could not add',true); if(b){ b.disabled=false; b.textContent='Add to catalog & link '+itemLbl(cosmo); } return; }
     toast('Added '+String(d.name||asin).slice(0,40)+' and linked');
     if(d.amazon==='unreachable') alert('Added and linked. Amazon didn\'t answer, so the name you typed was kept. Double-check the ASIN on the listing.');
@@ -11694,19 +11705,38 @@ function renderReconLines(){
         ? (!l.verified?' <span style="font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:5px;background:#fdf6e3;color:#b7791f;white-space:nowrap" title="No barcode has confirmed this link. Typed counts go to the product it is linked to.">⚠ Not verified — scan one bottle</span>':'')
           +(!l.has_upc?' <span style="font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px;background:#eef2f6;color:#5a6472;white-space:nowrap" title="This product has no barcode saved. Scanning a bottle saves it.">no barcode on file</span>':'')
         : '';
+      // Parts and units per invoice unit (owner 12/1: a "12-Count" file is 1 on
+      // the invoice and 12 files on the shelf; the files have no Amazon listing)
+      const U=Math.max(1,l.units||1);
+      const unitsRow=l.asin
+        ? '<div class="hint" style="margin-top:5px;font-size:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
+          +(l.is_part?'<span style="font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:5px;background:#eef4fb;color:#2563a8">PART · no Amazon listing</span>':'')
+          +'1 on the invoice = <input type="number" min="1" max="500" value="'+U+'" data-ucosmo="'+esc(l.cosmo_num)+'" onchange="setLineUnits(this)" style="width:84px;padding:4px;border:1px solid #e2e8f0;border-radius:4px;font-size:14px;text-align:center"> on the shelf'
+          +(U>1?' · <b style="color:#0d4450">'+(rec*U).toLocaleString()+' to On Hand</b> ('+rec+' × '+U+')':'')+'</div>'
+        : '';
       const recBox=l.asin
         ? `<label style="display:inline;text-transform:none;letter-spacing:0;font-size:12px;font-weight:700;color:#5a6472">Received <input type="number" class="qtyin" min="0" inputmode="numeric" value="${rec}" data-line="${l.id}" onchange="setReceived(this)" style="width:84px;padding:5px;border:1.5px solid #008296;border-radius:5px;font-size:15px;font-weight:800;text-align:center"></label> / ${exp}`
         : `${rec} / ${exp}`;
       return `<div class="box" ${cls} id="rline_${l.id}" style="margin-bottom:6px;padding:12px">
         <div style="font-weight:700;font-size:13px">${esc(nm)}${tags}</div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px;flex-wrap:wrap">
-          <span class="pmeta">${esc(itemLbl(l.cosmo_num))} · exp: <input type="number" class="qtyin" inputmode="numeric" value="${exp}" data-cosmo="${l.cosmo_num}" data-asin="${l.asin||''}" onchange="updateExpected(this)" style="width:84px;padding:4px;border:1px solid #e2e8f0;border-radius:4px;font-size:14px;text-align:center">${l.asin?` · <a href="https://www.amazon.com/dp/${l.asin}" target="_blank" rel="noopener" style="font-family:monospace;font-size:12px;font-weight:700;color:#2563a8;text-decoration:none;border-bottom:1px dotted #2563a8" title="Open on Amazon to verify">${l.asin} ↗</a>`:''}</span>
+          <span class="pmeta">${esc(itemLbl(l.cosmo_num))} · exp: <input type="number" class="qtyin" inputmode="numeric" value="${exp}" data-cosmo="${l.cosmo_num}" data-asin="${l.asin||''}" onchange="updateExpected(this)" style="width:84px;padding:4px;border:1px solid #e2e8f0;border-radius:4px;font-size:14px;text-align:center">${l.asin?(l.is_part?` · <span style="font-family:monospace;font-size:12px;font-weight:700;color:#5a6472">${esc(l.asin)}</span>`:` · <a href="https://www.amazon.com/dp/${l.asin}" target="_blank" rel="noopener" style="font-family:monospace;font-size:12px;font-weight:700;color:#2563a8;text-decoration:none;border-bottom:1px dotted #2563a8" title="Open on Amazon to verify">${l.asin} ↗</a>`):''}</span>
           <span style="font-weight:700;font-size:15px;white-space:nowrap">${recBox} &nbsp; <span id="rstat_${l.id}">${status}</span></span>
         </div>
+        ${unitsRow}
         ${locBlock}
       </div>`;
     }).join('');
   });
+}
+function setLineUnits(inp){
+  const cosmo=inp.getAttribute('data-ucosmo'), u=parseInt(inp.value,10);
+  if(!(u>=1&&u<=500)){ toast('1 to 500',true); renderReconLines(); return; }
+  api('/api/cosmo-map/units',{method:'POST',body:JSON.stringify({cosmo_num:cosmo, units:u})}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Not saved',true); renderReconLines(); return; }
+    for(const l of (_reconLines||[])) if(String(l.cosmo_num)===String(cosmo)) l.units=u;
+    toast(u>1?'Saved: 1 on the invoice = '+u+' on the shelf, for every invoice':'Saved: 1 on the invoice = 1 on the shelf'); renderReconLines();
+  }).catch(e=>{ toast(e.message||'Not saved',true); renderReconLines(); });
 }
 // The Received box: saves this line's count. Updates the line in place, so
 // typing down the list doesn't lose the cursor to a full redraw.
@@ -12695,7 +12725,8 @@ function listingRows(p){
   const byAsin=a=>(products||[]).find(x=>x.asin===a)||{};
   const onh=x=>Math.max(x.fba_onhand||0, x.fba_fulfillable||0), inb=x=>x.fba_inbound||0;
   const rows=[];
-  if(!p.is_bundle) rows.push({label:'Single', asin:p.asin, per:1, at:onh(p), way:inb(p), sold:p.monthlySold});
+  // a part has no listing of its own (owner 12/1: nail files), only the bundles it goes into
+  if(!p.is_bundle && !p.is_part) rows.push({label:'Single', asin:p.asin, per:1, at:onh(p), way:inb(p), sold:p.monthlySold});
   const seen=new Set();
   for(const pt of (p.partners||[])){
     if(!pt.bundle_asin || seen.has(pt.bundle_asin)) continue; seen.add(pt.bundle_asin);

@@ -21,6 +21,8 @@ const IDX = { AMAZON:0, NEW:1, SALES:3, NEW_FBA:10, COUNT_NEW:11, BUY_BOX:18 };
 // skipped rather than throwing away the whole run — previously one bad batch
 // discarded all the tokens already spent.
 async function getProducts(asins, onProgress, onBatch, opt) {
+  // parts (no Amazon listing, id PART-…) never go to Keepa
+  asins = (asins || []).filter(a => /^[A-Z0-9]{10}$/.test(String(a || '')));
   const bb = !(opt && opt.buybox === false);
   if (!keyOk()) throw new Error('KEEPA_API_KEY not set');
   const key = process.env.KEEPA_API_KEY;

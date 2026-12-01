@@ -583,6 +583,7 @@
         '<span class="oh2-tag loc' + (p.location ? '' : ' none') + '" onclick="editLocation(\'' + q1(p.asin) + '\')" title="Pallet location — tap to change">📍 <b>' + E(p.location || 'Set location') + '</b></span>' +
         healthChip(p) + duoChip(p, available) +
         (p.is_bundle ? (pk => '<span class="oh2-tag duo">' + (pk ? 'Pack of ' + pk : 'This is a duo') + '</span>')(typeof packOfAsin === 'function' ? packOfAsin(p.asin) : null) : '') +
+        (p.is_part ? '<span class="oh2-tag" title="Counted on the shelf, sold only inside its bundles; never sent to Amazon">Part · no Amazon listing</span>' : '') +
         (typeof fbmMark === 'function' ? fbmMark(p.asin) : '') +
       '</div>' + idLine([['ASIN', p.asin], ['SKU', p.sku], ['FNSKU', p.fnsku]]) + '</div>' +
       '<div class="oh2-av"><div class="n' + (available <= 0 ? ' zero' : '') + '">' + n0(available) + '</div><div class="l">Available</div>' + cases + '</div></div>' +
