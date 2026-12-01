@@ -76,3 +76,26 @@ test('another supplier: its own keyed item / order numbers, backorders kept apar
   // the Cosmoprof reader still pads a dropped zero; the AII number above stays 67867
   assert.equal(P.sku('67867'), '067867');
 });
+
+test('an online order page as the invoice (owner 12/1): no item numbers, a discount, two deliveries', () => {
+  const page = { documents: [{ supplier_name: 'Body butter supplier', document_type: 'order confirmation', document_number: '#60428', date: 'Nov 17', shipment_number: '', unclear: '', lines: [
+    { item_number: '', upc: '', description: 'Organic Whipped Body Butter for Extremely Dry Skin - Lavender Lemon', qty_ordered: 12, qty_backordered: 0, qty_shipped: 12, each_price: 23.95, extended_price: 143.76 },
+    { item_number: '', upc: '', description: 'Organic Whipped Body Butter for Extremely Dry Skin - Fragrance-Free', qty_ordered: 36, qty_backordered: 0, qty_shipped: 36, each_price: 25.95, extended_price: 467.28 },
+  ] }] };
+  const r = P.toInvoicesAny(page, 'Body Butter Co');
+  assert.deepEqual(r.problems, []);
+  const inv = r.invoices[0];
+  assert.equal(inv.orderNumber, 'BODYBUTTERCO-60428');
+  assert.equal(inv.items.length, 2);                       // no item # → still a line, coded from its name
+  assert.match(inv.items[0].cosmo_num, /^BODYBUTTERCO:N[0-9A-F]{8}$/);
+  assert.notEqual(inv.items[0].cosmo_num, inv.items[1].cosmo_num);
+  // the same name read again gives the same code, so a link made once is remembered
+  assert.equal(P.nameCode('BODYBUTTERCO', 'organic whipped body butter for extremely dry skin  lavender lemon'), inv.items[0].cosmo_num);
+  // the cost is what was paid after the discount, and a discount is not a quantity warning
+  assert.equal(inv.items[0].unit_cost, 11.98);
+  assert.equal(inv.items[1].unit_cost, 12.98);
+  assert.deepEqual(inv.warnings, []);
+  // a line total ABOVE qty × price still warns (a misread quantity)
+  const odd = P.toInvoicesAny({ documents: [{ document_number: '60429', lines: [{ item_number: 'A1', description: 'X', qty_shipped: 2, each_price: 5, extended_price: 50 }] }] }, 'Body Butter Co');
+  assert.equal(odd.invoices[0].warnings.length, 1);
+});

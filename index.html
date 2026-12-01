@@ -4216,11 +4216,13 @@ function importCosmoMap(){
 // goes to the reader in its general mode, and its item / order numbers are
 // kept under its own key ("AII:67867"), shown without it (itemNo).
 function curSupplier(){ const s=document.getElementById('invSupplier'); return s&&s.value!=='__new'?s.value:''; }
-function itemNo(c){ c=String(c==null?'':c); const i=c.indexOf(':'); return i>0?c.slice(i+1):c; }
+// a line from an online order page has no item # (owner 12/1): its code is made from its name (N + 8 hex) and never shown as a number
+const isNameCode=c=>/^N[0-9A-F]{8}$/.test(String(c||''));
+function itemNo(c){ c=String(c==null?'':c); const i=c.indexOf(':'); const n=i>0?c.slice(i+1):c; return isNameCode(n)?'':n; }
 // a keyed item number reads with the supplier's own name ("Pro Beauty Shops item # 67867", not PROBEAUTYSHOPS)
 const _supByKey={};
 const supKey=n=>String(n||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,16);
-function itemLbl(c){ c=String(c==null?'':c); const i=c.indexOf(':'); return i>0?(_supByKey[c.slice(0,i)]||c.slice(0,i))+' item # '+c.slice(i+1):'Cosmo# '+c; }
+function itemLbl(c){ c=String(c==null?'':c); const i=c.indexOf(':'); if(i>0&&isNameCode(c.slice(i+1))) return (_supByKey[c.slice(0,i)]||c.slice(0,i))+' · no item # (matched by name)'; return i>0?(_supByKey[c.slice(0,i)]||c.slice(0,i))+' item # '+c.slice(i+1):'Cosmo# '+c; }
 function loadSuppliers(){
   const sel=document.getElementById('invSupplier'); if(!sel) return;
   api('/api/suppliers').then(d=>{
