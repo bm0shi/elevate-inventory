@@ -570,6 +570,23 @@
     document.querySelectorAll('[data-sak="' + (window.CSS && CSS.escape ? CSS.escape(k) : k) + '"]').forEach(el => el.classList.toggle(el.classList.contains('pr') ? 'show' : 'open', on));
     if (btn) btn.classList.toggle('open', on);
   };
+  // The big number in the listing's own unit (owner 12/1, Ardell: "the 112 is
+  // for the single pack, and 56 is the right count since theyre pack of twos").
+  // A part sold only as one pack size reads in packs, with its singles under;
+  // a part with several packs lists each; a pack / kit card of its own with
+  // nothing loose under its ASIN reads what its parts can build (it read a red 0).
+  function headline(p, available) {
+    const big = (n, label, zero) => '<div class="n' + (zero ? ' zero' : '') + '">' + n0(n) + '</div><div class="l">' + label + '</div>';
+    const small = t => '<div class="l" style="text-transform:none;letter-spacing:0;font-weight:700;margin-top:2px">' + t + '</div>';
+    const packs = p.is_part ? (p.packs || []) : [];
+    if (packs.length === 1 && !(p.partners || []).length) {
+      const k = Math.max(1, packs[0].qty || 1), n = Math.floor(available / k);
+      return big(n, 'Packs of ' + k, n <= 0) + small(n0(available) + ' single' + (available === 1 ? '' : 's') + ' on the shelf');
+    }
+    if (packs.length > 1) return big(available, 'Singles', available <= 0) + small('= ' + packs.map(k => n0(Math.floor(available / Math.max(1, k.qty || 1))) + ' packs of ' + k.qty).join(' or '));
+    if (p.is_bundle && available <= 0 && typeof bundleCanBuild === 'function') { const n = bundleCanBuild(p.asin).n; return big(n, 'Can build', n <= 0); }
+    return big(available, 'Available', available <= 0);
+  }
   function card(p, i) {
     const o = p.onhand || 0, t = p.transit || 0, pend = p.pending_prep || 0, prep = p.prepped || 0;
     const available = Math.max(0, o - pend - prep);
@@ -589,7 +606,7 @@
         (p.is_part ? '<span class="oh2-tag" title="Counted on the shelf, sold only inside its bundles; never sent to Amazon">Part · no Amazon listing</span>' : '') +
         (typeof fbmMark === 'function' ? fbmMark(p.asin) : '') +
       '</div>' + idLine([['ASIN', p.asin], ['SKU', p.sku], ['FNSKU', p.fnsku]]) + '</div>' +
-      '<div class="oh2-av"><div class="n' + (available <= 0 ? ' zero' : '') + '">' + n0(available) + '</div><div class="l">Available</div>' + cases + '</div></div>' +
+      '<div class="oh2-av">' + headline(p, available) + cases + '</div></div>' +
       stockBar(p, available) + stats(p, t) + alerts + sellsAs(p, available) +
       '<div class="oh2-foot"><button class="oh-btn primary sm" onclick="requestPrep(\'' + q1(p.asin) + '\',' + (p.is_component || p.is_bundle ? 'true' : 'false') + ')">Prep</button><button class="oh-btn sm oh2-pre" onclick="requestPrep(\'' + q1(p.asin) + '\',' + (p.is_component || p.is_bundle ? 'true' : 'false') + ',true)" title="Label now, not part of any shipment">Prelabeling only</button>' +
       '<button class="oh-btn ghost sm" onclick="ohAdjust(\'' + q1(p.asin) + '\')" title="Units missing on the floor (or found again): corrects On Hand and keeps a log on this card">Fix count</button>' +
