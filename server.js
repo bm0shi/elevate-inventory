@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'fnskucheck-1210';
+const BUILD_ID = 'skumatch-1211';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -10134,6 +10134,8 @@ async function fillIdsFromListings(rows) {
   const ids = rows.filter(r => r.fnsku).map(r => ({ sku: r.sku, asin: r.asin, fnsku: r.fnsku }));
   if (ids.length) {
     await saveCache('myi_listings', { at: new Date().toISOString(), rows: ids });
+    // right after a restart there's no API map yet: read it (a few calls)
+    if (!lastFbaMap) try { lastFbaMap = await getFbaInventory(); } catch (e) { console.error('[FNSKU] FBA inventory for the listing check failed:', e.message); }
     if (lastFbaMap) try { const lr = await checkFnskuListings(null); console.log(`[FNSKU] Listing check with the report: ${lr.autoSwitch.length} switched, ${lr.conflicts.length} to pick.`); }
     catch (e) { console.error('[FNSKU] listing check with the report failed:', e.message); }
   }
