@@ -474,7 +474,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'parts-1197';
+const BUILD_ID = 'kits-1198';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -4230,6 +4230,60 @@ async function definePack(singleIn, packIn, nIn, nameIn) {
     return { status: 200, body: { ok: true, pack, name: (nm && nm.name) || name, n, amazon } };
   });
 }
+// A kit / duo of DIFFERENT items, set up from its own ASIN (owner 12/1: "im not
+// understanding how to make the single nail glue and 1 nail file into a
+// bundle/duo on the admin page"; the old box needed the kit's listing already
+// in the catalog). Like definePack: the listing is added when it's missing
+// (Amazon's title when it answers, else "glue + file"), and a listing already
+// set up as something else is refused, never silently redefined.
+async function defineKit(kitIn, compsIn) {
+  const kit = String(kitIn || '').trim().toUpperCase(), bad = error => ({ status: 400, body: { ok: false, error } });
+  if (!/^[A-Z0-9]{10}$/.test(kit)) return bad('The kit\'s ASIN is 10 letters and numbers, like B0DV2252GB (from its Amazon listing).');
+  const comps = (Array.isArray(compsIn) ? compsIn : []).map(c => ({ asin: String((c && c.asin) || '').trim(), qty: parseInt(c && c.qty, 10) || 1 })).filter(c => c.asin);
+  if (comps.length < 2 || comps.length > 4) return bad('Pick the 2 items that go in it (up to 4).');
+  if (new Set(comps.map(c => c.asin)).size !== comps.length) return bad('Pick different items. For the same item twice, use "Pack of the same item".');
+  if (comps.some(c => c.asin === kit)) return bad('The kit has its own ASIN, different from its items.');
+  if (comps.some(c => c.qty < 1 || c.qty > 24)) return bad('Each item goes in 1 to 24 times.');
+  const have = {}; for (const r of (await pool.query('SELECT asin, name FROM inv_products WHERE asin = ANY($1)', [comps.map(c => c.asin)])).rows) have[r.asin] = r;
+  const missing = comps.filter(c => !have[c.asin]); if (missing.length) return bad('Not in the catalog yet: ' + missing.map(c => c.asin).join(', ') + '. Add it first (Order Check-In, + Add product to catalog).');
+  let name = '', image = null, amazon = 'not_checked';
+  const creds = (process.env.AMAZON_REFRESH_TOKEN_FM || process.env.AMAZON_REFRESH_TOKEN) && (process.env.AMAZON_CLIENT_ID_FM || process.env.AMAZON_CLIENT_ID);
+  const known = (await pool.query('SELECT 1 FROM inv_products WHERE asin=$1', [kit])).rows.length > 0;
+  if (creds && !known) {
+    try {
+      const live = (await getCatalogItems([kit]))[kit];
+      if (live && live.name) { name = live.name; image = live.image || null; amazon = 'found'; }
+      else if (live && live.error && /not found|NOT_FOUND|404|invalid/i.test(live.error)) return bad(`Amazon has no product ${kit}. Check the ASIN on the kit's listing.`);
+      else amazon = 'unreachable';
+    } catch (e) { amazon = 'unreachable'; }
+  }
+  if (!name) name = comps.map(c => (c.qty > 1 ? c.qty + '× ' : '') + String(have[c.asin].name || c.asin).slice(0, 60)).join(' + ');
+  return withTx(async (db) => {
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['bundle:' + kit]);
+    const nested = (await db.query('SELECT DISTINCT bundle_asin FROM inv_bundles WHERE bundle_asin = ANY($1)', [comps.map(c => c.asin)])).rows;
+    if (nested.length) return { status: 400, body: { ok: false, error: `${nested[0].bundle_asin} is itself a duo or pack. Pick the single items.` } };
+    if ((await db.query('SELECT 1 FROM inv_bundles WHERE component_asin=$1 LIMIT 1', [kit])).rows.length)
+      return { status: 400, body: { ok: false, error: `${kit} is an item inside another bundle, so it can't also be a kit.` } };
+    const cur = (await db.query(`SELECT b.component_asin, b.qty, p.name FROM inv_bundles b LEFT JOIN inv_products p ON p.asin=b.component_asin WHERE b.bundle_asin=$1 ORDER BY b.component_asin`, [kit])).rows;
+    if (cur.length) {
+      const want = comps.map(c => c.asin + '×' + c.qty).sort().join(','), now = cur.map(c => c.component_asin + '×' + (c.qty || 1)).sort().join(',');
+      if (want === now) return { status: 200, body: { ok: true, already: true, kit, name } };
+      return { status: 409, body: { ok: false, error: `${kit} is already set up as ${cur.map(c => (c.qty || 1) + '× ' + String(c.name || c.component_asin).slice(0, 50)).join(' + ')}. Remove it under Defined Bundles first if that's wrong.` } };
+    }
+    await db.query('INSERT INTO inv_products(asin, name, sku, image) VALUES($1,$2,$3,$4) ON CONFLICT (asin) DO NOTHING', [kit, name, '', image]);
+    await db.query('INSERT INTO inv_stock(asin) VALUES($1) ON CONFLICT (asin) DO NOTHING', [kit]);
+    for (const c of comps) await db.query('INSERT INTO inv_bundles(bundle_asin, component_asin, qty) VALUES($1,$2,$3)', [kit, c.asin, c.qty]);
+    const nm = (await db.query('SELECT name FROM inv_products WHERE asin=$1', [kit])).rows[0];
+    return { status: 200, body: { ok: true, kit, name: (nm && nm.name) || name, amazon } };
+  });
+}
+app.post('/api/kits', auth, async (req, res) => {
+  const b = req.body || {};
+  const out = await defineKit(b.kit_asin, b.components);
+  // the kit's cost is its items' cost (recomputeCosts blends bundles from their parts)
+  if (out.status === 200 && !out.body.already) { try { await recomputeCosts(); } catch (e) { console.error('[Costs] reblend after kit failed (non-fatal):', e.message); } }
+  res.status(out.status).json(out.body);
+});
 app.post('/api/packs', auth, async (req, res) => {
   const b = req.body || {};
   const out = await definePack(b.single_asin, b.pack_asin, parseInt(b.n, 10), b.name);
