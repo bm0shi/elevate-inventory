@@ -7511,7 +7511,8 @@ function renderPrepJobs(d, b, pre){
     // "DUO" only for a regular duo of two different bottles; packs and kits with
     // a part (Beauty Secrets glue + file) read MULTI-PACK (owner 12/1)
     const multi=x.is_duo && !(x.components && x.components.length>=2 && !x.components.some(c=>((products||[]).find(p=>p.asin===c.asin)||{}).is_part));
-    const duoBadge=x.is_duo?' <span style="background:#fdeceb;color:#c0392b;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700">'+(multi?'MULTI-PACK'+(packN?' · '+packN:''):'DUO')+'</span>':'';
+    // no badge at all on packs / kits (owner 12/1: "remove the multi-pack line … under the name its already saying pack of 2 … the pics and item name makes it easy, i dont want to confuse them")
+    const duoBadge=x.is_duo&&!multi?' <span style="background:#fdeceb;color:#c0392b;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700">DUO</span>':'';
     const pill=(icon,label,val,color)=>val?`<div class="idrow"><span class="idlabel">${icon} ${esc(label)}</span><span class="idpill" style="background:${color}" onclick="copyText('${val}',this)">${val}</span><button onclick="copyText('${val}',this)" title="Copy ${esc(label)}" class="copybtn">📋</button></div>`:'';
     // A duo's bottles as one full-width strip under the ID stack, one tile per
     // bottle (owner 11/5: stacked in the name column the box ran ~250px tall and
@@ -7570,7 +7571,7 @@ function renderPrepJobs(d, b, pre){
           <span style="font-size:10px;font-weight:800;letter-spacing:0.3px;color:${inPlan?'#1e8449':'#8a97a6'};text-transform:uppercase">${inPlan?'✓ In Plan':'In Plan?'}</span>
         </label></div>`;
     const divider='';   // placed between groups by the loop below, never inside a split pair
-    return `${divider}<div class="pcard ppcard${x.prelabel?' ppPre':''}" data-ppid="${x.id}" style="position:relative;flex-direction:column;align-items:stretch;gap:0;${cardBorder}">${planBadge}<div style="display:flex;gap:14px;align-items:stretch">${img}<div class="pc-body"><div class="pc-name">${nameLink}${duoBadge}</div><div class="cardChips">${x.is_duo?'':`<span class="locChip${x.location?'':' none'}">📍 ${esc(x.location||'No location')}</span>`}${healthChipFor(x.asin)}</div><div class="idStack">${idLineHtml([['ASIN',x.asin],['FNSKU',x.fnsku]])}${x.fnsku?`<button onclick="printLabels('${x.fnsku}','${esc(String(x.name).replace(/'/g,"\\'").replace(/"/g,''))}',${x.qty})" class="printBtn" title="Print ${x.qty} FNSKU labels">🖨 Print labels</button>`:`<button onclick="ppSetFnsku('${esc(x.asin)}')" class="printBtn" style="background:#fdeceb;color:#b42318;border:1.5px dashed #e8a49c" title="This listing has no FNSKU in the app yet (a new listing Amazon hasn't reported). Type or scan it from Seller Central; the labels can print right after.">➕ FNSKU: tap to add</button>`}</div></div><div class="pc-qty" style="min-width:86px;max-width:124px;padding-top:34px"><div class="n" style="color:#7a4fb5;font-size:30px;line-height:1">${x.qty}</div><div class="l" style="margin-top:2px">${x.is_duo?(multi?'Multi-packs':'Duos'):'To Prep'}</div>${x.is_duo?((x.components||[]).length?`<div style="margin-top:6px;font-size:13px;font-weight:900;color:#fff;background:#0d4450;border-radius:7px;padding:4px 9px;line-height:1.3">${(()=>{ const cp=casesParts(x.qty, caseQtyOf(x)); return '<span onclick="setCaseQty(\''+esc(x.asin)+'\',true)" title="Tap to change duos per case" style="cursor:pointer">📦 '+cp.main.toUpperCase()+'<div style="font-size:10px;font-weight:700;color:#cfe3e6">'+caseQtyOf(x)+(multi?' PACKS':' DUOS')+' PER CASE ✎</div></span>'; })()}</div>`:''):`<div style="margin-top:6px;font-size:12px;font-weight:900;color:#fff;background:#0d4450;border-radius:7px;padding:4px 7px;line-height:1.25;cursor:pointer;text-align:center" onclick="setCaseQty('${esc(x.asin)}')" title="Tap to change bottles per case">📦 ${casesParts(x.qty, caseQtyOf(x)).main.toUpperCase()}<div style="font-size:10px;font-weight:700;color:#cfe3e6">${casesParts(x.qty, caseQtyOf(x)).sub.toUpperCase()} ✎</div></div>`}<button onclick="editPendingPrep(${x.id},${x.qty})" title="Change the quantity (0 removes the job)" style="padding:3px 10px;font-size:11px;background:#fff;color:#45545f;border:1px solid #e3e9ee;border-radius:7px;cursor:pointer;margin-top:8px;font-weight:700">✎ Edit qty</button></div></div>${compLines}${sellStrip(x.asin)}${claimBanner}</div>`;
+    return `${divider}<div class="pcard ppcard${x.prelabel?' ppPre':''}" data-ppid="${x.id}" style="position:relative;flex-direction:column;align-items:stretch;gap:0;${cardBorder}">${planBadge}<div style="display:flex;gap:14px;align-items:stretch">${img}<div class="pc-body"><div class="pc-name">${nameLink}${duoBadge}</div><div class="cardChips">${x.is_duo?'':`<span class="locChip${x.location?'':' none'}">📍 ${esc(x.location||'No location')}</span>`}${healthChipFor(x.asin)}</div><div class="idStack">${idLineHtml([['ASIN',x.asin],['FNSKU',x.fnsku]])}${x.fnsku?`<button onclick="printLabels('${x.fnsku}','${esc(String(x.name).replace(/'/g,"\\'").replace(/"/g,''))}',${x.qty})" class="printBtn" title="Print ${x.qty} FNSKU labels">🖨 Print labels</button>`:`<button onclick="ppFetchFnsku('${esc(x.asin)}')" class="printBtn" style="background:#eef4fb;color:#2563a8;border:1.5px dashed #a9c4e6" title="Ask Amazon for this listing's FNSKU (its Manage FBA Inventory list, about a minute)">🔎 Get FNSKU from Amazon</button><button onclick="ppSetFnsku('${esc(x.asin)}')" class="printBtn" style="background:#fdeceb;color:#b42318;border:1.5px dashed #e8a49c;margin-top:4px" title="Type or scan it from Seller Central; the labels can print right after.">➕ or type it</button>`}</div></div><div class="pc-qty" style="min-width:86px;max-width:124px;padding-top:34px"><div class="n" style="color:#7a4fb5;font-size:30px;line-height:1">${x.qty}</div><div class="l" style="margin-top:2px">${x.is_duo&&!multi?'Duos':'To Prep'}</div>${x.is_duo?((x.components||[]).length?`<div style="margin-top:6px;font-size:13px;font-weight:900;color:#fff;background:#0d4450;border-radius:7px;padding:4px 9px;line-height:1.3">${(()=>{ const cp=casesParts(x.qty, caseQtyOf(x)); return '<span onclick="setCaseQty(\''+esc(x.asin)+'\',true)" title="Tap to change duos per case" style="cursor:pointer">📦 '+cp.main.toUpperCase()+'<div style="font-size:10px;font-weight:700;color:#cfe3e6">'+caseQtyOf(x)+(multi?' PACKS':' DUOS')+' PER CASE ✎</div></span>'; })()}</div>`:''):`<div style="margin-top:6px;font-size:12px;font-weight:900;color:#fff;background:#0d4450;border-radius:7px;padding:4px 7px;line-height:1.25;cursor:pointer;text-align:center" onclick="setCaseQty('${esc(x.asin)}')" title="Tap to change bottles per case">📦 ${casesParts(x.qty, caseQtyOf(x)).main.toUpperCase()}<div style="font-size:10px;font-weight:700;color:#cfe3e6">${casesParts(x.qty, caseQtyOf(x)).sub.toUpperCase()} ✎</div></div>`}<button onclick="editPendingPrep(${x.id},${x.qty})" title="Change the quantity (0 removes the job)" style="padding:3px 10px;font-size:11px;background:#fff;color:#45545f;border:1px solid #e3e9ee;border-radius:7px;cursor:pointer;margin-top:8px;font-weight:700">✎ Edit qty</button></div></div>${compLines}${sellStrip(x.asin)}${claimBanner}</div>`;
   };
   // "Not started" divider: after the card (or split pair) holding the last
   // job in progress. It used to be inserted before that card, and inside a
@@ -12749,6 +12750,26 @@ function setSku(asin, then){
 }
 // Pending Prep: a new listing (a pack or kit set up 12/1) has no FNSKU until
 // Amazon reports it; the card offers to add it so its labels can print now.
+// Asks Amazon's Manage FBA Inventory list (every FBA listing of ours, stock or
+// none) and fills the blanks; a minute or two, polled (owner 12/1: "you cant
+// pull the fnskus using the asins?").
+function ppFetchFnsku(asin){
+  const p=(products||[]).find(x=>x.asin===asin)||{};
+  api('/api/fnsku/fill',{method:'POST'}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Could not ask Amazon',true); return; }
+    toast('Asking Amazon for FNSKUs… (about a minute)');
+    const poll=()=>setTimeout(()=>api('/api/fnsku/fill').then(j=>{
+      if(j&&j.running) return poll();
+      if(j&&j.error){ toast('Amazon: '+j.error,true); return; }
+      Promise.resolve(typeof loadProducts==='function'?loadProducts():null).then(()=>{ loadPendingPrep();
+        const now=(products||[]).find(x=>x.asin===asin)||{};
+        if(now.fnsku) toast('FNSKU '+now.fnsku+' found: Print labels is ready');
+        else alert('Amazon has no FBA listing with an FNSKU for '+String(p.name||asin).slice(0,60)+' ('+asin+') yet.\n\nCreate the offer as Fulfilled by Amazon in Seller Central (Add a product → this ASIN → your SKU, FBA), then tap Get FNSKU again, or type the FNSKU.');
+      });
+    }).catch(()=>poll()),5000);
+    poll();
+  }).catch(e=>toast(e.message||'Could not ask Amazon',true));
+}
 function ppSetFnsku(asin){
   const p=(products||[]).find(x=>x.asin===asin)||{};
   const v=prompt('FNSKU for:\n'+String(p.name||asin).slice(0,70)+'\n\nIn Seller Central: Inventory → Manage FBA Inventory, the listing\'s FNSKU (starts with X00). Scan its label or type it:');
