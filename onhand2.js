@@ -454,7 +454,7 @@
         (t > (lt.way || 0) ? '<div class="x" style="color:#b7791f;font-weight:700" title="Amazon\'s own inbound count is lower. Tap to see which shipments.">⚠ Amz ' + n0(lt.way || 0) + '</div>' : (waySub ? '<div class="x">' + E(waySub) + '</div>' : '')) + '</div>' +
       cell('At Amazon', K.fba, n0(lt.at), lt.way ? lt.way + ' inbound' : '', 'Bottles at Amazon across this product’s listings (single + duos)') +
       '<div class="oh2-st oh2-gt" title="On hand (pending prep and prepped included) + on the way + at Amazon"><div class="k">Total</div><div class="v">' + n0(grandTotal(p)) + '</div><div class="x">(GRAND TOTAL)</div></div>' +
-      '<div class="oh2-st" title="Days the stock lasts at the best-estimate sales rate: prepped (labelled, ready to ship) + on the way + at Amazon. Loose stock and Pending Prep are not counted."><div class="k">FBA cover</div><div class="v">' + coverBadge(cover) + '</div></div>' +
+      '<div class="oh2-st" title="Days the stock lasts: prepped (labelled, ready to ship) + on the way + at Amazon, ÷ the 3P avg a month (the best estimate when there is no 3P avg). Loose stock and Pending Prep are not counted."><div class="k">FBA cover</div><div class="v">' + coverBadge(cover) + '</div></div>' +
       '</div>';
   }
   // SELLS AS (owner 11/5: "it's getting hard to read what items I can make
@@ -478,7 +478,7 @@
     const metrics = (r) => {
       const sold = N ? (N.sold && N.sold[r.asin]) || 0 : null;
       const s3 = typeof ss3p === 'function' ? ss3p(r.asin) : null;
-      const R = typeof demandRate === 'function' ? demandRate(r.asin, r.sold) : { mo: 0 }, tot = r.at + r.way;
+      const R = typeof coverRate === 'function' ? coverRate(r.asin, r.sold) : { mo: 0 }, tot = r.at + r.way;
       const cover = R.mo > 0 ? (tot + (r.prep || 0)) / (R.mo / 30) : null;
       return '<td data-l="We sold 30d" class="bs g1' + (sold ? '' : ' z') + '" title="' + E('Our own units sold, the last 30 days' + (r.sold != null ? ' · whole listing (all sellers, Keepa) ~' + n0(r.sold) + '/mo' : '')) + '">' + (sold == null ? '…' : n0(sold)) + '</td>' +
         (((T => T ? '<td data-l="Total / mo" class="bs' + (T.none ? ' z' : '') + '" title="' + E(T.t) + '">' + (T.none ? '<span style="font-size:11.5px;font-weight:700;color:#8a6d1f">' + E(T.s) + '</span>' : E(T.s) + '<div style="font-size:10.5px;font-weight:700;color:' + K.muted + '">total / mo</div>') + '</td>' : null)(typeof ssTotal === 'function' ? ssTotal(r.asin) : null)) ||

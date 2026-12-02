@@ -2985,6 +2985,16 @@ function demandRate(asin, keepaSold){
   if(a && a.avg>0) return {mo:a.avg*0.75, est:true, note:'No best estimate yet: 75% of the other sellers\' Smart Scout average (~'+Math.round(a.avg)+'/mo)'};
   return {mo:keepaSold||0, est:!!keepaSold, note:'No best estimate or Smart Scout average: Keepa listing sales (all sellers, includes Amazon)'};
 }
+// The monthly rate FBA cover and the Days figures divide by (owner 12/2: B-27
+// "180 prepped, 52 at amazon = 232 units … 102 3p avg per month … my math says
+// should be roughly 68 days"): the listing's 3P avg when it has one (Paul
+// Mitchell), else the best estimate (demandRate). Planning (Send Next, Restock's
+// Need) keeps demandRate.
+function coverRate(asin, keepaSold){
+  const s=typeof ss3p==='function'&&ssAvg?ss3p(asin):null, T=typeof ssTotal==='function'?ssTotal(asin):null;
+  if(!T && s && s.v>0) return {mo:s.v, est:false, note:'3P avg ~'+Math.round(s.v).toLocaleString()+'/mo'};
+  return demandRate(asin, keepaSold);
+}
 let ssAvg=null;   // {asin:{avg,n}} — other sellers' average sells / mo (On Hand "3P Avg / Mo", Pending Prep)
 function loadSsAvg(){
   if(loadSsAvg._busy) return Promise.resolve(); loadSsAvg._busy=true;
@@ -3061,7 +3071,7 @@ function sellNums(asin){
   const p=(products||[]).find(y=>y.asin===asin)||{};
   // days = (prepped + on the way + at Amazon) ÷ demand (owner 12/2, as FBA cover)
   const fba=p.fba_as_of?Math.max(p.fba_onhand||0,p.fba_fulfillable||0)+(p.fba_inbound||0)+(p.prepped_single||0):null;
-  const mo=demandRate(asin, p.monthlySold).mo||null;
+  const mo=coverRate(asin, p.monthlySold).mo||null;
   const a=ss3p(asin);
   const N=window._soldNow;
   return { sold:N?(N.sold[asin]||0):null, avg:a?a.v:null, avgT:a?a.t:'', total:ssTotal(asin), fba, days:fba!=null&&mo>0?fba/(mo/30):null, rank:p.salesRank!=null?p.salesRank:null,
@@ -5785,7 +5795,7 @@ function renderNextBatch(){
     const rowsN=n.items.map(x=>{
       const p=(products||[]).find(y=>y.asin===x.asin)||{}, known=!!p.fba_as_of;
       const total=Math.max(p.fba_onhand||0,p.fba_fulfillable||0)+(p.fba_inbound||0);
-      const R=demandRate(x.asin, p.monthlySold), mo=R.mo||null, perDay=mo>0?mo/30:null;
+      const R=coverRate(x.asin, p.monthlySold), mo=R.mo||null, perDay=mo>0?mo/30:null;
       const av=ss3p(x.asin)?ss3p(x.asin).v:null;
       return {x, total:known?total:null, avg:av, days:known&&perDay?total/perDay:null,
         daysAll:known&&perDay?(total+(queued[x.asin]||0)+x.qty)/perDay:null, prep:queued[x.asin]||0,
@@ -7723,7 +7733,7 @@ function ppListRows(items){
   const dColor=d=>d==null?'#8a97a6':d<21?'#c0392b':d<45?'#b7791f':'#1e8449';
   // Click a header to sort (per device). Item: duos first, then singles;
   // numbers: biggest first. Clicking the same header again flips it.
-  const mt=x=>{ const a=amz(x.asin), av=ss3p(x.asin)?ss3p(x.asin).v:null, mo=demandRate(x.asin, a.p.monthlySold).mo||null;
+  const mt=x=>{ const a=amz(x.asin), av=ss3p(x.asin)?ss3p(x.asin).v:null, mo=coverRate(x.asin, a.p.monthlySold).mo||null;
     return { total:a.known?a.total:null, avg:av, days:a.known&&mo>0?a.total/(mo/30):null, daysPrep:a.known&&mo>0?(a.total+(queued[x.asin]||0))/(mo/30):null }; };
   // Space this job will take at Amazon (FBA capacity): qty × the listing's cubic feet.
   const space=x=>{ const cf=_cap&&_cap.cuft&&_cap.cuft[x.asin]; return cf?cf*(x.qty||0):null; };
@@ -7774,7 +7784,7 @@ function ppListRows(items){
         +'<td style="'+td+';text-align:center;white-space:nowrap"><b style="font-size:18px;color:#7a4fb5">'+x.qty+'</b><div class="hint" style="font-size:10px">'+(x.is_duo?'duos':'units')+' · <a href="#" onclick="event.preventDefault();editPendingPrep('+x.id+','+x.qty+')">edit</a></div>'+(x.is_duo?'':'<div style="font-size:12px;font-weight:900;color:#0d4450">📦 '+casesText(x.qty, caseQtyOf(x))+'</div>')+'</td>'
         +(()=>{ const sp=space(x); return '<td style="'+td+';'+num+';color:#5a6472"'+(sp==null?' title="No package size yet — Get sizes from Amazon (capacity box above)"':'')+'>'+(sp==null?'—':(sp<10?sp.toFixed(1):Math.round(sp).toLocaleString()))+'</td>'; })()
         +(()=>{ const a=amz(x.asin), av=ss3p(x.asin)?ss3p(x.asin).v:null;
-            const R=demandRate(x.asin, a.p.monthlySold), mo=R.mo||null, d=a.known&&mo>0?Math.round(a.total/(mo/30)):null;
+            const R=coverRate(x.asin, a.p.monthlySold), mo=R.mo||null, d=a.known&&mo>0?Math.round(a.total/(mo/30)):null;
             const dp=a.known&&mo>0?Math.round((a.total+(queued[x.asin]||0))/(mo/30)):null, star=R.est?'*':'';
             const why=mo>0?' · selling ~'+Math.round(mo).toLocaleString()+'/mo ('+R.note+')':'';
             const ht=v=>v==null?'':v<21?'h-crit':v<45?'h-warn':'h-good';
@@ -12740,8 +12750,8 @@ function renderDuoBuilder(body, q){
   const dName=r=>String(r.b.bundle_name||r.prod.name||r.b.bundle_asin||'');
   const dLoc=r=>Math.min(...r.comps.map(c=>locOrder(c.location)), 1e9);
   const dAt=r=>Math.max(r.prod.fba_onhand||0, r.prod.fba_fulfillable||0), dWay=r=>r.prod.fba_inbound||0;
-  const dRate=r=>demandRate(r.b.bundle_asin, r.prod.monthlySold).mo;
-  const dCover=r=>dRate(r)>0 ? (dAt(r)+dWay(r))/(dRate(r)/30) : null;
+  const dRate=r=>coverRate(r.b.bundle_asin, r.prod.monthlySold).mo;
+  const dCover=r=>dRate(r)>0 ? (dAt(r)+dWay(r)+(r.prod.prepped_single||0))/(dRate(r)/30) : null;
   const nl=(x,y)=>(x==null)-(y==null) || (x==null?0:x-y);
   const ready=rows.filter(r=>r.buildable>0).sort((a,b)=>{
     switch(sort){
@@ -13013,7 +13023,7 @@ function packOfAsin(asin){ const p=(products||[]).find(x=>x.asin===asin); return
 function listingTotals(p){
   const rows=listingRows(p);
   return { rows, at:rows.reduce((n,r)=>n+r.at*r.per,0), way:rows.reduce((n,r)=>n+r.way*r.per,0), prep:rows.reduce((n,r)=>n+(r.prep||0)*r.per,0),
-    sold:rows.reduce((n,r)=>n+(Number(r.sold)||0)*r.per,0), rate:rows.reduce((n,r)=>n+demandRate(r.asin, r.sold).mo*r.per,0) };
+    sold:rows.reduce((n,r)=>n+(Number(r.sold)||0)*r.per,0), rate:rows.reduce((n,r)=>n+coverRate(r.asin, r.sold).mo*r.per,0) };
 }
 function amazonSplit(p){
   if(!p.fba_as_of) return '';
@@ -13026,7 +13036,7 @@ function amazonSplit(p){
   // the same demand number Send Next plans with (demandRate). Never Keepa's
   // whole-listing sales on their own: Amazon takes most of those, so cover
   // read as a few days. * = a rough fallback (no estimate yet).
-  const rate=r=>demandRate(r.asin, r.sold);
+  const rate=r=>coverRate(r.asin, r.sold);
   const coverTd=(units, mo, est, note)=>{
     const d=mo>0 ? Math.round(units/(mo/30)) : null;
     return '<td style="'+cell+';color:'+(d==null?'#8a97a6':d<21?'#c0392b':d<45?'#b7791f':'#1e8449')+'"'+(d!=null?' title="'+esc('Selling ~'+Math.round(mo).toLocaleString()+'/mo · '+(note||''))+'"':'')+'>'+(d==null?'—':d+'d'+(est?'*':''))+'</td>';
@@ -13190,7 +13200,7 @@ function renderOnhand(){
   // Every option in the Sort menu has a case here; an option without one
   // used to fall through to A→Z silently (Most Sold / mo, rank, cover, FBA…).
   const T=new Map(); const tot=p=>{ if(!T.has(p.asin)) T.set(p.asin, listingTotals(p)); return T.get(p.asin); };
-  const fbaCover=p=>{ const t=tot(p); return t.rate>0 ? (t.at+t.way)/(t.rate/30) : null; };
+  const fbaCover=p=>{ const t=tot(p); return t.rate>0 ? (t.at+t.way+(t.prep||0))/(t.rate/30) : null; };
   const nullsLast=(x,y)=>(x==null)-(y==null) || (x==null?0:x-y);
   // A product with no name (it happens) must not break the sort: a thrown
   // compare left the old order on screen, so sorts "didn't work" in Show all.
