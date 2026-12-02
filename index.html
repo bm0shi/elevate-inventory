@@ -1801,9 +1801,10 @@ function nsPlan(id){
       // Fixed column widths so every option's warehouse list lines up with the next.
       const whTable=o=>'<table style="width:100%;min-width:560px;table-layout:fixed;border-collapse:collapse;box-shadow:none;border-radius:0;font-size:13px"><colgroup><col style="width:12%"><col style="width:26%"><col style="width:11%"><col style="width:11%"><col style="width:14%"><col style="width:11%"><col style="width:15%"></colgroup>'
         +'<tr style="color:#8a97a6;font-size:10.5px;font-weight:800;letter-spacing:0.3px"><td style="padding:2px 6px;text-align:left">FC</td><td style="padding:2px 6px;text-align:left">CITY</td><td style="padding:2px 6px;text-align:center">UNITS</td><td style="padding:2px 6px;text-align:center">PALLETS</td><td style="padding:2px 6px;text-align:center">WEIGHT</td><td style="padding:2px 6px;text-align:center">MILES</td><td style="padding:2px 6px;text-align:center">FREIGHT</td></tr>'
-        +nsPlaces(o).map((x,k)=>{ const g=(o.guess&&o.guess.ships&&o.guess.ships[k])||{};
-          return '<tr style="border-top:1px solid #f0f3f6"><td style="padding:3px 6px;text-align:left"><b style="color:#2563a8;font-family:monospace">'+esc(x.fc)+'</b></td><td style="padding:3px 6px;text-align:left;font-weight:700;white-space:nowrap">'+esc(x.city?x.city+', '+x.state:'—')+'</td>'
-            +'<td style="padding:3px 6px;text-align:center">'+(g.units!=null?g.units.toLocaleString():'—')+'</td><td style="padding:3px 6px;text-align:center">'+(g.pallets?'~'+g.pallets:'—')+'</td>'
+        +nsPlaces(o).map((x,k)=>{ const g=(o.guess&&o.guess.ships&&o.guess.ships[k])||{}, sid=(o.shipmentIds||[])[k];
+          // tap a warehouse to see what goes there (owner 12/2: "one of the shipments is for 9 units")
+          return '<tr style="border-top:1px solid #f0f3f6'+(sid?';cursor:pointer':'')+'"'+(sid?' onclick="nsShipItems('+p.id+',\''+esc(sid)+'\',this)" title="Tap to see the products going to '+esc(x.fc)+'"':'')+'><td style="padding:3px 6px;text-align:left"><b style="color:#2563a8;font-family:monospace">'+esc(x.fc)+'</b></td><td style="padding:3px 6px;text-align:left;font-weight:700;white-space:nowrap">'+esc(x.city?x.city+', '+x.state:'—')+'</td>'
+            +'<td style="padding:3px 6px;text-align:center">'+(g.units!=null?g.units.toLocaleString():'—')+(sid?' <span style="color:#2563a8;font-size:11px">▾</span>':'')+'</td><td style="padding:3px 6px;text-align:center">'+(g.pallets?'~'+g.pallets:'—')+'</td>'
             +'<td style="padding:3px 6px;text-align:center">'+(g.weight?'~'+Number(g.weight).toLocaleString()+' lb':'—')+'</td><td style="padding:3px 6px;text-align:center">'+(g.miles!=null?'~'+g.miles.toLocaleString():'—')+'</td>'
             +'<td style="padding:3px 6px;text-align:center;font-weight:800">'+(g.freight!=null?money(g.freight):'—')+'</td></tr>'; }).join('')+'</table>'
         +(o.guess&&o.guess.missing&&o.guess.missing.length?'<div style="font-size:12px;color:#b45309;font-weight:700;margin-top:4px">No weight/size on file for '+esc(o.guess.missing.join(', '))+' — left out of the estimate</div>':'')
@@ -1999,6 +2000,20 @@ function nsPlace(id, optId, fee, where){
   ownerApi('/api/inbound/plans/'+id+'/place',{method:'POST',body:JSON.stringify({placementOptionId:optId, fee})}).then(d=>{ if(!d||d.ok===false) toast((d&&d.error)||'Not confirmed',true); nsPlan(id); });
 }
 // Warehouse code + city/state for a destination option (older plans: codes only).
+// The products going to one warehouse of an option, under its row (toggle).
+function nsShipItems(planId, sid, tr){
+  const nx=tr.nextElementSibling; if(nx&&nx.classList.contains('nsItems')){ nx.remove(); return; }
+  const row=document.createElement('tr'); row.className='nsItems';
+  row.innerHTML='<td colspan="7" style="padding:6px 10px;background:#f6f9fc;font-size:13px" class="hint">Asking Amazon what goes to this warehouse…</td>';
+  tr.after(row);
+  api('/api/inbound/plans/'+planId+'/shipment-items/'+encodeURIComponent(sid)).then(d=>{
+    if(!d||d.ok===false){ row.firstChild.innerHTML='<span style="color:#b42d2d">'+esc((d&&d.error)||'Could not get the list')+'</span>'; return; }
+    const hz=d.items.some(i=>i.hazmat);
+    row.firstChild.className=''; row.firstChild.innerHTML='<table style="width:100%;border-collapse:collapse;box-shadow:none;border-radius:0;font-size:13px">'
+      +d.items.map(i=>'<tr><td style="padding:2px 6px;text-align:left">'+(i.asin?amzLinkSized(i.asin,i.name):esc(i.name))+(i.hazmat?' <span style="font-size:11px;font-weight:800;color:#b45309">HAZMAT</span>':'')+'<div class="hint" style="margin:0;font-size:11px">'+esc(i.msku)+'</div></td><td style="padding:2px 6px;text-align:center;font-weight:800;width:70px">'+i.qty.toLocaleString()+'</td></tr>').join('')
+      +'</table>'+(hz?'<div class="hint" style="margin:4px 6px 0">Amazon sends hazmat (dangerous goods) to its own warehouses, so they often come out as a small shipment of their own.</div>':'');
+  }).catch(e=>{ row.firstChild.innerHTML='<span style="color:#b42d2d">'+esc(e.message)+'</span>'; });
+}
 const nsPlaces=o=>(o.places&&o.places.length?o.places:(o.destinations||[]).map(fc=>({fc,city:'',state:''})));
 const nsWhere=sh=>esc(sh.fc||sh.shipmentId)+(sh.city?' ('+esc(sh.city)+', '+esc(sh.state)+')':'');
 function nsGuess(id){ ownerApi('/api/inbound/plans/'+id+'/guess',{method:'POST',body:'{}'}).then(d=>{ if(!d||d.ok===false) toast((d&&d.error)||'error',true); nsPlan(id); }); }

@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'prepset-1215';
+const BUILD_ID = 'fcitems-1216';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -3153,6 +3153,24 @@ app.post('/api/inbound/plans/:id/exp', auth, async (req, res) => {
 // Prep categories the owner picked for SKUs Amazon has none for (FBA_INB_0182);
 // saved on the plan's items, then part 1 runs again: it sets them at Amazon
 // and sends the plan. { cat: { msku: 'LIQUID' | 'NONE' | ... } }
+// What goes to one warehouse of a destination option (owner 12/2: "one of
+// the shipments is for 9 units. how do i find out what the 9 units are").
+// Amazon's own list for that shipment, named from the plan; hazmat marked
+// (a small separate shipment to the same FC is usually the dangerous goods).
+app.get('/api/inbound/plans/:id/shipment-items/:sid', auth, async (req, res) => {
+  const p = (await pool.query('SELECT plan_id, placement, items FROM inv_inbound_plans WHERE id=$1', [parseInt(req.params.id, 10) || 0])).rows[0];
+  if (!p) return res.status(404).json({ ok: false, error: 'No such plan.' });
+  const sid = String(req.params.sid || '');
+  if (!(p.placement || []).some(o => (o.shipmentIds || []).includes(sid))) return res.status(404).json({ ok: false, error: 'That shipment isn\'t one of this plan\'s options.' });
+  const got = await amzInbound.listShipmentItems(p.plan_id, sid);
+  const byMsku = {}; for (const i of p.items || []) byMsku[i.msku] = i;
+  const asins = [...new Set(got.map(it => it.asin || (byMsku[it.msku] || {}).asin).filter(Boolean))];
+  const prod = {}; if (asins.length) (await pool.query('SELECT asin, name, hazmat FROM inv_products WHERE asin = ANY($1)', [asins])).rows.forEach(r => { prod[r.asin] = r; });
+  const items = got.map(it => { const asin = it.asin || (byMsku[it.msku] || {}).asin || null, pr = prod[asin] || {};
+    return { msku: it.msku, asin, name: pr.name || (byMsku[it.msku] || {}).name || it.msku, qty: Number(it.quantity) || 0, hazmat: !!pr.hazmat }; })
+    .sort((a, b) => b.qty - a.qty);
+  res.json({ ok: true, items });
+});
 app.post('/api/inbound/plans/:id/prepcat', auth, async (req, res) => {
   const id = parseInt(req.params.id, 10) || 0;
   if (planJobs.has(id)) return res.status(409).json({ ok: false, error: 'Amazon is still working on this plan.' });
