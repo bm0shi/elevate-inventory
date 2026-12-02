@@ -481,8 +481,9 @@
       const R = typeof demandRate === 'function' ? demandRate(r.asin, r.sold) : { mo: 0 }, tot = r.at + r.way;
       const cover = R.mo > 0 ? tot / (R.mo / 30) : null;
       return '<td data-l="We sold 30d" class="bs g1' + (sold ? '' : ' z') + '" title="' + E('Our own units sold, the last 30 days' + (r.sold != null ? ' · whole listing (all sellers, Keepa) ~' + n0(r.sold) + '/mo' : '')) + '">' + (sold == null ? '…' : n0(sold)) + '</td>' +
+        (((T => T ? '<td data-l="Total / mo" class="bs' + (T.none ? ' z' : '') + '" title="' + E(T.t) + '">' + (T.none ? '<span style="font-size:11.5px;font-weight:700;color:#8a6d1f">' + E(T.s) + '</span>' : E(T.s) + '<div style="font-size:10.5px;font-weight:700;color:' + K.muted + '">total / mo</div>') + '</td>' : null)(typeof ssTotal === 'function' ? ssTotal(r.asin) : null)) ||
         (s3 ? '<td data-l="3P avg / mo" class="bs" title="' + E(s3.t) + '">~' + n0(s3.v) + '</td>'
-          : (W => '<td data-l="3P avg / mo" class="bs z"' + (W ? ' title="' + E(W.t) + '"><span style="font-size:11.5px;font-weight:700;color:#8a6d1f">' + E(W.s) + '</span>' : '>—') + '</td>')(typeof ss3pWhy === 'function' ? ss3pWhy(r.asin) : null)) +
+          : (W => '<td data-l="3P avg / mo" class="bs z"' + (W ? ' title="' + E(W.t) + '"><span style="font-size:11.5px;font-weight:700;color:#8a6d1f">' + E(W.s) + '</span>' : '>—') + '</td>')(typeof ss3pWhy === 'function' ? ss3pWhy(r.asin) : null))) +
         num(r.at, 'At Amazon', 'ba g1') + num(r.way, 'On the way', 'ba') + num(tot, 'Total', 'ba') +
         '<td data-l="FBA cover" class="g1 ' + heat(cover) + '"' + (R.note ? ' title="' + E(R.note) + '"' : '') + '>' + coverBadge(cover) + '</td>';
     };
@@ -630,7 +631,7 @@
       '<td class="bw">' + (p.is_bundle ? '—' : E(typeof casesParts === 'function' ? casesParts(available, caseQtyOf(p)).main : '')) + '</td>' +
       '<td class="bw">' + n0(pend) + '</td><td class="bw">' + n0(prep) + '</td><td class="ba g1">' + n0(p.transit) + '</td><td class="ba">' + n0(lt.at) + '</td>' +
       '<td class="g1" title="On hand (pending prep and prepped included) + on the way + at Amazon"><div class="big" style="color:' + K.brand + '">' + n0(grandTotal(p)) + '</div></td>' +
-      '<td class="bs g1 ' + heat(cover) + '">' + coverBadge(cover) + '</td><td class="bs">' + (s3 ? '~' + n0(s3.v) : '—') + '</td>' +
+      '<td class="bs g1 ' + heat(cover) + '">' + coverBadge(cover) + '</td><td class="bs"' + ((T => T ? ' title="' + E(T.t) + '">' + (T.none ? '—' : E(T.s) + ' <small style="color:' + K.muted + ';font-weight:700">total</small>') : '>' + (s3 ? '~' + n0(s3.v) : '—'))(typeof ssTotal === 'function' ? ssTotal(p.asin) : null)) + '</td>' +
       '<td><div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap"><button class="oh-btn primary sm" onclick="requestPrep(\'' + q1(p.asin) + '\',' + (p.is_component || p.is_bundle ? 'true' : 'false') + ')">Prep</button><button class="oh-btn sm oh2-pre" onclick="requestPrep(\'' + q1(p.asin) + '\',' + (p.is_component || p.is_bundle ? 'true' : 'false') + ',true)" title="Prelabeling only: label now, not part of any shipment">Prelabel</button><button class="oh-btn ghost sm" onclick="ohAdjust(\'' + q1(p.asin) + '\')">Fix</button></div></td></tr>';
   }
   function emptyState(filter, q) {
