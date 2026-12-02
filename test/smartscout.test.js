@@ -141,3 +141,18 @@ test('whyNo3P names why a listing has no 3P avg (owner 11/30: 400 sold/mo, 3P av
   assert.deepStrictEqual(whyNo3P(null, { monthlySold: null, offerCount: 3 }), { k: 'nosales' });
   assert.deepStrictEqual(whyNo3P(undefined, undefined), { k: 'nodata' });
 });
+
+// owner 12/2: non-Paul Mitchell listings show the whole listing's Keepa sales, not a 3P avg
+test('JPMS or not, and the whole listing\'s monthly sales from Keepa', () => {
+  const ss = require('../lib/smartscout');
+  assert.strictEqual(ss.isJpms(true, '', 'anything'), true);
+  assert.strictEqual(ss.isJpms(false, 'Paul Mitchell', 'Shampoo One'), true);
+  assert.strictEqual(ss.isJpms(false, '', 'Tea Tree Special Shampoo, 16.9 oz'), true);
+  assert.strictEqual(ss.isJpms(false, 'MITCH', 'Clean Cut'), true);
+  assert.strictEqual(ss.isJpms(false, 'Ardell', 'Ardell Naked Lashes 420'), false);
+  assert.strictEqual(ss.isJpms(false, 'Beauty Secrets', 'Drip & Clog Proof Nail Glue'), false);
+  assert.deepStrictEqual(ss.listingSales({ monthlySold: 400, rankDrops30: 90 }), { units: 400, src: 'bought' });
+  assert.deepStrictEqual(ss.listingSales({ monthlySold: null, rankDrops30: 37 }), { units: 37, src: 'drops' });
+  assert.strictEqual(ss.listingSales({ monthlySold: 0, rankDrops30: 0 }), null);
+  assert.strictEqual(ss.listingSales(null), null);
+});

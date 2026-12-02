@@ -3015,6 +3015,17 @@ function ss3p(asin){
   if(a&&a.sold>0) return {v:a.sold, t:'Average of the '+a.nSold+' other seller'+(a.nSold===1?'':'s')+' with a Smart Scout file that sell it'};
   return null;
 }
+// Not Paul Mitchell (owner 12/2, Ardell / Beauty Secrets: "it needs to be the
+// overall keepa stats. like total sold per month"): the whole listing's sales a
+// month from /api/ss-avg `total`, shown where the 3P avg would be. Display only:
+// ss3p (the per-seller figure the forecasts read) is unchanged.
+function ssTotal(asin){
+  const t=ssAvg&&ssAvg.total&&ssAvg.total[asin]; if(!t) return null;
+  if(!(t.units>0)) return {none:true, s:'no sales data', t:'Keepa has no monthly sales figure for this listing yet (no "bought in past month" and no rank drops).'};
+  const est=t.src==='drops';
+  return {v:t.units, s:(est?'~':'')+Math.round(t.units).toLocaleString()+(est?'':'+'), t:'Whole listing, all sellers: '+(est?'about '+Math.round(t.units).toLocaleString()+' a month (Keepa: sales-rank drops in 30 days, each at least one sale)':Math.round(t.units).toLocaleString()+'+ bought in the past month (Amazon, via Keepa)')
+    +(t.sellers!=null?' · '+t.sellers+' seller'+(t.sellers===1?'':'s'):'')+(t.amazonPct!=null?' · Amazon wins the Buy Box '+t.amazonPct+'%':'')+'. Not a Paul Mitchell listing, so this is the total, not a per-seller average.'};
+}
 // No 3P avg: say why (owner 11/30: "Amazon says 400 sold per month, hard to
 // believe the 3P avg is ZERO"). s = the few words in the cell, t = the tooltip.
 function ss3pWhy(asin){
@@ -3027,6 +3038,7 @@ function ss3pWhy(asin){
 }
 // The 3P average, with each seller's own figure under it (owner 10/23).
 function ssAvgHtml(asin){
+  const T=ssTotal(asin); if(T) return '<span title="'+esc(T.t)+'"'+(T.none?' style="font-size:11px;font-weight:700;color:#8a6d1f"':'')+'>'+esc(T.s)+'</span>'+(T.none?'':'<div style="font-size:10.5px;font-weight:600;color:#5a6472;margin-top:2px">total / mo</div>');
   const a=ssAvg&&ssAvg.avg&&ssAvg.avg[asin], s3=ss3p(asin);
   if(!s3){ const w=ss3pWhy(asin); return w?'<span title="'+esc(w.t)+'" style="font-size:11px;font-weight:700;color:#8a6d1f">'+esc(w.s)+'</span>':'—'; }
   const by=Object.entries((a&&a.by)||{}).sort((x,y)=>y[1]-x[1]);
@@ -3051,7 +3063,7 @@ function sellNums(asin){
   const mo=demandRate(asin, p.monthlySold).mo||null;
   const a=ss3p(asin);
   const N=window._soldNow;
-  return { sold:N?(N.sold[asin]||0):null, avg:a?a.v:null, avgT:a?a.t:'', fba, days:fba!=null&&mo>0?fba/(mo/30):null, rank:p.salesRank!=null?p.salesRank:null,
+  return { sold:N?(N.sold[asin]||0):null, avg:a?a.v:null, avgT:a?a.t:'', total:ssTotal(asin), fba, days:fba!=null&&mo>0?fba/(mo/30):null, rank:p.salesRank!=null?p.salesRank:null,
     inStock:N&&N.snapDays?(N.inStock[asin]||0):null, snapDays:N?N.snapDays:0 };
 }
 const sellDayColor=d=>d==null?'#8a97a6':d<21?'#c0392b':d<45?'#b7791f':'#1e8449';
@@ -3065,7 +3077,8 @@ function sellStrip(asin){
     const isc=n.inStock==null?null:n.inStock>=n.snapDays*0.9?'#18794e':n.inStock>=n.snapDays*0.5?'#a15c07':'#b42318';
     return '<div class="sellStrip">'
       +grp('s','Sales', box('Sold 30d', n.sold==null?'…':f(n.sold), 'Our own units sold, the last 30 days to today')
-        +box('3P avg', n.avg==null?'—':'~'+f(n.avg), esc('Average units a month per third-party seller, all of them on the listing'+(n.avgT?': '+n.avgT:'')))
+        +(n.total?box('Total/mo', n.total.none?'—':esc(n.total.s), esc(n.total.t))
+          :box('3P avg', n.avg==null?'—':'~'+f(n.avg), esc('Average units a month per third-party seller, all of them on the listing'+(n.avgT?': '+n.avgT:''))))
         +box('Rank', n.rank==null?'—':'#'+f(n.rank), 'Amazon sales rank (Keepa)'))
       +grp('a','At Amazon', box('+ on way', f(n.fba), 'At Amazon + on the way in')
         +box('In stock', n.inStock==null?'—':n.inStock+'/'+n.snapDays+'d', 'Days with stock available at Amazon, of the last '+(n.snapDays||30)+' days checked: an item that was out can\'t sell', isc))

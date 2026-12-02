@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'fcitems-1216';
+const BUILD_ID = 'keepatotal-1217';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -8522,6 +8522,10 @@ async function runMarketDataPull(onProgress, opts = {}) {
         onhand: mine.onhand || 0,
         salesRank: p.salesRank,
         monthlySold: p.monthlySold,
+        // brand and 30-day rank drops: the whole-listing sales shown for
+        // non-Paul Mitchell listings (/api/ss-avg total, owner 12/2)
+        brand: p.brand || null,
+        rankDrops30: p.rankDrops30,
         buyBoxPrice: p.buyBoxPrice,
         amazonHasBuyBox: p.amazonHasBuyBox,
         amazonOOS: p.amazonOOS,
@@ -9550,12 +9554,13 @@ app.get('/api/ss-avg', auth, async (req, res) => {
   // listings showed — and an offer that doesn't move made it ~0. Shown as
   // "3P avg" on Pending Prep and Prepped & Ready; avg stays for the screens
   // and forecasts that read it.
-  const all = {}, why = {};
+  const all = {}, why = {}, total = {};
   try {
     const mktC = (await pool.query("SELECT data FROM inv_cache WHERE cache_key='market_data'")).rows[0];
     const mkt = {}; for (const m of ((mktC && mktC.data) || [])) mkt[m.asin] = m;
     const sellerFiles = await ssSellerFiles();
-    const carried = new Set((await pool.query('SELECT asin FROM inv_products')).rows.map(r => r.asin));
+    const carriedRows = (await pool.query('SELECT asin, name FROM inv_products WHERE COALESCE(is_part,false)=false')).rows;
+    const carried = new Set(carriedRows.map(r => r.asin));
     for (const a of new Set([...Object.keys(ssBrand), ...Object.keys(mkt)])) {
       const ss = ssBrand[a];
       let seen = 0, usSeen = false, bbSum = 0;
@@ -9567,8 +9572,19 @@ app.get('/api/ss-avg', auth, async (req, res) => {
     // why: for each listing we carry that has no 3P avg, the reason, so the
     // cell says it instead of a bare dash (owner 11/30).
     for (const a of carried) if (!all[a]) why[a] = smartscout.whyNo3P(ssBrand[a], mkt[a]);
+    // total: a listing that isn't Paul Mitchell (owner 12/2, Ardell / Beauty
+    // Secrets: the JPMS sellers don't sell these, so a 3P avg says nothing):
+    // the whole listing's sales a month (Keepa), its seller count and
+    // Amazon's Buy Box share. units null = Keepa has no sales figure for it.
+    for (const r of carriedRows) {
+      const k = mkt[r.asin];
+      if (!k || smartscout.isJpms(!!ssBrand[r.asin], k.brand, r.name)) continue;
+      const L = smartscout.listingSales(k);
+      total[r.asin] = { units: L ? L.units : null, src: L ? L.src : null, sellers: k.offerCount != null ? Number(k.offerCount) : null,
+        amazonPct: k.amazonBuyBoxPct != null ? Math.round(Number(k.amazonBuyBoxPct)) : null };
+    }
   } catch (e) { console.error('[ss-avg] all-sellers average failed:', e.message); }
-  res.json({ ok: true, avg, all, why, sellers: others.map(sl => sl.abbr) });
+  res.json({ ok: true, avg, all, why, total, sellers: others.map(sl => sl.abbr) });
 });
 // Our real units per listing over the same 30 days as the SmartScout figures
 // beside it (ourLast30), for Pending Prep's "You sold" column. Owner-approved
