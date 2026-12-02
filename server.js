@@ -7,7 +7,7 @@ const express = require('express');
 const { Pool } = require('pg');
 const fs = require('fs');
 const path = require('path');
-const { searchCatalogByCode, getInboundPipeline, getInboundFees, listSettlementReports, downloadReportDocument, getHazmatStatus, getReceivedShipments, getShipmentReceivedItems, getFbaInventory, getSalesVelocity, getOrderRecords, getReturnRecords, getReimbursementBodies, getSnapshotReport, getFinancialEvents, getRestockReport, getMyPrices, getCatalogImages, getCatalogItems, getItemDimensions, getLiveOffers, findInboundShipment, getShipmentStatuses, getShipmentsInfo, getListingPrice, getOfferSellers, inbound: amzInbound } = require('./spapi');
+const { searchCatalogByCode, searchCatalogByKeywords, getInboundPipeline, getInboundFees, listSettlementReports, downloadReportDocument, getHazmatStatus, getReceivedShipments, getShipmentReceivedItems, getFbaInventory, getSalesVelocity, getOrderRecords, getReturnRecords, getReimbursementBodies, getSnapshotReport, getFinancialEvents, getRestockReport, getMyPrices, getCatalogImages, getCatalogItems, getItemDimensions, getLiveOffers, findInboundShipment, getShipmentStatuses, getShipmentsInfo, getListingPrice, getOfferSellers, inbound: amzInbound } = require('./spapi');
 const keepa = require('./keepa');
 const multer = require('multer');
 const pdfParse = require('pdf-parse');
@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'cover3p-1219';
+const BUILD_ID = 'plname-1220';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -7913,7 +7913,7 @@ app.post('/api/price-check/read', ownerAuth, upload.single('file'), async (req, 
     else if (req.body && req.body.text) parsed = priceList.readPriceList(Buffer.from(String(req.body.text), 'utf8'), 'pasted.txt');
     else return res.status(400).json({ ok: false, error: 'Pick a price list (Excel .xlsx or .csv), or paste it.' });
   } catch (e) { return res.status(400).json({ ok: false, error: e.message }); }
-  if (!parsed.rows.length) return res.status(400).json({ ok: false, error: 'No rows with a UPC under the header.' });
+  if (!parsed.rows.length) return res.status(400).json({ ok: false, error: 'No items under the header (a UPC, or a name and a cost).' });
   if (parsed.rows.length > 2000) return res.status(400).json({ ok: false, error: 'Up to 2,000 items at a time (this list has ' + parsed.rows.length + ').' });
   res.json({ ok: true, ...parsed, name: String((req.file && req.file.originalname) || 'Pasted list').replace(/\.(xlsx|csv|txt)$/i, '').slice(0, 80) });
 });
@@ -7925,8 +7925,10 @@ app.post('/api/price-check/start', ownerAuth, async (req, res) => {
     upc: priceList.normUpc(r.upc), name: String(r.name || '').slice(0, 160), item: String(r.item || '').slice(0, 40), section: String(r.section || '').slice(0, 120),
     casePack: parseInt(r.casePack, 10) || null, inner: parseInt(r.inner, 10) || null,
     costs: Object.fromEntries(Object.entries(r.costs || {}).slice(0, 8).map(([k, v]) => [String(k).slice(0, 40), Number(v)]).filter(([, v]) => isFinite(v) && v > 0)),
-  })).filter(r => r.upc);
-  if (!rows.length) return res.status(400).json({ ok: false, error: 'No rows with a UPC.' });
+  })).filter(r => r.upc || r.name);
+  if (!rows.length) return res.status(400).json({ ok: false, error: 'No items with a UPC or a name.' });
+  // the brand typed for the list, added to name searches (rows with no UPC)
+  const brand = String(b.brand || '').trim().slice(0, 60);
   const other = Math.max(0, Math.min(50, Number(b.other) || 0));
   const name = String(b.name || 'Price list').slice(0, 80), costCols = (Array.isArray(b.costCols) ? b.costCols : []).map(x => String(x).slice(0, 40)).slice(0, 8);
   priceJob = { running: true, step: 'Starting…', done: 0, total: rows.length, error: null, startedAt: new Date().toISOString(), tokensLeft: null };
@@ -7934,15 +7936,27 @@ app.post('/api/price-check/start', ownerAuth, async (req, res) => {
   (async () => {
     try {
       priceJob.step = 'Finding each UPC on Amazon…';
-      const byCode = await searchCatalogByCode(rows.map(r => r.upc), t => { priceJob.step = t; });
-      const asins = [...new Set(Object.values(byCode).flat().map(l => l.asin))];
+      const byCode = await searchCatalogByCode(rows.map(r => r.upc).filter(Boolean), t => { priceJob.step = t; });
+      // No UPC, or a UPC Amazon doesn't know: find it by name (owner 12/2),
+      // only listings that are the item (priceList.pickByName); 300 a run.
+      const byName = {};
+      const lost = rows.filter(r => !(r.upc && (byCode[r.upc] || []).length) && r.name).slice(0, 300);
+      if (lost.length) {
+        priceJob.step = `Finding ${lost.length} item${lost.length === 1 ? '' : 's'} by name…`;
+        const found = await searchCatalogByKeywords(lost.map(r => priceList.nameQuery(r, brand)), t => { priceJob.step = t; });
+        for (const r of lost) { const hit = priceList.pickByName(r, found[priceList.nameQuery(r, brand)] || []); if (hit.length) byName[r.upc || 'name:' + r.name] = hit; }
+      }
+      const listOf = r => (r.upc && (byCode[r.upc] || []).length) ? byCode[r.upc] : (byName[r.upc || 'name:' + r.name] || []);
+      const asins = [...new Set([...Object.values(byCode), ...Object.values(byName)].flat().map(l => l.asin))];
       priceJob.step = `Reading ${asins.length} Amazon listings (price, fees, sales, sellers)…`;
       const k = asins.length ? await keepa.getProducts(asins, t => { priceJob.step = 'Keepa: ' + t; }, null, { buybox: false }) : { products: [], tokensLeft: null, failed: [] };
       priceJob.tokensLeft = k.tokensLeft;
       const kp = Object.fromEntries((k.products || []).map(p => [p.asin, p]));
       const out = rows.map(r => {
-        const listings = (byCode[r.upc] || []).map(l => ({ ...l, k: kp[l.asin] }));
-        return { ...r, ...priceList.scoreRow(r, listings, other), onAmazon: (byCode[r.upc] || []).length };
+        const found = listOf(r), named = !!found.length && !(r.upc && (byCode[r.upc] || []).length);
+        const listings = found.map(l => ({ ...l, k: kp[l.asin] }));
+        // key: the line's id for Remove (its UPC, or its name when it has none)
+        return { ...r, key: r.upc || 'name:' + r.name, ...priceList.scoreRow(r, listings, other), onAmazon: found.length, byName: named };
       });
       priceJob.done = rows.length;
       // Added to what's saved, not in place of it (owner 12/1: "when i add
@@ -7998,7 +8012,7 @@ app.post('/api/price-check/remove', ownerAuth, async (req, res) => {
     const row = (await db.query("SELECT data FROM inv_cache WHERE cache_key='price_check' FOR UPDATE")).rows[0];
     const d = row && row.data; if (!d || !Array.isArray(d.rows)) return 0;
     let n = 0;
-    for (const r of d.rows) if (upcs.has(String(r.upc)) && !!r.removed !== removed) { r.removed = removed; n++; }
+    for (const r of d.rows) if (upcs.has(String(r.key || r.upc).replace(/'/g, '')) && !!r.removed !== removed) { r.removed = removed; n++; }
     if (n) await db.query("UPDATE inv_cache SET data=$1 WHERE cache_key='price_check'", [JSON.stringify(d)]);
     return n;
   });

@@ -10,7 +10,10 @@ const L = require('../lib/price-list');
 test('reads an .xlsx price list: UPCs, names, case packs and every cost column (not retail)', () => {
   const r = L.readPriceList(fs.readFileSync(path.join(__dirname, 'fixtures', 'price-list-sample.xlsx')), 'sample.xlsx');
   assert.deepEqual(r.costCols, ['Dealer Cost', 'Salon Cost', 'Volume Price']);
-  assert.equal(r.rows.length, 3, 'the duplicate UPC and the row with no code are left out');
+  // the duplicate UPC is left out; a row with no code but a name and a cost is
+  // kept, to be found on Amazon by name (owner 12/2: "sometimes there is no upc")
+  assert.equal(r.rows.length, 4, 'the duplicate UPC is left out');
+  assert.deepEqual([r.rows[3].upc, r.rows[3].name], [null, 'No code here']);
   assert.deepEqual(r.rows[0], { upc: '074764383693', name: 'Sample Lashes 750', item: '38369', section: 'SAMPLE LASHES', casePack: 72, inner: 4, costs: { 'Dealer Cost': 3.59, 'Salon Cost': 5.99, 'Volume Price': 2.8 } });
   assert.equal(r.rows[1].name, 'Sample Lashes 751');
   assert.equal(r.rows[2].upc, '074764680235');                 // 13-digit EAN with a leading 0 = the UPC
@@ -123,4 +126,38 @@ test('price checks are kept side by side; a list checked again replaces only its
   const left = L.checkPack(d.lists, d.rows.filter(r => r.list !== 'Ardell Volume'));
   assert.deepEqual(left.lists.map(l => l.name), ["Woody's (pasted Dec 1)"]);
   assert.deepEqual(L.checkLists(null), { lists: [], rows: [] });
+});
+
+// owner 12/2: a re-distributor's spec sheet pasted in: UPCs that lost their
+// leading 0 in Excel, and an item with no UPC
+test('price list: an 11-digit UPC gets its 0 back (check digit), a line with no UPC is kept by name', () => {
+  const pl = require('../lib/price-list');
+  assert.strictEqual(pl.normUpc('11313033609'), '011313033609');
+  assert.strictEqual(pl.normUpc('11313033608'), null);   // wrong check digit: not a UPC
+  const text = '  RE-DISTRIBUTOR PRICING\t\t\n\t\t\nItem No.\tDESCRIPTION\tMSRP\tRE-DIST. PRICE\tUNIT PRICE\tUnits per Case\tUPC \tUCC\nCARROT\t\t\t\t\t\t\t\n'
+    + '333360\tCarrot Oil Sheen Spray 14oz \t$8.99 \t$57.00\t$4.75 \t12\t11313033609\t10011313033606\n'
+    + '\t\t\t\t\t\t\t\n3306\tCoconut Oil Mist  6oz \t$12.12 \t$38.46\t$6.41 \t6\t11313033067\t10011313033064\n'
+    + '1016\tMega Hold Spritz 2oz YELLOW (COMING SOON)\t$3.09 \t$78.24\t$1.63 \t48\t\t\n';
+  const r = pl.readPriceList(Buffer.from(text), 'pasted.txt');
+  assert.deepStrictEqual(r.costCols, ['RE-DIST. PRICE', 'UNIT PRICE']);
+  assert.deepStrictEqual(r.rows.map(x => [x.upc, x.name, x.section]), [
+    ['011313033609', 'Carrot Oil Sheen Spray 14oz', 'CARROT'],
+    ['011313033067', 'Coconut Oil Mist 6oz', ''],
+    [null, 'Mega Hold Spritz 2oz YELLOW (COMING SOON)', '']]);
+  assert.strictEqual(r.rows[2].costs['UNIT PRICE'], 1.63);
+});
+
+test('price list: found by name only when it is the item (words and size)', () => {
+  const pl = require('../lib/price-list');
+  const row = { name: 'Carrot Oil Sheen Spray 14oz' };
+  assert.strictEqual(pl.nameQuery({ name: 'Mega Hold Spritz 2oz YELLOW (COMING SOON)' }, 'Hair Polisher'), 'Hair Polisher Mega Hold Spritz 2oz YELLOW');
+  const items = [
+    { asin: 'B0A', title: 'Hair Polisher Carrot Oil Sheen Spray, 14 oz' },
+    { asin: 'B0B', title: 'Hair Polisher Carrot Oil Sheen Spray 14 Ounce (Pack of 2)' },
+    { asin: 'B0C', title: 'Carrot Oil Moisturizer 12 oz' },
+    { asin: 'B0D', title: 'Carrot Oil Sheen Spray 8 oz' },
+    { asin: 'B0E', title: 'Dog Food Carrot Flavor' },
+  ];
+  assert.deepStrictEqual(pl.pickByName(row, items).map(x => x.asin), ['B0A', 'B0B']);
+  assert.deepStrictEqual(pl.pickByName({ name: 'Gel' }, items), []);
 });

@@ -791,6 +791,31 @@ async function searchCatalogByCode(codes, onProgress) {
   return out;
 }
 
+// Amazon listings per search phrase (Catalog Items keyword search), for Price
+// List Check rows with no UPC (owner 12/2). → { query: [{ asin, title, brand }] }
+// (the first 10 per phrase); a phrase Amazon finds nothing for is left out; a
+// failed call throws.
+async function searchCatalogByKeywords(queries, onProgress) {
+  const out = {}, list = [...new Set((queries || []).filter(Boolean))];
+  for (let i = 0; i < list.length; i++) {
+    const q = list[i];
+    if (onProgress && (i % 5 === 0)) onProgress(`finding ${i + 1} of ${list.length} items by name…`);
+    const url = `${SP_API_BASE}/catalog/2022-04-01/items?marketplaceIds=${MARKETPLACE_ID}&keywords=${encodeURIComponent(q)}&includedData=summaries&pageSize=10`;
+    let resp, tries = 0;
+    for (;;) {
+      try { const token = await getAccessToken(); resp = await http.get(url, { headers: { 'x-amz-access-token': token } }); break; }
+      catch (e) {
+        if (e.response?.status === 429 && tries++ < 5) { await sleep(3000 * tries); continue; }
+        throw new Error('Amazon catalog search: ' + (e.response?.data?.errors?.[0]?.message || e.message));
+      }
+    }
+    const items = (resp.data.items || []).filter(it => /^[A-Z0-9]{10}$/.test(it.asin || '')).map(it => { const sum = (it.summaries || [])[0] || {}; return { asin: it.asin, title: sum.itemName || '', brand: sum.brand || '' }; });
+    if (items.length) out[q] = items;
+    await sleep(600);   // searchCatalogItems: 2 requests a second
+  }
+  return out;
+}
+
 // Package / item dimensions per ASIN (Catalog Items `dimensions`), for FBA
 // capacity (lib/capacity.js turns them into cubic feet). Returns
 // { asin: { dimensions } | { error } } — an error is kept per ASIN, never
@@ -1452,4 +1477,4 @@ async function ownsBuyBox(asin, sellerId) {
   }
 }
 
-module.exports = { searchCatalogByCode, getOfferSellers, getListingPrice, setListingPrice, ownsBuyBox, getOrderRecords, getReturnRecords, getReimbursementBodies, getSnapshotReport, getFinancialEvents, getInboundPipeline, getInboundFees, listSettlementReports, downloadReportDocument, getHazmatStatus, getReceivedShipments, getShipmentReceivedItems, getFbaInventory, getSalesVelocity, getRestockReport, getMyPrices, getCatalogImages, getCatalogItems, getItemDimensions, getLiveOffers, findInboundShipment, getShipmentStatuses, getShipmentsInfo, inbound };
+module.exports = { searchCatalogByCode, searchCatalogByKeywords, getOfferSellers, getListingPrice, setListingPrice, ownsBuyBox, getOrderRecords, getReturnRecords, getReimbursementBodies, getSnapshotReport, getFinancialEvents, getInboundPipeline, getInboundFees, listSettlementReports, downloadReportDocument, getHazmatStatus, getReceivedShipments, getShipmentReceivedItems, getFbaInventory, getSalesVelocity, getRestockReport, getMyPrices, getCatalogImages, getCatalogItems, getItemDimensions, getLiveOffers, findInboundShipment, getShipmentStatuses, getShipmentsInfo, inbound };

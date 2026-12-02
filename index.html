@@ -4487,11 +4487,14 @@ function pcGotRead(d){
   const el=document.getElementById('pcReadOut');
   if(!d||d.ok===false){ el.innerHTML='<span style="color:#c0392b;font-weight:700">'+esc((d&&d.error)||'Could not read the list.')+'</span>'; _pcRead=null; return; }
   _pcRead=d;
-  el.innerHTML='<div style="padding:10px 12px;border-radius:10px;background:#eef7f2;margin-top:8px"><b>'+d.rows.length.toLocaleString()+' items with a UPC</b> in “'+esc(d.name)+'” · cost columns: '+d.costCols.map(c=>'<b>'+esc(c)+'</b>').join(', ')
+  const noUpc=d.rows.filter(r=>!r.upc).length;
+  el.innerHTML='<div style="padding:10px 12px;border-radius:10px;background:#eef7f2;margin-top:8px"><b>'+d.rows.length.toLocaleString()+' items</b>'+(noUpc?' ('+noUpc+' with no UPC: found on Amazon by name)':'')+' in “'+esc(d.name)+'” · cost columns: '+d.costCols.map(c=>'<b>'+esc(c)+'</b>').join(', ')
     // no header row (a pasted web order form): show the first items so a wrong read is plain before any tokens are spent
     +(d.guessed?'<div style="margin-top:6px;font-size:12.5px"><b>No header row</b>, so each item was read from its UPC. Check the first few:'+d.rows.slice(0,3).map(r=>'<div class="hint">• '+esc(r.name||'(no name)')+' · UPC '+esc(r.upc)+(r.item?' · #'+esc(r.item):'')+' · '+(r.costs&&r.costs.Price!=null?'$'+r.costs.Price.toFixed(2):'no price')+'</div>').join('')+'</div>':'')
     +'<div class="hint" style="margin-top:4px">Each UPC is found on Amazon first (free), then each listing found is read from Keepa: about 1 token a listing, so roughly '+d.rows.length.toLocaleString()+'–'+Math.round(d.rows.length*1.5).toLocaleString()+' tokens. Keepa waits for tokens when it runs low; it keeps going if you leave the page.</div>'
     +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><label class="hint" style="font-weight:800">LIST NAME <input id="pcListName" value="'+esc(pcDefaultName(d))+'" style="padding:6px 8px;min-width:220px"></label>'
+    // owner 12/2: items with no UPC (or one Amazon doesn't know) are searched by name; the brand helps
+    +'<label class="hint" style="font-weight:800" title="Added to the name when an item has no UPC, or Amazon doesn\'t know its UPC">BRAND <input id="pcBrand" placeholder="e.g. Hair Polisher" style="padding:6px 8px;min-width:160px"></label>'
     +'<button class="action" onclick="pcStart()" style="background:#008296">Check on Amazon →</button></div>'
     +'<div class="hint" style="margin-top:4px">Added beside the lists already here. A list checked again under the same name replaces only its own lines.</div></div>';
 }
@@ -4508,7 +4511,8 @@ function pcStart(){
   if(!_pcRead) return;
   const other=(document.getElementById('pcOther')||{}).value||0;
   const name=((document.getElementById('pcListName')||{}).value||'').trim()||pcDefaultName(_pcRead);
-  ownerApi('/api/price-check/start',{method:'POST',body:JSON.stringify({rows:_pcRead.rows, name, costCols:_pcRead.costCols, other})}).then(d=>{
+  const brand=((document.getElementById('pcBrand')||{}).value||'').trim();
+  ownerApi('/api/price-check/start',{method:'POST',body:JSON.stringify({rows:_pcRead.rows, name, brand, costCols:_pcRead.costCols, other})}).then(d=>{
     if(!d||d.ok===false){ toast((d&&d.error)||'Could not start',true); return; }
     toast(d.already?'A check is already running':'Checking '+d.total+' items on Amazon…'); _pcRead=null; loadPriceCheck();
   }).catch(e=>toast('Could not start: '+e.message,true));
@@ -4538,7 +4542,7 @@ function pcDelete(what){
 function pcRemove(upc, removed){
   ownerApi('/api/price-check/remove',{method:'POST',body:JSON.stringify({upcs:[upc], removed})}).then(d=>{
     if(!d||d.ok===false){ toast((d&&d.error)||'Not changed',true); return; }
-    const r=((_pc&&_pc.data&&_pc.data.rows)||[]).find(x=>String(x.upc)===String(upc)); if(r) r.removed=removed;
+    const r=((_pc&&_pc.data&&_pc.data.rows)||[]).find(x=>String(x.key||x.upc).replace(/'/g,'')===String(upc)); if(r) r.removed=removed;
     toast(removed?'Line removed':'Line restored'); renderPriceCheck();
   }).catch(e=>toast(e.message||'Not changed',true));
 }
@@ -4599,16 +4603,17 @@ function renderPriceCheck(){
         return '<tr style="border-top:1px solid #eef2f6'+(r.removed?';opacity:.45':'')+'">'
           +'<td style="padding:7px 6px;text-align:left;max-width:340px"><div style="font-weight:700">'+(r.found?amzLinkSized(r.asin, r.title||r.name):esc(r.name))+'</div><div class="hint" style="font-size:11.5px">List: '+esc(r.name)+(r.section?' · '+esc(r.section):'')+(r.casePack?' · case '+r.casePack:'')+'</div>'
             +(r.mismatch?'<div style="font-size:11.5px;color:#b42318;font-weight:700">⚠ Amazon\'s listing doesn\'t match the list\'s name: likely a wrong barcode on Amazon</div>':'')
+            +(r.byName&&r.found?'<div style="font-size:11.5px;color:#b45309;font-weight:700">🔎 Found by name ('+(r.upc?'Amazon doesn\'t know this UPC':'no UPC on the list')+'): check it\'s the same item</div>':'')
             +(r.mult>1?'<div style="font-size:11.5px;color:#2563a8;font-weight:700">📦 Pack of '+r.pack+': cost = '+r.mult+' × '+m2(r.unitCost)+(r.rowPack>1?' (the list item is a '+r.rowPack+' pk)':'')+'</div>'
               :r.packOdd?'<div style="font-size:11.5px;color:#b45309;font-weight:700">⚠ Listing is a pack of '+r.pack+', the list item a '+r.rowPack+' pk: cost not multiplied, check it</div>'
               :r.pack>1&&r.mult==null?'<div style="font-size:11.5px;color:#b45309;font-weight:700">⚠ Listing looks like a pack of '+r.pack+': run the check again to price it as '+r.pack+' units</div>':'')+(r.others?'<div class="hint" style="font-size:11.5px">+'+r.others+' other listing'+(r.others===1?'':'s')+' with this UPC</div>':'')+(r.amazonSelling?'<div style="font-size:11.5px;color:#b45309;font-weight:700">Amazon sells it</div>':'')+'</td>'
-          +'<td style="padding:7px 6px;text-align:center;font-family:monospace;font-size:11.5px">'+esc(r.upc)+(r.asin?'<br><span class="idchip" style="cursor:pointer;color:#008296" onclick="copyText(\''+esc(r.asin)+'\')" title="Copy">'+esc(r.asin)+'</span>':'')+'</td>'
+          +'<td style="padding:7px 6px;text-align:center;font-family:monospace;font-size:11.5px">'+(r.upc?esc(r.upc):'<span class="hint">no UPC</span>')+(r.asin?'<br><span class="idchip" style="cursor:pointer;color:#008296" onclick="copyText(\''+esc(r.asin)+'\')" title="Copy">'+esc(r.asin)+'</span>':'')+'</td>'
           +'<td style="text-align:center">'+m2(r.cost)+(r.costCol&&r.costCol!==col?'<div class="hint" style="font-size:10.5px">'+esc(r.costCol)+'</div>':'')+'</td><td style="text-align:center">'+m2(r.price)+'</td>'
           +'<td style="text-align:center" title="'+(r.found&&r.price!=null?esc('Referral '+(r.referralPct||15)+'% '+(r.refEst?'(est.) ':'')+'= $'+(r.referral||0).toFixed(2)+(r.fba!=null?' · FBA $'+r.fba.toFixed(2):' · FBA fee unknown')+(d.other?' · your own $'+Number(d.other).toFixed(2):'')):'')+'">'+(pr?m2(r.price-pr.profit-r.cost):(why?'<span class="hint">'+esc(why)+'</span>':'—'))+'</td>'
           +'<td style="text-align:center;font-weight:900;color:'+pc+'">'+(pr?m2(pr.profit):'—')+'</td><td style="text-align:center">'+(pr?pct(pr.margin):'—')+'</td><td style="text-align:center">'+(pr?pct(pr.roi):'—')+'</td>'
           +'<td style="text-align:center">'+n0(r.perMo)+(r.perMoEst?'<span class="hint"> ≈</span>':'')+'</td><td style="text-align:center">'+n0(r.sellers)+'</td><td style="text-align:center">'+n0(r.ourMo)+'</td>'
           +'<td style="text-align:center;font-weight:800">'+(pr&&pr.profitMo!=null?m2(pr.profitMo):'—')+'</td><td style="text-align:center" class="hint">'+n0(r.rank)+'</td>'
-          +'<td style="text-align:center">'+(r.removed?'<button class="mini" onclick="pcRemove(\''+esc(r.upc)+'\',false)" title="Put this line back">↩ Restore</button>':'<button onclick="pcRemove(\''+esc(r.upc)+'\',true)" title="Remove this line (a wrong match)" style="all:unset;cursor:pointer;padding:4px 8px;border-radius:6px;color:#b42318;font-weight:800;font-size:15px">✕</button>')+'</td></tr>';
+          +'<td style="text-align:center">'+(r.removed?'<button class="mini" onclick="pcRemove(\''+esc(String(r.key||r.upc).replace(/'/g,''))+'\',false)" title="Put this line back">↩ Restore</button>':'<button onclick="pcRemove(\''+esc(String(r.key||r.upc).replace(/'/g,''))+'\',true)" title="Remove this line (a wrong match)" style="all:unset;cursor:pointer;padding:4px 8px;border-radius:6px;color:#b42318;font-weight:800;font-size:15px">✕</button>')+'</td></tr>';
       }).join('')+(list.length?'':'<tr><td colspan="14" class="hint" style="padding:14px;text-align:center">Nothing matches these filters.</td></tr>')+'</tbody></table>'
       +'<div class="hint" style="margin-top:8px">Amazon price = the lowest FBA offer now, else the Buy Box / lowest new offer. Amazon fees = the listing\'s referral % (15% if unknown, at least $0.30) + its FBA fee (Keepa)'+(d.other?' + your extra cost':'')+'. Sells / mo = Amazon\'s "bought in past month" (a floor), ≈ = from sales-rank drops. Our share = an even split with the sellers already there, plus us; Profit / mo = that × profit per unit. Check the pack size before buying: a UPC can sit on a multipack listing.</div></div>';
   }
