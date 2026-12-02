@@ -34,7 +34,9 @@ test('reads the same list pasted from Excel (tabs) or as CSV', () => {
 });
 
 test('a list with no UPC or no cost column says so', () => {
-  assert.throws(() => L.parseTable([['Name', 'Price'], ['x', 1]]), /No UPC column/);
+  assert.throws(() => L.parseTable([['Foo', 'Bar'], ['x', 1]]), /No UPC column/);
+  // no barcodes but a name and a price: read by name (owner 12/2, the pallet deal sheet)
+  assert.deepStrictEqual(L.parseTable([['Name', 'Price'], ['Some Gel 6oz', 4]]).rows.map(r => [r.upc, r.name, r.costs.Price]), [[null, 'Some Gel 6oz', 4]]);
   assert.throws(() => L.parseTable([['Name', 'UPC', 'Retail'], ['x', '074764383693', 9]]), /No cost column/);
 });
 
@@ -139,7 +141,9 @@ test('price list: an 11-digit UPC gets its 0 back (check digit), a line with no 
     + '\t\t\t\t\t\t\t\n3306\tCoconut Oil Mist  6oz \t$12.12 \t$38.46\t$6.41 \t6\t11313033067\t10011313033064\n'
     + '1016\tMega Hold Spritz 2oz YELLOW (COMING SOON)\t$3.09 \t$78.24\t$1.63 \t48\t\t\n';
   const r = pl.readPriceList(Buffer.from(text), 'pasted.txt');
-  assert.deepStrictEqual(r.costCols, ['RE-DIST. PRICE', 'UNIT PRICE']);
+  // RE-DIST. PRICE ($57) is above the MSRP ($8.99): a case of 12, read per unit
+  assert.deepStrictEqual(r.costCols, ['RE-DIST. PRICE (per unit)', 'UNIT PRICE']);
+  assert.strictEqual(r.rows[0].costs['RE-DIST. PRICE (per unit)'], 4.75);
   assert.deepStrictEqual(r.rows.map(x => [x.upc, x.name, x.section]), [
     ['011313033609', 'Carrot Oil Sheen Spray 14oz', 'CARROT'],
     ['011313033067', 'Coconut Oil Mist 6oz', ''],
@@ -160,4 +164,21 @@ test('price list: found by name only when it is the item (words and size)', () =
   ];
   assert.deepStrictEqual(pl.pickByName(row, items).map(x => x.asin), ['B0A', 'B0B']);
   assert.deepStrictEqual(pl.pickByName({ name: 'Gel' }, items), []);
+});
+
+// owner 12/2: "REDISTRIBUTOR PALLET DEAL" sheet: no barcodes, case prices, a list (retail) price each,
+// "Case Qty." left blank for the order and the real case size in "Units per Case"
+test('price list: no barcodes, case prices ÷ units per case, list price left out', () => {
+  const rows = [[null, '  REDISTRIBUTOR PRICING - 7 PALLET DEAL 2024'], [], ['1290 DOZEN TO QUALIFY'], [],
+    ['Case Qty.', 'Item No.', 'DESCRIPTION', 'LIST PRICE EA.', 'ORIGINAL PRICE', 'LESS 8.33%+5% PALLET DEAL', 'Units per Case', 'Amount'],
+    ['CARROT'], [null, 413060, 'HP Carrot Serum 6oz ', 12.12, 38.46, 33.49, 6, 0],
+    ['COCONUT'], [null, 3306, 'Coconut Oil Mist 6oz     ', 12.12, 38.46, 33.49, 6, 0], [null, 3300, 'Coconut Polisher  6oz', 12.12, 38.46, 33.49, 6, 0],
+    ['BRAZILIAN'], [null, 6100, 'Brazilian Hair Oil Spray Treatment 6oz', 12.12, 76.92, 66.99, 12, 0]];
+  const r = L.parseTable(rows);
+  assert.deepStrictEqual(r.costCols, ['ORIGINAL PRICE (per unit)', 'LESS 8.33%+5% PALLET DEAL (per unit)']);
+  assert.deepStrictEqual(r.rows.map(x => [x.upc, x.name, x.item, x.section, x.casePack, x.costs['LESS 8.33%+5% PALLET DEAL (per unit)']]), [
+    [null, 'HP Carrot Serum 6oz', '413060', 'CARROT', 6, 5.58],
+    [null, 'Coconut Oil Mist 6oz', '3306', 'COCONUT', 6, 5.58],
+    [null, 'Coconut Polisher 6oz', '3300', 'COCONUT', 6, 5.58],
+    [null, 'Brazilian Hair Oil Spray Treatment 6oz', '6100', 'BRAZILIAN', 12, 5.58]]);
 });
