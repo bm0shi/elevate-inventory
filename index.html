@@ -3059,7 +3059,8 @@ function sellNums(asin){
   if(!window._soldNow) loadSoldNow();
   if(!ssAvg) loadSsAvg();
   const p=(products||[]).find(y=>y.asin===asin)||{};
-  const fba=p.fba_as_of?Math.max(p.fba_onhand||0,p.fba_fulfillable||0)+(p.fba_inbound||0):null;
+  // days = (prepped + on the way + at Amazon) ÷ demand (owner 12/2, as FBA cover)
+  const fba=p.fba_as_of?Math.max(p.fba_onhand||0,p.fba_fulfillable||0)+(p.fba_inbound||0)+(p.prepped_single||0):null;
   const mo=demandRate(asin, p.monthlySold).mo||null;
   const a=ss3p(asin);
   const N=window._soldNow;
@@ -3082,7 +3083,7 @@ function sellStrip(asin){
         +box('Rank', n.rank==null?'—':'#'+f(n.rank), 'Amazon sales rank (Keepa)'))
       +grp('a','At Amazon', box('+ on way', f(n.fba), 'At Amazon + on the way in')
         +box('In stock', n.inStock==null?'—':n.inStock+'/'+n.snapDays+'d', 'Days with stock available at Amazon, of the last '+(n.snapDays||30)+' days checked: an item that was out can\'t sell', isc))
-      +grp('h '+heat,'Health', box('Days', d==null?'—':f(d), 'How many days the stock at Amazon + on the way lasts at the best estimate of demand', d==null?null:d<21?'#b42318':d<45?'#a15c07':'#18794e'))
+      +grp('h '+heat,'Health', box('Days', d==null?'—':f(d), 'How many days prepped + on the way + at Amazon lasts at the best estimate of demand', d==null?null:d<21?'#b42318':d<45?'#a15c07':'#18794e'))
       +'</div>';
   }
 }
@@ -3095,7 +3096,7 @@ function idLineHtml(pairs, extra){
 function healthChipFor(asin){
   const d=sellNums(asin).days; if(d==null) return '';
   const r=Math.round(d), c=r<21?'crit':r<45?'warn':'good';
-  return '<span class="stChip '+c+'" title="Days the stock at Amazon + on the way lasts at the best estimate of demand"><i></i>'+(c==='crit'?'Low at Amazon':c==='warn'?'Watch':'Healthy')+' · '+r.toLocaleString()+'d</span>';
+  return '<span class="stChip '+c+'" title="Days prepped + on the way + at Amazon lasts at the best estimate of demand"><i></i>'+(c==='crit'?'Low at Amazon':c==='warn'?'Watch':'Healthy')+' · '+r.toLocaleString()+'d</span>';
 }
 // Prepped & Ready repaints when the numbers above arrive.
 function sellRepaint(){ if(window._prepData&&document.getElementById('prepListBox')) try{ renderPrepList(); }catch(e){} }
@@ -12957,14 +12958,18 @@ function listingRows(p){
   const onh=x=>Math.max(x.fba_onhand||0, x.fba_fulfillable||0), inb=x=>x.fba_inbound||0;
   const rows=[];
   // a part has no listing of its own (owner 12/1: nail files), only the bundles it goes into
-  if(!p.is_bundle && !p.is_part) rows.push({label:'Single', asin:p.asin, per:1, at:onh(p), way:inb(p), sold:p.monthlySold});
+  // prep: units prepped (labelled, ready to ship) under that listing's own ASIN,
+  // counted in FBA cover (owner 12/2: "fba cover needs to be: PREPPED, ON THE
+  // WAY, AND AT AMAZON")
+  const prp=x=>x.prepped_single||0;
+  if(!p.is_bundle && !p.is_part) rows.push({label:'Single', asin:p.asin, per:1, at:onh(p), way:inb(p), prep:prp(p), sold:p.monthlySold});
   const seen=new Set();
   for(const pt of (p.partners||[])){
     if(!pt.bundle_asin || seen.has(pt.bundle_asin)) continue; seen.add(pt.bundle_asin);
     const d=byAsin(pt.bundle_asin);
     const comp=(_bundles||[]).find(b=>b.bundle_asin===pt.bundle_asin);
     const per=comp ? ((comp.components.find(c=>c.asin===p.asin)||{}).qty||1) : 1;
-    rows.push({label:'Duo', asin:pt.bundle_asin, per, at:onh(d), way:inb(d), name:d.name, sold:d.monthlySold});
+    rows.push({label:'Duo', asin:pt.bundle_asin, per, at:onh(d), way:inb(d), prep:prp(d), name:d.name, sold:d.monthlySold});
   }
   // Packs of this same item (owner 12/1: Hollywood Fashion Secrets "is sold
   // either as a single pack or two pack. but the system separated it"): a
@@ -12973,9 +12978,9 @@ function listingRows(p){
   for(const k of (p.packs||[])){
     if(seen.has(k.bundle_asin) || k.bundle_asin===p.asin) continue; seen.add(k.bundle_asin);
     const d=byAsin(k.bundle_asin), per=Math.max(1,k.qty||1);
-    rows.push({label:'Duo', pack:per, asin:k.bundle_asin, per, at:onh(d), way:inb(d), name:d.name||k.name, sold:d.monthlySold});
+    rows.push({label:'Duo', pack:per, asin:k.bundle_asin, per, at:onh(d), way:inb(d), prep:prp(d), name:d.name||k.name, sold:d.monthlySold});
   }
-  if(p.is_bundle) rows.push({label:'Duo', pack:p.pack_of||0, asin:p.asin, per:1, at:onh(p), way:inb(p), sold:p.monthlySold});
+  if(p.is_bundle) rows.push({label:'Duo', pack:p.pack_of||0, asin:p.asin, per:1, at:onh(p), way:inb(p), prep:prp(p), sold:p.monthlySold});
   return rows;
 }
 // "Pack of 2" for a bundle of one item × n, else null (a duo of two items)
@@ -13007,7 +13012,7 @@ function packOfAsin(asin){ const p=(products||[]).find(x=>x.asin===asin); return
 // (Keepa, as in the Sold / mo column) and the best-estimate sales rate (FBA cover).
 function listingTotals(p){
   const rows=listingRows(p);
-  return { rows, at:rows.reduce((n,r)=>n+r.at*r.per,0), way:rows.reduce((n,r)=>n+r.way*r.per,0),
+  return { rows, at:rows.reduce((n,r)=>n+r.at*r.per,0), way:rows.reduce((n,r)=>n+r.way*r.per,0), prep:rows.reduce((n,r)=>n+(r.prep||0)*r.per,0),
     sold:rows.reduce((n,r)=>n+(Number(r.sold)||0)*r.per,0), rate:rows.reduce((n,r)=>n+demandRate(r.asin, r.sold).mo*r.per,0) };
 }
 function amazonSplit(p){
@@ -13016,7 +13021,8 @@ function amazonSplit(p){
   if(!rows.length) return '';
   const tAt=rows.reduce((n,r)=>n+r.at*r.per,0), tWay=rows.reduce((n,r)=>n+r.way*r.per,0);
   const cell='padding:4px 8px;text-align:right;font-weight:800';
-  // FBA cover = (at Amazon + on the way) ÷ the best-estimate sales rate,
+  // FBA cover = (prepped + on the way + at Amazon) ÷ the best-estimate sales
+  // rate (owner 12/2; prepped units are labelled and going to Amazon),
   // the same demand number Send Next plans with (demandRate). Never Keepa's
   // whole-listing sales on their own: Amazon takes most of those, so cover
   // read as a few days. * = a rough fallback (no estimate yet).
@@ -13032,7 +13038,7 @@ function amazonSplit(p){
   const avgTd=r=>{ if(!showAvg) return ''; const v=ss3p(r.asin); return '<td style="'+cell+';color:#c0392b;font-weight:900"'+(v?' title="'+esc(v.t)+'"':'')+'>'+(v?'~'+Math.round(v.v).toLocaleString():'—')+'</td>'; };
   const tr=r=>'<tr style="border-top:1px solid #eef2f6"><td style="padding:4px 8px"><b style="color:'+(r.label==='Duo'?'#c0392b':'#0d4450')+'">'+r.label+'</b> <a href="https://www.amazon.com/dp/'+encodeURIComponent(r.asin)+'" target="_blank" rel="noopener" title="Open on Amazon" style="font-family:monospace;font-size:11.5px;color:#2563a8;font-weight:700;text-decoration:none;border-bottom:1px dotted #2563a8">'+esc(r.asin)+'</a>'+(r.per>1?' <span class="hint">×'+r.per+' bottles</span>':'')+'</td>'
     +'<td style="'+cell+';color:#5a6472">'+(r.sold!=null?'~'+Number(r.sold).toLocaleString():'—')+'</td>'+avgTd(r)
-    +'<td style="'+cell+';color:'+(r.at>0?'#008296':'#c0392b')+'">'+r.at+'</td><td style="'+cell+';color:#2563a8">'+r.way+'</td><td style="'+cell+';color:#0d4450;font-weight:900">'+(r.at+r.way)+'</td>'+coverTd(r.at+r.way, rate(r).mo, rate(r).est, rate(r).note)+'</tr>';
+    +'<td style="'+cell+';color:'+(r.at>0?'#008296':'#c0392b')+'">'+r.at+'</td><td style="'+cell+';color:#2563a8">'+r.way+'</td><td style="'+cell+';color:#0d4450;font-weight:900">'+(r.at+r.way)+'</td>'+coverTd(r.at+r.way+(r.prep||0), rate(r).mo, rate(r).est, rate(r).note)+'</tr>';
   const multi=rows.length>1;
   return '<div style="margin-top:8px;background:#f7f9fb;border-radius:8px;padding:6px 4px">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;padding:0 8px 2px"><span style="font-size:10.5px;font-weight:800;letter-spacing:0.5px;color:#8a97a6">AT AMAZON BY LISTING</span>'

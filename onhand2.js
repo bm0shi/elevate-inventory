@@ -439,7 +439,7 @@
   }
   function stats(p, t) {
     const lt = typeof listingTotals === 'function' ? listingTotals(p) : { at: 0, way: 0, rate: 0 };
-    const cover = lt.rate > 0 ? (lt.at + lt.way) / (lt.rate / 30) : null;
+    const cover = lt.rate > 0 ? (lt.at + lt.way + (lt.prep || 0)) / (lt.rate / 30) : null;
     const split = (s, d) => (typeof sdSplit === 'function' && d != null) ? sdSplit(s, d) : '';
     const x = p.transit_split;
     const waySub = x ? [x.single ? x.single + ' single' : '', x.duo ? x.duo + ' in duos' : '', x.other ? x.other + ' other' : ''].filter(Boolean).join(' · ') : '';
@@ -454,7 +454,7 @@
         (t > (lt.way || 0) ? '<div class="x" style="color:#b7791f;font-weight:700" title="Amazon\'s own inbound count is lower. Tap to see which shipments.">⚠ Amz ' + n0(lt.way || 0) + '</div>' : (waySub ? '<div class="x">' + E(waySub) + '</div>' : '')) + '</div>' +
       cell('At Amazon', K.fba, n0(lt.at), lt.way ? lt.way + ' inbound' : '', 'Bottles at Amazon across this product’s listings (single + duos)') +
       '<div class="oh2-st oh2-gt" title="On hand (pending prep and prepped included) + on the way + at Amazon"><div class="k">Total</div><div class="v">' + n0(grandTotal(p)) + '</div><div class="x">(GRAND TOTAL)</div></div>' +
-      '<div class="oh2-st" title="Days the stock at Amazon plus Amazon\'s inbound lasts at the best-estimate sales rate. The warehouse is not counted."><div class="k">FBA cover</div><div class="v">' + coverBadge(cover) + '</div></div>' +
+      '<div class="oh2-st" title="Days the stock lasts at the best-estimate sales rate: prepped (labelled, ready to ship) + on the way + at Amazon. Loose stock and Pending Prep are not counted."><div class="k">FBA cover</div><div class="v">' + coverBadge(cover) + '</div></div>' +
       '</div>';
   }
   // SELLS AS (owner 11/5: "it's getting hard to read what items I can make
@@ -479,7 +479,7 @@
       const sold = N ? (N.sold && N.sold[r.asin]) || 0 : null;
       const s3 = typeof ss3p === 'function' ? ss3p(r.asin) : null;
       const R = typeof demandRate === 'function' ? demandRate(r.asin, r.sold) : { mo: 0 }, tot = r.at + r.way;
-      const cover = R.mo > 0 ? tot / (R.mo / 30) : null;
+      const cover = R.mo > 0 ? (tot + (r.prep || 0)) / (R.mo / 30) : null;
       return '<td data-l="We sold 30d" class="bs g1' + (sold ? '' : ' z') + '" title="' + E('Our own units sold, the last 30 days' + (r.sold != null ? ' · whole listing (all sellers, Keepa) ~' + n0(r.sold) + '/mo' : '')) + '">' + (sold == null ? '…' : n0(sold)) + '</td>' +
         (((T => T ? '<td data-l="Total / mo" class="bs' + (T.none ? ' z' : '') + '" title="' + E(T.t) + '">' + (T.none ? '<span style="font-size:11.5px;font-weight:700;color:#8a6d1f">' + E(T.s) + '</span>' : E(T.s) + '<div style="font-size:10.5px;font-weight:700;color:' + K.muted + '">total / mo</div>') + '</td>' : null)(typeof ssTotal === 'function' ? ssTotal(r.asin) : null)) ||
         (s3 ? '<td data-l="3P avg / mo" class="bs" title="' + E(s3.t) + '">~' + n0(s3.v) + '</td>'
@@ -541,12 +541,12 @@
   // the way) lasts. Red under 21 days, amber under 45, green beyond.
   function coverOf(p) {
     const lt = typeof listingTotals === 'function' ? listingTotals(p) : { at: 0, way: 0, rate: 0 };
-    return lt.rate > 0 ? (lt.at + lt.way) / (lt.rate / 30) : null;
+    return lt.rate > 0 ? (lt.at + lt.way + (lt.prep || 0)) / (lt.rate / 30) : null;
   }
   function healthChip(p) {
     const c = coverOf(p); if (c == null) return '';
     const d = Math.round(c), cls = d < 21 ? 'crit' : d < 45 ? 'warn' : 'good';
-    return '<span class="st-chip ' + cls + '" title="Days the stock at Amazon + on the way lasts at the best-estimate sales rate"><i></i>' + (cls === 'crit' ? 'Low at Amazon' : cls === 'warn' ? 'Watch' : 'Healthy') + ' · ' + n0(d) + 'd</span>';
+    return '<span class="st-chip ' + cls + '" title="Days the stock lasts at the best-estimate sales rate: prepped + on the way + at Amazon"><i></i>' + (cls === 'crit' ? 'Low at Amazon' : cls === 'warn' ? 'Watch' : 'Healthy') + ' · ' + n0(d) + 'd</span>';
   }
   function duoChip(p, available) {
     // a pack / kit / duo on its own card: how many its parts build now (owner 12/1, packs as own cards)
@@ -622,7 +622,7 @@
   function row(p) {
     const o = p.onhand || 0, pend = p.pending_prep || 0, prep = p.prepped || 0, available = Math.max(0, o - pend - prep);
     const lt = typeof listingTotals === 'function' ? listingTotals(p) : { at: 0, way: 0, rate: 0 };
-    const cover = lt.rate > 0 ? (lt.at + lt.way) / (lt.rate / 30) : null;
+    const cover = lt.rate > 0 ? (lt.at + lt.way + (lt.prep || 0)) / (lt.rate / 30) : null;
     const s3 = typeof ss3p === 'function' ? ss3p(p.asin) : null;
     const img = p.image ? '<img src="' + E(p.image) + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">' : '<span class="ph"></span>';
     return '<tr><td><div class="nm">' + img + '<div class="t">' + (typeof amzLinkSized === 'function' ? amzLinkSized(p.asin, p.name) : E(p.name)) +
@@ -686,7 +686,7 @@
           free = freeOf(r.asin);
         }
         out.push({ asin: r.asin, duo, name: duo ? (r.name || (own && own.name) || 'Duo ' + r.asin) : p.name, at: r.at || 0, way: r.way || 0,
-          cover: mo > 0 ? tot / (mo / 30) : null, mo, est: !!R.est, note: R.note || '', need, prep, add: need == null ? null : Math.max(0, need - prep), free });
+          cover: mo > 0 ? (tot + (r.prep || 0)) / (mo / 30) : null, mo, est: !!R.est, note: R.note || '', need, prep, add: need == null ? null : Math.max(0, need - prep), free });
       }
     }
     const st = (() => { try { return JSON.parse(store.get('ohRsSort') || '') || {}; } catch (e) { return {}; } })();
