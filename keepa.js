@@ -43,6 +43,8 @@ async function getProducts(asins, onProgress, onBatch, opt) {
       } catch (err) {
         if (err.response?.status === 429) {
           const refillIn = err.response.data?.refillIn || 20000;
+          // say so: the screen sat on its last step and looked stuck (owner 12/4, Brand Finder)
+          if (onProgress) onProgress(`out of Keepa tokens, waiting ${Math.round(Math.min(refillIn + 1000, 65000) / 1000)}s for them to refill…`);
           await sleep(Math.min(refillIn + 1000, 65000));
           continue;
         }
@@ -67,6 +69,7 @@ async function getProducts(asins, onProgress, onBatch, opt) {
       }
       if (resp.data.error && resp.data.error.type === 'NOT_ENOUGH_TOKEN') {
         const refillIn = resp.data.refillIn || 20000;
+        if (onProgress) onProgress(`out of Keepa tokens, waiting ${Math.round(Math.min(refillIn + 1000, 65000) / 1000)}s for them to refill…`);
         await sleep(Math.min(refillIn + 1000, 65000));
         continue;
       }
@@ -213,7 +216,8 @@ function simplify(p) {
 // Keepa Product Finder: the ASINs matching a selection (brand, offer count,
 // sales rank…), best first. 10 tokens + 1 per 100 ASINs. Brand Finder (owner
 // 11/8) uses it to list a brand's listings before reading them.
-async function findAsins(selection) {
+async function findAsins(selection, onWait) {
+  const wait = ms => { if (onWait) onWait(`out of Keepa tokens, waiting ${Math.round(ms / 1000)}s for them to refill…`); return sleep(ms); };
   if (!keyOk()) throw new Error('KEEPA_API_KEY not set');
   const url = `${KEEPA_BASE}/query?key=${process.env.KEEPA_API_KEY}&domain=${DOMAIN}&selection=${encodeURIComponent(JSON.stringify(selection))}`;
   for (let attempt = 1; attempt <= 6; attempt++) {
@@ -221,12 +225,12 @@ async function findAsins(selection) {
     try { resp = await axios.get(url, { timeout: 60000, decompress: true }); }
     catch (err) {
       const st = err.response?.status, d = err.response?.data;
-      if (st === 429 || (d && d.error && d.error.type === 'NOT_ENOUGH_TOKEN')) { await sleep(Math.min(((d && d.refillIn) || 20000) + 1000, 65000)); continue; }
+      if (st === 429 || (d && d.error && d.error.type === 'NOT_ENOUGH_TOKEN')) { await wait(Math.min(((d && d.refillIn) || 20000) + 1000, 65000)); continue; }
       if (st >= 500 && attempt < 4) { await sleep(5000); continue; }
       throw new Error('Keepa finder ' + (st || '') + ': ' + (typeof d === 'string' ? d.slice(0, 150) : JSON.stringify(d || err.message).slice(0, 150)));
     }
     if (resp.data && resp.data.error) {
-      if (resp.data.error.type === 'NOT_ENOUGH_TOKEN') { await sleep(Math.min((resp.data.refillIn || 20000) + 1000, 65000)); continue; }
+      if (resp.data.error.type === 'NOT_ENOUGH_TOKEN') { await wait(Math.min((resp.data.refillIn || 20000) + 1000, 65000)); continue; }
       throw new Error('Keepa finder: ' + (resp.data.error.message || resp.data.error.type));
     }
     return { asins: resp.data.asinList || [], total: resp.data.totalResults || 0, tokensLeft: resp.data.tokensLeft };
