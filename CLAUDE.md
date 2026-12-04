@@ -148,7 +148,7 @@ These live in comments next to the code. Read the comment before changing the co
 - **Inventory Value:** prices 20 ASINs a call (`getMyPrices`), covers every listing at Amazon whether it's in the catalog or not, and runs with the full morning sync. → `docs/rules.md`
 - **Price List Check:** Admin → Planning → Price List Check (`lib/price-list.js`, `/api/price-check/*`, `ownerAuth`): a distributor's price list (.xlsx / .csv) → each UPC's Amazon listing (catalog search by UPC) → Keepa → profit per unit after Amazon's fees for every cost column. → `docs/lib.md`
 - **Brand Finder:** Admin → Planning → Brand Finder (`lib/brand-finder.js`, `/api/brand-finder/*`, `ownerAuth`): Cosmoprof brands scored from Keepa and Amazon's offers, with the owner's marks, filters, retail prices and copyable ASINs. → `docs/rules.md`
-- **Front end:** wrap any outside text (names, descriptions, error messages) in `esc()` before putting it into HTML. Check `d.ok === false` / `d.error` on every stock action and show the failure; never toast success without checking.
+- **Front end:** wrap any outside text (names, descriptions, error messages) in `esc()` before putting it into HTML. Inside a quoted JS string in an onclick attribute use `jsq()` instead (`esc` alone broke Woody's). Check `d.ok === false` / `d.error` on every stock action and show the failure; never toast success without checking.
 - **Amazon:** go through the `http` client in `spapi.js` (fresh token per request, timeout). Don't swallow errors into empty results — callers treat empty as "nothing there".
 
 ## Checking a change

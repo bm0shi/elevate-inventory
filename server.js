@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'plcase-1221';
+const BUILD_ID = 'bfquote-1222';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -8059,13 +8059,13 @@ app.post('/api/brand-finder/start', ownerAuth, async (req, res) => {
           // Every spelling at once (Cosmoprof's "John Paul Mitchell Systems" is
           // "Paul Mitchell" on Amazon), plus what the owner typed for it.
           const variants = brandFinder.brandVariants(brand, aliases[brand.toLowerCase()] || []);
-          const f = await keepa.findAsins(brandFinder.finderSelection(brand, opt, variants));
+          const f = await keepa.findAsins(brandFinder.finderSelection(brand, opt, variants), t => { brandJob.step = `${brand}: ${t}`; });
           brandJob.tokensLeft = f.tokensLeft;
           const top = f.asins.slice(0, opt.perBrand);
           let products = [];
           if (top.length) {
             brandJob.step = `${brand}: reading ${top.length} listings (sales, sellers)…`;
-            const r = await keepa.getProducts(top, null, null, { buybox: false });
+            const r = await keepa.getProducts(top, t => { if (/waiting/.test(t)) brandJob.step = `${brand}: ${t}`; }, null, { buybox: false });
             products = r.products; if (r.tokensLeft != null) brandJob.tokensLeft = r.tokensLeft;
           }
           // The real sellers on its 8 best listings (Amazon's offers, no
