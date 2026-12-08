@@ -417,13 +417,14 @@
   }
 
   // ---------- one product ----------
-  // GRAND TOTAL (owner 10/24): everything we own of it, in bottles: on the
-  // shelf (pending prep and prepped included) + on the way + at Amazon. The
-  // same five parts the stock bar adds up.
-  function grandTotal(p) {
-    const o = p.onhand || 0, pend = p.pending_prep || 0, prep = p.prepped || 0;
-    const lt = typeof listingTotals === 'function' ? listingTotals(p) : { at: p.fba_total || 0 };
-    return Math.max(0, o - pend - prep) + pend + prep + (p.transit || 0) + (lt.at || 0);
+  // FBA TOTAL (owner 12/8: "the 1036 is throwing me off. can we seperate the
+  // on the shelf/available stock from that count because i see we have 600
+  // available so i dont need it to count it twice"): the tile beside FBA cover
+  // shows exactly what the cover counts, prepped + on the way (Amazon's
+  // inbound) + at Amazon. The shelf is the big Available number on the card.
+  function fbaTotal(p) {
+    const lt = typeof listingTotals === 'function' ? listingTotals(p) : { at: 0, way: 0, prep: 0 };
+    return (lt.at || 0) + (lt.way || 0) + (lt.prep || 0);
   }
   function stockBar(p, available) {
     const lt = typeof listingTotals === 'function' ? listingTotals(p) : { at: p.fba_total || 0, way: 0 };
@@ -453,7 +454,7 @@
       '<div class="oh2-st" style="cursor:pointer" onclick="ohTransit(\'' + q1(p.asin) + '\',' + (lt.way || 0) + ')" title="Left the warehouse, not checked in at Amazon yet. Tap for the shipments."><div class="k"><i style="background:' + K.way + '"></i>On the way</div><div class="v' + (t ? '' : ' dim') + '">' + n0(t) + '</div>' +
         (t > (lt.way || 0) ? '<div class="x" style="color:#b7791f;font-weight:700" title="Amazon\'s own inbound count is lower. Tap to see which shipments.">⚠ Amz ' + n0(lt.way || 0) + '</div>' : (waySub ? '<div class="x">' + E(waySub) + '</div>' : '')) + '</div>' +
       cell('At Amazon', K.fba, n0(lt.at), lt.way ? lt.way + ' inbound' : '', 'Bottles at Amazon across this product’s listings (single + duos)') +
-      '<div class="oh2-st oh2-gt" title="On hand (pending prep and prepped included) + on the way + at Amazon"><div class="k">Total</div><div class="v">' + n0(grandTotal(p)) + '</div><div class="x">(GRAND TOTAL)</div></div>' +
+      '<div class="oh2-st oh2-gt" title="What FBA cover counts: prepped + on the way + at Amazon. The shelf (Available) is not in it."><div class="k">FBA total</div><div class="v">' + n0(fbaTotal(p)) + '</div><div class="x">(PREP + WAY + AMZ)</div></div>' +
       '<div class="oh2-st" title="Days the stock lasts: prepped (labelled, ready to ship) + on the way + at Amazon, ÷ the 3P avg a month (the best estimate when there is no 3P avg). Loose stock and Pending Prep are not counted."><div class="k">FBA cover</div><div class="v">' + coverBadge(cover) + '</div></div>' +
       '</div>';
   }
@@ -630,7 +631,7 @@
       '<td class="big bw g1" style="color:' + (available <= 0 ? K.crit : K.ink) + '">' + n0(available) + '</td>' +
       '<td class="bw">' + (p.is_bundle ? '—' : E(typeof casesParts === 'function' ? casesParts(available, caseQtyOf(p)).main : '')) + '</td>' +
       '<td class="bw">' + n0(pend) + '</td><td class="bw">' + n0(prep) + '</td><td class="ba g1">' + n0(p.transit) + '</td><td class="ba">' + n0(lt.at) + '</td>' +
-      '<td class="g1" title="On hand (pending prep and prepped included) + on the way + at Amazon"><div class="big" style="color:' + K.brand + '">' + n0(grandTotal(p)) + '</div></td>' +
+      '<td class="g1" title="What FBA cover counts: prepped + on the way + at Amazon (the shelf is in Available)"><div class="big" style="color:' + K.brand + '">' + n0(fbaTotal(p)) + '</div></td>' +
       '<td class="bs g1 ' + heat(cover) + '">' + coverBadge(cover) + '</td><td class="bs"' + ((T => T ? ' title="' + E(T.t) + '">' + (T.none ? '—' : E(T.s) + ' <small style="color:' + K.muted + ';font-weight:700">total</small>') : '>' + (s3 ? '~' + n0(s3.v) : '—'))(typeof ssTotal === 'function' ? ssTotal(p.asin) : null)) + '</td>' +
       '<td><div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap"><button class="oh-btn primary sm" onclick="requestPrep(\'' + q1(p.asin) + '\',' + (p.is_component || p.is_bundle ? 'true' : 'false') + ')">Prep</button><button class="oh-btn sm oh2-pre" onclick="requestPrep(\'' + q1(p.asin) + '\',' + (p.is_component || p.is_bundle ? 'true' : 'false') + ',true)" title="Prelabeling only: label now, not part of any shipment">Prelabel</button><button class="oh-btn ghost sm" onclick="ohAdjust(\'' + q1(p.asin) + '\')">Fix</button></div></td></tr>';
   }
@@ -762,7 +763,7 @@
     if (lay === 'table') {
       body.innerHTML = pre + '<div class="oh2-tblwrap"><table class="oh2-tbl' + (store.get('ohDensity') === 'compact' ? ' compact' : '') + '" onclick="ohTblSort(event)"><colgroup><col style="width:23%"><col style="width:7%"><col style="width:9%"><col style="width:6%"><col style="width:6%"><col style="width:7%"><col style="width:7%"><col style="width:8%"><col style="width:7%"><col style="width:7%"><col style="width:13%"></colgroup>' +
         '<thead><tr class="grp"><th></th><th colspan="4" class="gw g1">In the warehouse</th><th colspan="2" class="ga g1">Amazon</th><th class="gt g1">Everything</th><th colspan="2" class="gs g1">Sales &amp; health</th><th></th></tr>' +
-        '<tr class="cols">' + [['Product', 'name'], ['Available', 'onhand_desc', 'g1'], ['Cases'], ['Pending'], ['Prepped'], ['On the way', 'transit_desc', 'g1'], ['At Amazon', 'fba_asc'], ['Grand total', null, 'g1'], ['FBA cover', 'fbacover_asc', 'g1'], ['3P avg / mo'], ['']]
+        '<tr class="cols">' + [['Product', 'name'], ['Available', 'onhand_desc', 'g1'], ['Cases'], ['Pending'], ['Prepped'], ['On the way', 'transit_desc', 'g1'], ['At Amazon', 'fba_asc'], ['FBA total', null, 'g1'], ['FBA cover', 'fbacover_asc', 'g1'], ['3P avg / mo'], ['']]
           .map(([t, k, c]) => { const cur = (document.getElementById('sortOnhand') || {}).value || ''; const on = k && (cur === k || (k === 'name' && cur === 'name_desc') || (k === 'onhand_desc' && cur === 'onhand_asc'));
             return '<th class="' + [c || '', k ? 'srt' : '', on ? 'on' : ''].join(' ').trim() + '"' + (k ? ' data-srt="' + k + '" title="Sort"' : '') + '>' + t + (on ? (cur === 'name_desc' || cur === 'onhand_asc' ? ' ▲' : ' ▼') : '') + '</th>'; }).join('') + '</tr></thead><tbody>' +
         list.map(row).join('') + '</tbody></table></div>';
