@@ -821,7 +821,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
           <div class="subcard"><div class="subgroup-label">📦 Data</div><div class="subgroup-btns"><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="market" onclick="showSubTab('market',event)">Market Data</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="velocity" onclick="showSubTab('velocity',event)">Velocity</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="value" onclick="showSubTab('value',event)">Inventory Value</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="fbainv" onclick="showSubTab('fbainv',event)">FBA Inventory</button></div></div>
           <div class="subcard"><div class="subgroup-label">🚚 Shipments</div><div class="subgroup-btns"><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="transit" onclick="showSubTab('transit',event)">In Transit</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="shipments" onclick="showSubTab('shipments',event)">Shipments</button></div></div>
           <div class="subcard"><div class="subgroup-label">🏷️ Prices</div><div class="subgroup-btns"><button class="subtab amz" title="Night price drop: lower prices in time slots, put them back after" data-sub="reprice" onclick="showSubTab('reprice',event)">Repricer</button></div></div>
-          <div class="subcard"><div class="subgroup-label">🧭 Planning</div><div class="subgroup-btns"><button class="subtab" data-sub="smartscout" onclick="showSubTab('smartscout',event)">Smart Scout</button><button class="subtab" data-sub="ssorders" onclick="showSubTab('ssorders',event)">Smart Scout Orders</button><button class="subtab" data-sub="toadd" onclick="showSubTab('toadd',event)">Products to Add</button><button class="subtab" data-sub="brands" onclick="showSubTab('brands',event)">Brand Finder</button><button class="subtab" data-sub="pricecheck" onclick="showSubTab('pricecheck',event)">Price List Check</button></div></div>
+          <div class="subcard"><div class="subgroup-label">🧭 Planning</div><div class="subgroup-btns"><button class="subtab" data-sub="smartscout" onclick="showSubTab('smartscout',event)">Smart Scout</button><button class="subtab" data-sub="ssorders" onclick="showSubTab('ssorders',event)">Smart Scout Orders</button><button class="subtab" data-sub="toadd" onclick="showSubTab('toadd',event)">Products to Add</button><button class="subtab" data-sub="brands" onclick="showSubTab('brands',event)">Brand Finder</button><button class="subtab" data-sub="pricecheck" onclick="showSubTab('pricecheck',event)">Price List Check</button><button class="subtab" data-sub="orderwatch" onclick="showSubTab('orderwatch',event)">📋 Order Watch</button></div></div>
           <div class="subcard"><div class="subgroup-label">✅ Checks</div><div class="subgroup-btns"><button class="subtab" data-sub="status" onclick="showSubTab('status',event)">App status<span id="statusDot" class="fresh-tag" style="display:none"></span></button><button class="subtab" data-sub="history" onclick="showSubTab('history',event)">Received Log</button><button class="subtab" data-sub="shortages" onclick="showSubTab('shortages',event)">Shortages<span id="shortBadge" class="fresh-tag stale" style="display:none"></span></button><button class="subtab" data-sub="bundles" onclick="showSubTab('bundles',event)">Bundles</button><button class="subtab" data-sub="audit" onclick="showSubTab('audit',event)">Stock Audit</button><button class="subtab" data-sub="maphealth" onclick="showSubTab('maphealth',event)">Mapping Health</button><button class="subtab" data-sub="hzstore" onclick="showSubTab('hzstore',event)" title="Cubic feet per ASIN for a dangerous-goods storage increase request">Hazmat storage</button></div></div>
           <div class="subcard"><div class="subgroup-label">📍 Item locations</div><div class="subgroup-btns"><button class="subtab" data-sub="itemlocs" onclick="showSubTab('itemlocs',event)">Item Locations</button></div></div>
           <div class="subcard"><div class="subgroup-label">🧪 Beta testing</div><div class="subgroup-btns"><button class="subtab betatoggle" id="betaToggle" onclick="toggleBeta()">Show ▸</button><span id="betaBtns" style="display:none;gap:5px;flex-wrap:wrap"><button class="subtab" data-sub="restock" onclick="showSubTab('restock',event)">Restock Plan</button><button class="subtab" data-sub="sendnext" onclick="showSubTab('sendnext',event)">Send Next</button><button class="subtab" data-sub="orders" onclick="showSubTab('orders',event)">Suggested Orders (CosmoProf)</button><button class="subtab" data-sub="count" onclick="showSubTab('count',event)">Cycle Count</button></span></div></div>
@@ -1072,6 +1072,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
   </div>
 <div id="sub-brands" class="subpanel"><div id="brandsBody"><div class="hint" style="padding:20px;text-align:center">Loading…</div></div></div>
 <div id="sub-pricecheck" class="subpanel"><div id="pcBody"><div class="hint" style="padding:20px;text-align:center">Loading…</div></div></div>
+<div id="sub-orderwatch" class="subpanel"><div id="owBody"><div class="hint" style="padding:20px;text-align:center">Loading…</div></div></div>
 <div id="sub-toadd" class="subpanel">
     <div class="box">
       <div style="font-weight:700">Products to Add — Expansion Roadmap</div>
@@ -5472,6 +5473,7 @@ function showSubTab(name, ev){
   if(name==='toadd'){ if(window._toaddData) renderToAdd(); else loadToAdd(); }
   if(name==='brands') loadBrands();
   if(name==='pricecheck') loadPriceCheck();
+  if(name==='orderwatch') loadOrderWatch();
   if(name==='market'){ if(window._mktData) renderMarket(); else loadMktCache(); checkMarketJobOnOpen(); }
   if(name==='velocity'){ if(window._velData) renderVelocity(); else loadVelCache(); }
   if(name==='value'){ if(window._valData) renderValue(); else loadValCache(); ownerApi('/api/inventory-value/status').then(j=>{ if(j&&j.running){ document.getElementById('valueBody').innerHTML='<div class="box" style="text-align:center;padding:24px"><div style="font-weight:700">Price pull in progress…</div><div id="valProgress" class="hint" style="margin-top:6px">'+(j.progress||'')+'</div></div>'; pollValJob(); } }).catch(()=>{}); }
@@ -11140,6 +11142,92 @@ function sortRows(key, rows, get){
   return rows.slice().sort((a,b)=>{ const x=g(a), y=g(b);
     if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1;
     return (typeof x==='string'?x.localeCompare(y):x-y)*st.dir; });
+}
+
+// ---- ORDER WATCH (Admin → Planning, owner 12/8): what will need ordering soon ----
+// "a order screen in admin thats basically me keeping an eye on whats going to
+// need to be ordered soon … sortable by lowest fba cover to largest … filter
+// items where there was zero sales for 3p and us and listings where amazon was
+// 100% the seller". One row per Amazon listing (singles, duos, packs: On Hand's
+// listingRows), FBA stock = prepped + on the way + at Amazon, and cover two
+// ways: at our own pace (our units sold, last 30 days to today) and at the 3P
+// avg (Paul Mitchell listings; other brands show their whole-listing sales and
+// no 3P cover). Worst = the sooner of the two, the default sort. Display only.
+let _owF=null;
+function owF(){ if(!_owF){ _owF={nosales:false, amazon:false, q:''}; try{ Object.assign(_owF, JSON.parse(localStorage.getItem('owF')||'{}')); }catch(e){} } return _owF; }
+function owSave(){ try{ localStorage.setItem('owF', JSON.stringify(owF())); }catch(e){} }
+function loadOrderWatch(){
+  const el=document.getElementById('owBody'); if(!el) return;
+  const need=[];
+  if(!(products||[]).length) need.push(Promise.resolve(loadProducts()));
+  if(!ssAvg) need.push(loadSsAvg());
+  if(!window._soldNow){ loadSoldNow._at=0; need.push(api('/api/our-sold30?to=today').then(d=>{ if(d&&d.ok) window._soldNow=d; })); }
+  if(typeof _bundles!=='undefined' && !_bundles && typeof loadBundles==='function') try{ need.push(Promise.resolve(loadBundles())); }catch(e){}
+  if(need.length) el.innerHTML='<div class="hint" style="padding:20px;text-align:center">Loading sales and stock…</div>';
+  Promise.all(need).catch(()=>{}).then(renderOrderWatch);
+}
+function owRows(){
+  const N=window._soldNow, seen=new Set(), out=[];
+  const byAsin=a=>(products||[]).find(x=>x.asin===a)||null;
+  const freeOf=a=>{ const x=byAsin(a); return x?Math.max(0,(x.onhand||0)-(x.pending_prep||0)-(x.prepped||0)):0; };
+  for(const p of (products||[])){
+    for(const r of listingRows(p)){
+      if(seen.has(r.asin)) continue; seen.add(r.asin);
+      const duo=r.label==='Duo', own=byAsin(r.asin)||{};
+      const sold=N&&N.sold?(N.sold[r.asin]||0):null;
+      const s3=ss3p(r.asin), T=ssTotal(r.asin), w=ssAvg&&ssAvg.why&&ssAvg.why[r.asin];
+      const avg=!T&&s3&&s3.v>0?s3.v:null;
+      const fba=(r.at||0)+(r.way||0)+(r.prep||0);
+      const coverOurs=sold>0?fba/(sold/30):null, cover3p=avg?fba/(avg/30):null;
+      const covers=[coverOurs,cover3p].filter(x=>x!=null);
+      const tt=ssAvg&&ssAvg.total&&ssAvg.total[r.asin];
+      const amazonOnly=(w&&w.k==='amazon')||(tt&&tt.amazonPct!=null&&tt.amazonPct>=95);
+      let free;
+      if(duo){ const comp=(typeof _bundles!=='undefined'&&_bundles||[]).find(b=>b.bundle_asin===r.asin); free=comp&&comp.components&&comp.components.length?Math.min(...comp.components.map(c=>Math.floor(freeOf(c.asin)/(c.qty||1)))):(typeof bundleCanBuild==='function'?bundleCanBuild(r.asin).n:null); }
+      else free=freeOf(r.asin);
+      out.push({ asin:r.asin, duo, pack:r.pack||0, name:duo?(r.name||own.name||'Duo '+r.asin):p.name, prep:r.prep||0, way:r.way||0, at:r.at||0, fba,
+        sold, avg, total:T&&!T.none?T.v:null, totalS:T&&!T.none?T.s:null, coverOurs, cover3p, worst:covers.length?Math.min(...covers):null,
+        noSales:!(sold>0) && !(avg>0) && !(T&&T.v>0), amazonOnly, free });
+    }
+  }
+  return out;
+}
+function owSet(k,v){ owF()[k]=v; owSave(); renderOrderWatch(); }
+function renderOrderWatch(){
+  const el=document.getElementById('owBody'); if(!el) return;
+  const F=owF(), all=owRows();
+  const hidNo=all.filter(r=>r.noSales), hidAmz=all.filter(r=>r.amazonOnly&&!r.noSales);
+  const q=String(F.q||'').toLowerCase().trim();
+  let rows=all.filter(r=>(F.nosales||!r.noSales)&&(F.amazon||!r.amazonOnly)&&(!q||(String(r.name)+' '+r.asin).toLowerCase().includes(q)));
+  sortState('ow','worst',1);
+  rows=sortRows('ow', rows, { name:r=>String(r.name||''), prep:r=>r.prep, way:r=>r.way, at:r=>r.at, fba:r=>r.fba, sold:r=>r.sold, avg:r=>r.avg!=null?r.avg:r.total, ours:r=>r.coverOurs, p3:r=>r.cover3p, worst:r=>r.worst, free:r=>r.free });
+  const dayC=d=>d==null?'#8a97a6':d<21?'#c0392b':d<45?'#b7791f':'#1e8449';
+  const dayBg=d=>d==null?'':d<21?'#fdecea':d<45?'#fff6e5':'#eef8f1';
+  const days=(d,strong)=>'<td style="text-align:center;font-weight:'+(strong?900:700)+';color:'+dayC(d)+';background:'+dayBg(d)+'">'+(d==null?'—':Math.round(d).toLocaleString()+'d')+'</td>';
+  const n=v=>v==null?'<span class="hint">—</span>':Number(v).toLocaleString();
+  const urgent=rows.filter(r=>r.worst!=null&&r.worst<21).length, soon=rows.filter(r=>r.worst!=null&&r.worst>=21&&r.worst<45).length;
+  const chip=(k,label,count)=>'<button class="action" onclick="owSet(\''+k+'\','+(!F[k])+')" style="padding:7px 12px;font-size:12.5px;background:'+(F[k]?'#0d4450':'#eef2f6')+';color:'+(F[k]?'#fff':'#1f2733')+'">'+(F[k]?'✓ Showing ':'Show ')+label+' ('+count+')</button>';
+  const th=(c,l,cls)=>sortTh('ow',c,l,'renderOrderWatch',cls);
+  let h='<div class="box"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap"><div><b style="font-size:17px">📋 Order Watch</b>'
+    +'<div class="hint" style="margin-top:2px">FBA stock = prepped + on the way + at Amazon. Cover = how many days that lasts at our own pace (our units sold, last 30 days) and at the 3P avg. <b>Worst</b> is the sooner of the two. Red under 21 days, amber under 45.</div></div>'
+    +'<div style="font-size:13px;font-weight:800;white-space:nowrap"><span style="color:#c0392b">'+urgent+' under 21d</span> · <span style="color:#b7791f">'+soon+' under 45d</span></div></div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"><input id="owQ" placeholder="Search name or ASIN" value="'+esc(F.q||'')+'" oninput="owF().q=this.value;owSave();clearTimeout(window._owT);window._owT=setTimeout(()=>{renderOrderWatch();const i=document.getElementById(\'owQ\');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)" style="padding:8px 10px;min-width:220px">'
+    +chip('nosales','no sales from us or 3P',hidNo.length)+chip('amazon','Amazon-only listings',hidAmz.length)
+    +'<span class="hint">'+rows.length+' of '+all.length+' listings</span></div>'
+    +'<div style="overflow-x:auto;margin-top:10px"><table style="width:100%;min-width:980px;border-collapse:collapse;table-layout:fixed;font-size:13.5px"><colgroup><col style="width:30%"><col><col><col><col><col><col><col><col><col><col></colgroup>'
+    +'<thead><tr>'+th('name','Listing')+th('free','On shelf')+th('prep','Prepped')+th('way','On the way')+th('at','At Amazon')+th('fba','FBA total')+th('sold','We sold 30d')+th('avg','3P avg / mo')+th('ours','Cover · ours')+th('p3','Cover · 3P')+th('worst','Worst')+'</tr></thead><tbody>'
+    +rows.map(r=>'<tr style="border-top:1px solid #eef2f6">'
+      +'<td style="padding:8px 6px;text-align:left"><span style="font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:999px;background:'+(r.duo?'#fdecea':'#eef2f6')+';color:'+(r.duo?'#c0392b':'#5a6472')+';margin-right:5px">'+(r.pack?'PACK OF '+r.pack:r.duo?'DUO':'SINGLE')+'</span>'+amzLinkSized(r.asin, r.name)
+        +(r.amazonOnly?' <span style="font-size:11px;color:#b45309;font-weight:800">Amazon only</span>':'')+(r.noSales?' <span style="font-size:11px;color:#8a97a6;font-weight:800">no sales</span>':'')
+        +'<div class="hint" style="font-size:11px;margin:1px 0 0;font-family:monospace">'+esc(r.asin)+'</div></td>'
+      +'<td style="text-align:center;color:#0d4450">'+n(r.free)+'</td><td style="text-align:center">'+n(r.prep)+'</td><td style="text-align:center">'+n(r.way)+'</td><td style="text-align:center">'+n(r.at)+'</td>'
+      +'<td style="text-align:center;font-weight:900;background:#f3f7fb">'+n(r.fba)+'</td>'
+      +'<td style="text-align:center;color:#7a4fb5;font-weight:800">'+(r.sold==null?'…':n(r.sold))+'</td>'
+      +'<td style="text-align:center;color:#7a4fb5"'+(r.total!=null?' title="Not a Paul Mitchell listing: the whole listing\'s sales a month (Keepa), so no 3P cover"':'')+'>'+(r.avg!=null?'~'+Math.round(r.avg).toLocaleString():r.total!=null?esc(r.totalS)+'<div class="hint" style="font-size:10px;margin:0">total / mo</div>':'—')+'</td>'
+      +days(r.coverOurs)+days(r.cover3p)+days(r.worst,true)+'</tr>').join('')
+    +(rows.length?'':'<tr><td colspan="11" class="hint" style="padding:14px;text-align:center">Nothing matches.</td></tr>')+'</tbody></table></div>'
+    +'<div class="hint" style="margin-top:8px">On shelf = free in the warehouse (not in Pending Prep or Prepped); a duo / pack = how many its parts build. Low cover with plenty on shelf means prep it, not order it. Click any header to sort.</div></div>';
+  el.innerHTML=h;
 }
 
 // ---- REPRICER (Admin → Prices): the night price drop, owner only ----
