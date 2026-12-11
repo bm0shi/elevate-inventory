@@ -11286,10 +11286,10 @@ function renderProofInv(){
   const nums=new Set(); L.forEach(l=>l.own.filter(r=>r.recent).forEach(r=>nums.add(r.invoice)));
   const numList=[...nums];
   let h='';
-  if(numList.length) h+='<div class="box" style="margin-top:10px"><b>Invoices to download</b> (each shows a listing exactly, last 365 days): '
+  if(numList.length) h+='<div class="box" style="margin-top:10px"><b>Invoices that show a listing exactly</b> (last 365 days): '
     +'<span style="font-family:monospace">'+numList.map(esc).join(', ')+'</span> '
     +'<button class="action" style="padding:5px 10px;font-size:12px" onclick="copyText(\''+jsq(numList.join(', '))+'\',this)">📋 Copy</button>'
-    +'<div class="hint">The app keeps each invoice\'s lines, not the PDF: download these from the supplier\'s site (Cosmoprof: My Account → Invoices). Upload the real invoice, unchanged.</div></div>';
+    +'<div class="hint">The app keeps each invoice\'s lines, not the PDF: get the PDFs from the supplier (Cosmoprof\'s invoice emails, or your account\'s order history) and upload them unchanged.</div></div>';
   h+=L.map(l=>{
     const own=l.own, recentOwn=own.filter(r=>r.recent), bottles=l.bottles;
     let chip, say;
@@ -11305,7 +11305,9 @@ function renderProofInv(){
       +'<div class="hint">ASIN '+esc(l.asin)+(l.sku?' · SKU '+esc(l.sku):'')+'</div>'
       +'<div style="margin-top:6px">'+say+'</div>'
       +piTable('pi_'+l.asin, own, false)
-      +(bottles.length?'<div style="margin-top:10px;font-weight:700">The bottles it\'s built from</div><div class="hint">Proof we bought genuine product, not proof of the set.</div>'+piTable('pib_'+l.asin, bottles, true):'')
+      +(bottles.length?(()=>{ const bn=[...new Set(bottles.filter(r=>r.recent).map(r=>r.invoice))];
+        return '<div style="margin-top:10px;font-weight:700">The bottles it\'s built from</div><div class="hint">Proof we bought genuine product, not proof of the set.'
+          +(bn.length?' Their '+bn.length+' invoice'+(bn.length>1?'s':'')+' from the last year: <span style="font-family:monospace">'+bn.map(esc).join(', ')+'</span> <button class="action" style="padding:4px 9px;font-size:12px" onclick="copyText(\''+jsq(bn.join(', '))+'\',this)">📋 Copy</button>':'')+'</div>'; })()+piTable('pib_'+l.asin, bottles, true):'')
       +'</div>';
   }).join('');
   out.innerHTML=h;
