@@ -79,7 +79,9 @@ because it shows unit costs). For each ASIN:
   rejection.
 - Older than 365 days is greyed; nothing linked says "No invoices in the app".
 
-The app keeps each invoice's lines, not its PDF: the copyable list of invoice
-numbers is what to download from the supplier. Never edit an invoice to show a
+The app keeps each invoice's lines, not its PDF: the copyable lists of invoice
+numbers (the exact-listing ones at the top; each built listing's bottle
+invoices under it, owner 12/11 "look how many we have") are what to download
+from the supplier. Never edit an invoice to show a
 configuration it doesn't.
 
