@@ -90,3 +90,26 @@ invoices under it, owner 12/11 "look how many we have") are what to download
 from the supplier. Never edit an invoice to show a
 configuration it doesn't.
 
+## Listings Amazon stopped
+
+Owner 12/11: "Looks like Amazon wants to shut down the duos … Paul Mitchell
+… they'd prefer singles … let's go with the duos Amazon said we can't sell.
+I'm sure more will come down the line." The four duos Account Health flagged
+on 12/2 (not an original manufacturer configuration, deadline Jan 1, 2027)
+are seeded once into `inv_stopped_listings` (marker `stopped_seed_1211` in
+`inv_cache`, so lifting one later doesn't bring it back on the next boot).
+
+- `POST /api/pending-prep/add` refuses a job for a stopped listing, live or
+  next batch (`stopped: true` in the reply; the browser shows it as an alert).
+  Jobs already on the list stay: Send back to On Hand clears them. The bottles
+  it's built from are not stopped and prep as singles as before.
+- The prep window shows the choice disabled with "⛔ AMAZON STOPPED THIS
+  LISTING: don't build it"; On Hand's duo row and Order Watch carry the chip
+  (`stoppedChip`, list from `GET /api/stopped`, `loadStopped`).
+- Order Watch's red box (`owStoppedBox`): prepped, on the way, at Amazon, our
+  30-day sales, days to the deadline, ~what sells by then and what's left
+  over. Left over means stock that will be stuck at Amazon (removal order,
+  relabel as singles); prepped duos not yet sent are better relabelled now.
+- The owner marks another listing or lifts one in Admin → Planning →
+  Invoices for Amazon (`piStop`, `POST /api/stopped`, `ownerAuth`).
+

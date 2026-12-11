@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'proofsum-1227';
+const BUILD_ID = 'stopped-1228';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -623,6 +623,24 @@ async function initDb() {
       WHERE cache_key='pack_settings' AND NOT (data ? 'deck6') AND COALESCE(data->>'deckIn','5') = '5';
     UPDATE inv_cache SET data = data || '{"deck6": true}'::jsonb
       WHERE cache_key='pack_settings' AND NOT (data ? 'deck6');
+    -- Listings Amazon has stopped (owner 12/11: "Amazon wants to shut down the
+    -- duos … let's go with the duos Amazon said we can't sell"): Pending Prep
+    -- refuses new jobs for them, the screens mark them, Order Watch shows
+    -- whether what's left sells through by the deadline. Seeded once with the
+    -- four duos Account Health flagged on 12/2 (ASIN creation policy); the
+    -- owner adds or lifts others from Admin → Planning → Invoices for Amazon.
+    CREATE TABLE IF NOT EXISTS inv_stopped_listings (
+      asin TEXT PRIMARY KEY,
+      reason TEXT,
+      deadline DATE,
+      stopped_at TIMESTAMPTZ DEFAULT now()
+    );
+    INSERT INTO inv_stopped_listings(asin, reason, deadline)
+      SELECT a, 'Amazon listing policy violation (12/2): not an original manufacturer configuration', DATE '2027-01-01'
+      FROM unnest(ARRAY['B07N63LGXJ','B07Q9H8NHP','B07T3N1KVS','B08HZW772P']) a
+      WHERE NOT EXISTS (SELECT 1 FROM inv_cache WHERE cache_key='stopped_seed_1211')
+      ON CONFLICT (asin) DO NOTHING;
+    INSERT INTO inv_cache(cache_key, data) VALUES ('stopped_seed_1211', '{"done": true}'::jsonb) ON CONFLICT (cache_key) DO NOTHING;
     -- Pending/received Cosmoprof invoices
     CREATE TABLE IF NOT EXISTS inv_invoices (
       order_number TEXT PRIMARY KEY,
@@ -4564,6 +4582,26 @@ app.get('/api/invoices', auth, async (req, res) => {
      GROUP BY i.order_number, i.invoice_date, i.status, i.created_at, i.supplier, i.held_from
      ORDER BY i.created_at DESC LIMIT 100`);
   res.json(rows);
+});
+
+// Listings Amazon has stopped (see inv_stopped_listings in initDb). Everyone
+// reads the list (the floor's prep window marks them); only the owner changes it.
+app.get('/api/stopped', auth, async (req, res) => {
+  const { rows } = await pool.query(`SELECT asin, reason, to_char(deadline,'YYYY-MM-DD') AS deadline, stopped_at FROM inv_stopped_listings ORDER BY stopped_at`);
+  res.json({ ok: true, stopped: rows });
+});
+app.post('/api/stopped', ownerAuth, async (req, res) => {
+  const asin = String((req.body && req.body.asin) || '').trim().toUpperCase();
+  if (!/^[A-Z0-9-]{5,20}$/.test(asin)) return res.status(400).json({ error: 'Pick a listing.' });
+  if (req.body.stop === false) {
+    await pool.query('DELETE FROM inv_stopped_listings WHERE asin=$1', [asin]);
+    return res.json({ ok: true, asin, stopped: false });
+  }
+  const reason = String(req.body.reason || 'Stopped by Amazon').slice(0, 200);
+  const dl = String(req.body.deadline || '').match(/^\d{4}-\d{2}-\d{2}$/) ? req.body.deadline : null;
+  await pool.query(`INSERT INTO inv_stopped_listings(asin, reason, deadline) VALUES($1,$2,$3)
+                    ON CONFLICT (asin) DO UPDATE SET reason=EXCLUDED.reason, deadline=COALESCE(EXCLUDED.deadline, inv_stopped_listings.deadline)`, [asin, reason, dl]);
+  res.json({ ok: true, asin, stopped: true });
 });
 
 // Invoices for Amazon (owner 12/11): Account Health asked for supplier
@@ -10681,6 +10719,12 @@ app.post('/api/pending-prep/add', auth, async (req, res) => {
       duoFlag = true;
     }
   }
+
+  // A listing Amazon has stopped (inv_stopped_listings) gets no new jobs:
+  // building more duos that can't be sold only strands bottles.
+  const stopped = (await pool.query('SELECT reason, deadline FROM inv_stopped_listings WHERE asin=$1', [requestAsin])).rows[0];
+  if (stopped) return res.status(400).json({ ok: false, stopped: true,
+    error: 'Amazon has stopped this listing' + (stopped.reason ? ' (' + stopped.reason + ')' : '') + '. Don\'t build more: prep its bottles as singles instead.' });
 
   // merge with an existing open request for the same item. The lock stops two
   // taps landing together from both missing the existing row and inserting a
