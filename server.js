@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'fbatotal-1224';
+const BUILD_ID = 'proofinv-1225';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -4564,6 +4564,61 @@ app.get('/api/invoices', auth, async (req, res) => {
      GROUP BY i.order_number, i.invoice_date, i.status, i.created_at, i.supplier, i.held_from
      ORDER BY i.created_at DESC LIMIT 100`);
   res.json(rows);
+});
+
+// Invoices for Amazon (owner 12/11): Account Health asked for supplier
+// invoices on 5 listings ("must show the exact configuration you have listed
+// for sale … provided for each ASIN"). For each ASIN: the invoice lines that
+// ARE that listing (the exact configuration Amazon asks for) and, for a duo /
+// pack / kit we build (inv_bundles), the lines of its bottles, kept apart,
+// because an invoice for two single bottles does not show a duo. The app keeps
+// the invoice's lines, not its PDF: the owner downloads the PDFs from the
+// supplier by these numbers. Owner only (it shows costs).
+app.get('/api/proof-invoices', ownerAuth, async (req, res) => {
+  const asins = [...new Set(String(req.query.asins || '').toUpperCase().split(/[^A-Z0-9-]+/).filter(a => a.length >= 5))].slice(0, 40);
+  if (!asins.length) return res.status(400).json({ error: 'Enter one or more ASINs.' });
+  const [prods, comps] = await Promise.all([
+    pool.query('SELECT asin, name, sku, image FROM inv_products WHERE asin = ANY($1)', [asins]),
+    pool.query('SELECT bundle_asin, component_asin, qty FROM inv_bundles WHERE bundle_asin = ANY($1)', [asins]),
+  ]);
+  const compAsins = [...new Set(comps.rows.map(c => c.component_asin))];
+  const all = [...new Set([...asins, ...compAsins])];
+  const [lines, names, sold] = await Promise.all([
+    pool.query(
+      `SELECT ii.asin, ii.cosmo_num, ii.description, ii.qty_expected AS shipped, ii.qty_received AS received, ii.unit_cost,
+              i.order_number, COALESCE(i.base_order, i.order_number) AS invoice_no, i.invoice_date, i.supplier, i.status, i.created_at
+       FROM inv_invoice_items ii JOIN inv_invoices i ON i.order_number = ii.order_number
+       WHERE ii.asin = ANY($1) ORDER BY i.created_at DESC`, [all]),
+    pool.query('SELECT asin, name FROM inv_products WHERE asin = ANY($1)', [compAsins]),
+    pool.query(`SELECT asin, SUM(units)::int AS units FROM inv_sales_asin_daily
+                WHERE asin = ANY($1) AND day > CURRENT_DATE - 365 GROUP BY asin`, [asins]).catch(() => ({ rows: [] })),
+  ]);
+  const nameOf = new Map([...prods.rows, ...names.rows].map(r => [r.asin, r.name]));
+  const soldOf = new Map(sold.rows.map(r => [r.asin, r.units]));
+  // Invoice dates are M/D/YY (findInvoiceDate); the check-in date stands in when missing.
+  const dayOf = l => {
+    const m = String(l.invoice_date || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+    if (m) return new Date(Date.UTC(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[1] - 1, +m[2]));
+    return l.created_at ? new Date(l.created_at) : null;
+  };
+  const yearAgo = Date.now() - 365 * 864e5;
+  const row = (l, role) => {
+    const d = dayOf(l);
+    return { role, asin: l.asin, name: nameOf.get(l.asin) || null, invoice: l.invoice_no, order: l.order_number,
+      date: l.invoice_date || (d ? d.toISOString().slice(0, 10) : null), recent: !!(d && d.getTime() >= yearAgo),
+      supplier: l.supplier || 'Cosmoprof', item: l.cosmo_num, description: l.description,
+      shipped: l.shipped, received: l.received, unitCost: l.unit_cost == null ? null : Number(l.unit_cost), status: l.status };
+  };
+  const out = asins.map(a => {
+    const p = prods.rows.find(r => r.asin === a) || {};
+    const parts = comps.rows.filter(c => c.bundle_asin === a).map(c => ({ asin: c.component_asin, qty: c.qty || 1, name: nameOf.get(c.component_asin) || null }));
+    const own = lines.rows.filter(l => l.asin === a).map(l => row(l, 'listing'));
+    const bottles = lines.rows.filter(l => parts.some(c => c.asin === l.asin)).map(l => row(l, 'component'));
+    return { asin: a, name: p.name || null, sku: p.sku || null, image: p.image || null, built: parts.length > 0, components: parts,
+      sold365: soldOf.has(a) ? soldOf.get(a) : null, own, bottles,
+      ownRecent: own.filter(r => r.recent).reduce((n, r) => n + (r.shipped || 0), 0) };
+  });
+  res.json({ ok: true, listings: out });
 });
 
 // Set an invoice's date by hand (for files that did not carry one).

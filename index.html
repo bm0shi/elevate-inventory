@@ -821,7 +821,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
           <div class="subcard"><div class="subgroup-label">📦 Data</div><div class="subgroup-btns"><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="market" onclick="showSubTab('market',event)">Market Data</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="velocity" onclick="showSubTab('velocity',event)">Velocity</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="value" onclick="showSubTab('value',event)">Inventory Value</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="fbainv" onclick="showSubTab('fbainv',event)">FBA Inventory</button></div></div>
           <div class="subcard"><div class="subgroup-label">🚚 Shipments</div><div class="subgroup-btns"><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="transit" onclick="showSubTab('transit',event)">In Transit</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="shipments" onclick="showSubTab('shipments',event)">Shipments</button></div></div>
           <div class="subcard"><div class="subgroup-label">🏷️ Prices</div><div class="subgroup-btns"><button class="subtab amz" title="Night price drop: lower prices in time slots, put them back after" data-sub="reprice" onclick="showSubTab('reprice',event)">Repricer</button></div></div>
-          <div class="subcard"><div class="subgroup-label">🧭 Planning</div><div class="subgroup-btns"><button class="subtab" data-sub="smartscout" onclick="showSubTab('smartscout',event)">Smart Scout</button><button class="subtab" data-sub="ssorders" onclick="showSubTab('ssorders',event)">Smart Scout Orders</button><button class="subtab" data-sub="toadd" onclick="showSubTab('toadd',event)">Products to Add</button><button class="subtab" data-sub="brands" onclick="showSubTab('brands',event)">Brand Finder</button><button class="subtab" data-sub="pricecheck" onclick="showSubTab('pricecheck',event)">Price List Check</button><button class="subtab" data-sub="orderwatch" onclick="showSubTab('orderwatch',event)">📋 Order Watch</button></div></div>
+          <div class="subcard"><div class="subgroup-label">🧭 Planning</div><div class="subgroup-btns"><button class="subtab" data-sub="smartscout" onclick="showSubTab('smartscout',event)">Smart Scout</button><button class="subtab" data-sub="ssorders" onclick="showSubTab('ssorders',event)">Smart Scout Orders</button><button class="subtab" data-sub="toadd" onclick="showSubTab('toadd',event)">Products to Add</button><button class="subtab" data-sub="brands" onclick="showSubTab('brands',event)">Brand Finder</button><button class="subtab" data-sub="pricecheck" onclick="showSubTab('pricecheck',event)">Price List Check</button><button class="subtab" data-sub="orderwatch" onclick="showSubTab('orderwatch',event)">📋 Order Watch</button><button class="subtab" data-sub="proofinv" onclick="showSubTab('proofinv',event)">🧾 Invoices for Amazon</button></div></div>
           <div class="subcard"><div class="subgroup-label">✅ Checks</div><div class="subgroup-btns"><button class="subtab" data-sub="status" onclick="showSubTab('status',event)">App status<span id="statusDot" class="fresh-tag" style="display:none"></span></button><button class="subtab" data-sub="history" onclick="showSubTab('history',event)">Received Log</button><button class="subtab" data-sub="shortages" onclick="showSubTab('shortages',event)">Shortages<span id="shortBadge" class="fresh-tag stale" style="display:none"></span></button><button class="subtab" data-sub="bundles" onclick="showSubTab('bundles',event)">Bundles</button><button class="subtab" data-sub="audit" onclick="showSubTab('audit',event)">Stock Audit</button><button class="subtab" data-sub="maphealth" onclick="showSubTab('maphealth',event)">Mapping Health</button><button class="subtab" data-sub="hzstore" onclick="showSubTab('hzstore',event)" title="Cubic feet per ASIN for a dangerous-goods storage increase request">Hazmat storage</button></div></div>
           <div class="subcard"><div class="subgroup-label">📍 Item locations</div><div class="subgroup-btns"><button class="subtab" data-sub="itemlocs" onclick="showSubTab('itemlocs',event)">Item Locations</button></div></div>
           <div class="subcard"><div class="subgroup-label">🧪 Beta testing</div><div class="subgroup-btns"><button class="subtab betatoggle" id="betaToggle" onclick="toggleBeta()">Show ▸</button><span id="betaBtns" style="display:none;gap:5px;flex-wrap:wrap"><button class="subtab" data-sub="restock" onclick="showSubTab('restock',event)">Restock Plan</button><button class="subtab" data-sub="sendnext" onclick="showSubTab('sendnext',event)">Send Next</button><button class="subtab" data-sub="orders" onclick="showSubTab('orders',event)">Suggested Orders (CosmoProf)</button><button class="subtab" data-sub="count" onclick="showSubTab('count',event)">Cycle Count</button></span></div></div>
@@ -1073,6 +1073,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
 <div id="sub-brands" class="subpanel"><div id="brandsBody"><div class="hint" style="padding:20px;text-align:center">Loading…</div></div></div>
 <div id="sub-pricecheck" class="subpanel"><div id="pcBody"><div class="hint" style="padding:20px;text-align:center">Loading…</div></div></div>
 <div id="sub-orderwatch" class="subpanel"><div id="owBody"><div class="hint" style="padding:20px;text-align:center">Loading…</div></div></div>
+<div id="sub-proofinv" class="subpanel"><div id="piBody"></div></div>
 <div id="sub-toadd" class="subpanel">
     <div class="box">
       <div style="font-weight:700">Products to Add — Expansion Roadmap</div>
@@ -5474,6 +5475,7 @@ function showSubTab(name, ev){
   if(name==='brands') loadBrands();
   if(name==='pricecheck') loadPriceCheck();
   if(name==='orderwatch') loadOrderWatch();
+  if(name==='proofinv') loadProofInv();
   if(name==='market'){ if(window._mktData) renderMarket(); else loadMktCache(); checkMarketJobOnOpen(); }
   if(name==='velocity'){ if(window._velData) renderVelocity(); else loadVelCache(); }
   if(name==='value'){ if(window._valData) renderValue(); else loadValCache(); ownerApi('/api/inventory-value/status').then(j=>{ if(j&&j.running){ document.getElementById('valueBody').innerHTML='<div class="box" style="text-align:center;padding:24px"><div style="font-weight:700">Price pull in progress…</div><div id="valProgress" class="hint" style="margin-top:6px">'+(j.progress||'')+'</div></div>'; pollValJob(); } }).catch(()=>{}); }
@@ -11228,6 +11230,85 @@ function renderOrderWatch(){
     +(rows.length?'':'<tr><td colspan="11" class="hint" style="padding:14px;text-align:center">Nothing matches.</td></tr>')+'</tbody></table></div>'
     +'<div class="hint" style="margin-top:8px">On shelf = free in the warehouse (not in Pending Prep or Prepped); a duo / pack = how many its parts build. Low cover with plenty on shelf means prep it, not order it. Click any header to sort.</div></div>';
   el.innerHTML=h;
+}
+
+// ---- Invoices for Amazon (owner 12/11) ----
+// Account Health's listing violations ask for supplier invoices per ASIN that
+// "show the exact configuration you have listed for sale". For each ASIN this
+// lists the invoices that ARE that listing, and, kept apart, the invoices of
+// the bottles a duo / pack is built from, because two single bottles on an
+// invoice do not show a duo. The app keeps lines, not PDFs: the numbers here are
+// what to download from the supplier. Owner only (/api/proof-invoices).
+let _piData=null;
+function piAsinsSaved(){ try{ return localStorage.getItem('piAsins')||''; }catch(e){ return ''; } }
+function loadProofInv(){
+  const el=document.getElementById('piBody'); if(!el) return;
+  el.innerHTML='<div class="box">'
+    +'<div style="font-weight:800;font-size:16px">🧾 Invoices for Amazon</div>'
+    +'<div class="hint" style="margin:4px 0 10px">For Account Health\'s "upload invoices" requests. Paste the ASINs Amazon named (any separator). Amazon wants invoices <b>for each ASIN</b>, from the last 365 days, that show the <b>exact listing</b> (a duo as a duo). A Letter of Authorization from the brand is the other route, once per brand.</div>'
+    +'<textarea id="piAsins" rows="2" style="width:100%;font-family:monospace" placeholder="B07N63LGXJ B07Q9H8NHP …">'+esc(piAsinsSaved())+'</textarea>'
+    +'<div style="margin-top:8px"><button class="action" onclick="findProofInv()" style="padding:8px 14px">🔎 Find invoices</button></div></div>'
+    +'<div id="piOut"></div>';
+  if(_piData) renderProofInv(); else if(piAsinsSaved()) findProofInv();
+}
+function findProofInv(){
+  const t=(document.getElementById('piAsins')||{}).value||'';
+  try{ localStorage.setItem('piAsins', t); }catch(e){}
+  const out=document.getElementById('piOut'); if(out) out.innerHTML='<div class="hint" style="padding:16px;text-align:center">Looking through every invoice…</div>';
+  ownerApi('/api/proof-invoices?asins='+encodeURIComponent(t)).then(d=>{
+    if(!d||d.ok===false||d.error){ if(out) out.innerHTML='<div class="hint" style="padding:16px;color:#b42318">'+esc((d&&d.error)||'Could not look them up.')+'</div>'; return; }
+    _piData=d; renderProofInv();
+  }).catch(e=>{ if(out) out.innerHTML='<div class="hint" style="padding:16px;color:#b42318">'+esc(e.message)+'</div>'; });
+}
+function piTable(key, rows, showProduct){
+  if(!rows.length) return '';
+  const th=(c,l,cls)=>sortTh(key,c,l,'renderProofInv',cls);
+  sortState(key,'date',-1);
+  const dv=r=>{ const m=String(r.date||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/); return m?Date.UTC(m[3].length===2?2000+ +m[3]:+m[3],m[1]-1,+m[2]):(Date.parse(r.date)||0); };
+  const sorted=sortRows(key, rows, {date:dv, invoice:r=>r.invoice, item:r=>r.item, name:r=>(r.name||r.description||'').toLowerCase(), shipped:r=>r.shipped||0, received:r=>r.received||0, cost:r=>r.unitCost});
+  return '<div style="overflow-x:auto"><table style="width:100%;min-width:760px;border-collapse:collapse;table-layout:fixed;font-size:13.5px;margin-top:6px"><colgroup><col style="width:13%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:30%"><col><col><col></colgroup><thead><tr>'
+    +th('invoice','Invoice #')+th('date','Date')+'<th>Supplier</th>'+th('item','Item #')+th('name',showProduct?'Bottle':'Invoice line','')
+    +th('shipped','Shipped')+th('received','Received')+th('cost','Unit cost')+'</tr></thead><tbody>'
+    +sorted.map(r=>'<tr style="border-top:1px solid #eef2f6'+(r.recent?'':';opacity:.55')+'"'+(r.recent?'':' title="Older than 365 days: Amazon may not accept it"')+'>'
+      +'<td style="text-align:center;font-family:monospace;font-weight:700">'+esc(r.invoice)+(r.status==='pending'?'<div class="hint">not checked in</div>':'')+'</td>'
+      +'<td style="text-align:center">'+esc(r.date||'—')+(r.recent?'':'<div class="hint">over a year</div>')+'</td>'
+      +'<td style="text-align:center">'+esc(r.supplier)+'</td>'
+      +'<td style="text-align:center;font-family:monospace">'+esc(itemNo(r.item)||'—')+'</td>'
+      +'<td style="padding:8px 6px;text-align:left">'+(showProduct&&r.name?amzLinkSized(r.asin,r.name):esc(r.description||''))+'</td>'
+      +'<td style="text-align:center">'+(r.shipped==null?'—':r.shipped)+'</td>'
+      +'<td style="text-align:center">'+(r.received==null?'—':r.received)+'</td>'
+      +'<td style="text-align:center">'+(r.unitCost==null?'—':'$'+r.unitCost.toFixed(2))+'</td></tr>').join('')
+    +'</tbody></table></div>';
+}
+function renderProofInv(){
+  const out=document.getElementById('piOut'); if(!out||!_piData) return;
+  const L=_piData.listings||[];
+  const nums=new Set(); L.forEach(l=>l.own.filter(r=>r.recent).forEach(r=>nums.add(r.invoice)));
+  const numList=[...nums];
+  let h='';
+  if(numList.length) h+='<div class="box" style="margin-top:10px"><b>Invoices to download</b> (each shows a listing exactly, last 365 days): '
+    +'<span style="font-family:monospace">'+numList.map(esc).join(', ')+'</span> '
+    +'<button class="action" style="padding:5px 10px;font-size:12px" onclick="copyText(\''+jsq(numList.join(', '))+'\',this)">📋 Copy</button>'
+    +'<div class="hint">The app keeps each invoice\'s lines, not the PDF: download these from the supplier\'s site (Cosmoprof: My Account → Invoices). Upload the real invoice, unchanged.</div></div>';
+  h+=L.map(l=>{
+    const own=l.own, recentOwn=own.filter(r=>r.recent), bottles=l.bottles;
+    let chip, say;
+    if(recentOwn.length){ chip='<span style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534">✅ INVOICES SHOW THIS LISTING</span>';
+      say=recentOwn.length+' invoice line'+(recentOwn.length>1?'s':'')+' in the last year, '+l.ownRecent+' units'+(l.sold365!=null?' (we sold '+l.sold365.toLocaleString()+' in the last year)':'')+'. Upload these.'; }
+    else if(own.length){ chip='<span style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e">⚠ ONLY OLDER THAN A YEAR</span>'; say='Invoices for this exact listing are all over a year old. Amazon usually wants the last 365 days.'; }
+    else if(l.built){ chip='<span style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:#fee2e2;color:#991b1b">⚠ BUILT FROM SINGLES</span>';
+      say='We build this '+(l.components.length>1?'duo / kit':'pack')+' from '+l.components.map(c=>(c.qty>1?c.qty+' × ':'')+esc(c.name||c.asin)).join(' + ')+'. No invoice shows it as one item, so the bottle invoices below do <b>not</b> show "the exact configuration" Amazon asks for. Route: a Letter of Authorization from the brand allowing the bundle, or buy the brand\'s own set (its own item #) and invoice that.'; }
+    else { chip='<span style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:#fee2e2;color:#991b1b">NO INVOICES IN THE APP</span>'; say='No checked-in invoice line is linked to this ASIN.'; }
+    return '<div class="box" style="margin-top:10px">'
+      +'<div>'+chip+'</div>'
+      +'<div style="font-weight:700;margin-top:6px">'+(l.name?amzLinkSized(l.asin,l.name):esc(l.asin))+'</div>'
+      +'<div class="hint">ASIN '+esc(l.asin)+(l.sku?' · SKU '+esc(l.sku):'')+'</div>'
+      +'<div style="margin-top:6px">'+say+'</div>'
+      +piTable('pi_'+l.asin, own, false)
+      +(bottles.length?'<div style="margin-top:10px;font-weight:700">The bottles it\'s built from</div><div class="hint">Proof we bought genuine product, not proof of the set.</div>'+piTable('pib_'+l.asin, bottles, true):'')
+      +'</div>';
+  }).join('');
+  out.innerHTML=h;
 }
 
 // ---- REPRICER (Admin → Prices): the night price drop, owner only ----
