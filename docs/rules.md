@@ -78,6 +78,11 @@ because it shows unit costs). For each ASIN:
   says so, because sending them as the "exact configuration" invites a
   rejection.
 - Older than 365 days is greyed; nothing linked says "No invoices in the app".
+- **What to upload, per listing** (owner 12/11: "for this asin / item name -
+  you need this invoice. like a summary"), at the top: `piPick` gives each
+  listing the fewest recent invoices that cover it (the newest exact one; for
+  a built duo the newest invoice holding every bottle, else one per bottle),
+  the others as "Also works", and one 📋 Copy all for every invoice to get.
 
 The app keeps each invoice's lines, not its PDF: the copyable lists of invoice
 numbers (the exact-listing ones at the top; each built listing's bottle
