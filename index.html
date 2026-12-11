@@ -3251,7 +3251,13 @@ function ssListingOnhand(l){
   const can=Math.min(...l.components.map(c=>Math.floor(((bot[c.asin]||{}).free||0)/c.per)));
   return '<span class="hint" style="font-size:11px">build</span> <b>'+(isFinite(can)?Math.max(0,can):0)+'</b>';
 }
-function loadProducts(){ loadSsPicks(); return api('/api/products').then(d=>{
+// Listings Amazon has stopped (owner 12/11, /api/stopped): no new prep jobs,
+// marked wherever the listing shows, sell-down on Order Watch.
+window._stopped=window._stopped||{};
+function loadStopped(){ return api('/api/stopped').then(d=>{ if(d&&d.ok){ const m={}; (d.stopped||[]).forEach(r=>m[r.asin]=r); window._stopped=m; } }).catch(()=>{}); }
+function stoppedOf(a){ return (window._stopped||{})[a]||null; }
+function stoppedChip(a){ return stoppedOf(a)?' <span title="'+esc(stoppedOf(a).reason||'Stopped by Amazon')+'" style="font-size:10.5px;font-weight:900;padding:1px 7px;border-radius:999px;background:#fee2e2;color:#991b1b;white-space:nowrap">⛔ AMAZON STOPPED</span>':''; }
+function loadProducts(){ loadSsPicks(); loadStopped(); return api('/api/products').then(d=>{
   // An error reply (server restarting, DB down) used to replace the product
   // list and break every screen that reads it. Keep the last good list.
   if(!Array.isArray(d)){ toast('Could not refresh products: '+((d&&(d.error||d.message))||'server error'),true); return; }
@@ -5474,8 +5480,8 @@ function showSubTab(name, ev){
   if(name==='toadd'){ if(window._toaddData) renderToAdd(); else loadToAdd(); }
   if(name==='brands') loadBrands();
   if(name==='pricecheck') loadPriceCheck();
-  if(name==='orderwatch') loadOrderWatch();
-  if(name==='proofinv') loadProofInv();
+  if(name==='orderwatch') loadStopped().then(loadOrderWatch);
+  if(name==='proofinv') loadStopped().then(loadProofInv);
   if(name==='market'){ if(window._mktData) renderMarket(); else loadMktCache(); checkMarketJobOnOpen(); }
   if(name==='velocity'){ if(window._velData) renderVelocity(); else loadVelCache(); }
   if(name==='value'){ if(window._valData) renderValue(); else loadValCache(); ownerApi('/api/inventory-value/status').then(j=>{ if(j&&j.running){ document.getElementById('valueBody').innerHTML='<div class="box" style="text-align:center;padding:24px"><div style="font-weight:700">Price pull in progress…</div><div id="valProgress" class="hint" style="margin-top:6px">'+(j.progress||'')+'</div></div>'; pollValJob(); } }).catch(()=>{}); }
@@ -5697,9 +5703,9 @@ function requestPrep(asin, canDuo, pre){
         </label>
         ${duoList.length ? duoList.map((o,i)=>`
         <label style="text-transform:none;letter-spacing:0;font-weight:400;color:#1f2733;display:flex;align-items:center;gap:9px;padding:9px 11px;border:2px solid #fdeceb;background:#fffafa;border-radius:8px;cursor:pointer;margin-bottom:8px">
-          <input type="radio" name="prepMode" class="prepModeDuo" value="${esc(o.asin)}" ${(p.is_part||p.is_bundle)&&i===0?'checked':''} data-can="${o.canBuild}" data-self="${o.self?1:''}" data-pack="${o.self?'':(o.pack||'')}" data-name="${esc(String(o.name).slice(0,60))}" onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px;flex:none">
+          <input type="radio" name="prepMode" class="prepModeDuo" value="${esc(o.asin)}" ${stoppedOf(o.asin)?'disabled':(p.is_part||p.is_bundle)&&i===0?'checked':''} data-can="${o.canBuild}" data-self="${o.self?1:''}" data-pack="${o.self?'':(o.pack||'')}" data-name="${esc(String(o.name).slice(0,60))}" onchange="prepDoAllLabel();prepModeChanged(${caseQtyOf(p)})" style="width:18px;height:18px;flex:none">
           ${o.image?`<img src="${esc(o.image)}" onerror="this.style.display='none'" style="width:42px;height:42px;object-fit:contain;border-radius:6px;background:#fff;border:1px solid #f3d9d6;flex:none">`:''}
-          <span style="font-size:12.5px;line-height:1.3"><b style="color:#c0392b">${o.pack?'MULTI-PACK · '+o.pack:(o.multi||o.partners.some(pt=>((products||[]).find(q=>q.asin===pt.asin)||{}).is_part)||p.is_part?'MULTI-PACK':'DUO')}</b> <b>${esc(String(o.name).slice(0,70))}</b><br>
+          <span style="font-size:12.5px;line-height:1.3">${stoppedOf(o.asin)?'<b style="color:#991b1b">⛔ AMAZON STOPPED THIS LISTING: don\'t build it</b><br>':''}<b style="color:#c0392b">${o.pack?'MULTI-PACK · '+o.pack:(o.multi||o.partners.some(pt=>((products||[]).find(q=>q.asin===pt.asin)||{}).is_part)||p.is_part?'MULTI-PACK':'DUO')}</b> <b>${esc(String(o.name).slice(0,70))}</b><br>
             <span style="font-family:monospace;color:#2563a8">${esc(o.asin)}</span>${o.fnsku?` · <span style="font-family:monospace">${esc(o.fnsku)}</span>`:''}<br>
             <span style="color:#5a6472">${o.self?'built from '+esc(o.built||'its parts')+' · quantity = how many of this listing':o.pack?o.pack+' of this item in each · quantity = number of packs':'with '+o.partners.map(pt=>esc(pt.asin)+' (<b style="color:'+(pt.onhand>0?'#1e8449':'#c0392b')+'">'+pt.onhand+'</b> on hand)').join(', ')} · <b style="color:${o.canBuild>0?'#7a4fb5':'#c0392b'}">${o.canBuild>0?'can build '+o.canBuild:'⛔ can\'t build any: a bottle is short'}</b></span></span>
         </label>`).join('') : `
@@ -5759,7 +5765,7 @@ function submitPrepRequest(asin){
   const prelabel=!!window._prepPre, staged=!prelabel && prepTargetNext('prepTarget');
   closePrepModal();
   api('/api/pending-prep/add',{method:'POST',body:JSON.stringify({asin,qty,isDuo,duoAsin,staged,prelabel})}).then(d=>{
-    if(!d || d.ok===false || d.error){ if(d&&d.notEnough) alert('⛔ NOT ENOUGH STOCK\n\n'+d.error); else toast((d&&d.error)||'Could not add',true); loadProducts(); return; }
+    if(!d || d.ok===false || d.error){ if(d&&d.stopped) alert('⛔ '+d.error); else if(d&&d.notEnough) alert('⛔ NOT ENOUGH STOCK\n\n'+d.error); else toast((d&&d.error)||'Could not add',true); loadProducts(); return; }
     const dn=d.isDuo?(((products||[]).find(x=>x.asin===d.asin)||{}).name||d.asin):'';
     const pk=d.isDuo&&packOfAsin(d.asin);
     toast((d.prelabel?'Added to PRELABELING (not for a shipment): ':d.staged?'Added to the NEXT BATCH: ':'Added to Pending Prep: ')+qty+(d.isDuo?(pk?' packs of '+pk+' — ':' duos — ')+String(dn).slice(0,40):' units'));
@@ -11195,6 +11201,30 @@ function owRows(){
   return out;
 }
 function owSet(k,v){ owF()[k]=v; owSave(); renderOrderWatch(); }
+// Listings Amazon has stopped, sold down (owner 12/11): what's prepped, on the
+// way and at Amazon against our own pace and the days left to the deadline.
+// Whatever won't sell by then gets stuck at Amazon (removal order, relabel as
+// singles), so the box says how many to pull back instead of sending.
+function owStoppedBox(all){
+  const S=Object.values(window._stopped||{}); if(!S.length) return '';
+  const byA=new Map(all.map(r=>[r.asin,r]));
+  const rows=S.map(st=>{ const r=byA.get(st.asin)||{asin:st.asin, name:(((products||[]).find(p=>p.asin===st.asin)||{}).name)||st.asin, prep:0, way:0, at:0, fba:0, sold:null};
+    const days=st.deadline?Math.max(0,Math.ceil((Date.parse(st.deadline+'T00:00:00')-Date.now())/864e5)):null;
+    const perDay=r.sold>0?r.sold/30:0, sells=days!=null?Math.round(perDay*days):null;
+    const left=sells!=null?Math.max(0,(r.fba||0)-sells):null;
+    return {r, st, days, sells, left}; });
+  const n=v=>v==null?'—':Number(v).toLocaleString();
+  return '<div style="margin-top:12px;border:1.5px solid #f3c1c1;background:#fff7f7;border-radius:10px;padding:10px 12px">'
+    +'<b style="color:#991b1b">⛔ Listings Amazon stopped</b><span class="hint"> · no new prep jobs. Sell what\'s there down before the deadline; anything left gets stuck at Amazon.</span>'
+    +'<div style="overflow-x:auto;margin-top:6px"><table style="width:100%;min-width:760px;border-collapse:collapse;table-layout:fixed;font-size:13px"><colgroup><col style="width:34%"><col><col><col><col><col><col><col></colgroup>'
+    +'<thead><tr><th style="text-align:left">Listing</th><th>Prepped</th><th>On the way</th><th>At Amazon</th><th>We sold 30d</th><th>Days left</th><th>Sells by then</th><th>Left over</th></tr></thead><tbody>'
+    +rows.map(x=>'<tr style="border-top:1px solid #f3d9d6"><td style="padding:6px;text-align:left">'+amzLinkSized(x.r.asin,x.r.name)+'<div class="hint" style="font-size:11px;margin:0">'+esc(x.st.deadline?'Deadline '+x.st.deadline:'No deadline set')+'</div></td>'
+      +'<td style="text-align:center">'+n(x.r.prep)+'</td><td style="text-align:center">'+n(x.r.way)+'</td><td style="text-align:center">'+n(x.r.at)+'</td>'
+      +'<td style="text-align:center;color:#7a4fb5;font-weight:800">'+(x.r.sold==null?'…':n(x.r.sold))+'</td>'
+      +'<td style="text-align:center">'+n(x.days)+'</td><td style="text-align:center">~'+n(x.sells)+'</td>'
+      +'<td style="text-align:center;font-weight:900;color:'+(x.left?'#c0392b':'#1e8449')+'">'+(x.left==null?'—':x.left?n(x.left)+(x.r.prep>0?'<div class="hint" style="font-size:10.5px;margin:0;color:#c0392b">don\'t send the prepped ones; relabel as singles</div>':''):'✓ sells out')+'</td></tr>').join('')
+    +'</tbody></table></div></div>';
+}
 function renderOrderWatch(){
   const el=document.getElementById('owBody'); if(!el) return;
   const F=owF(), all=owRows();
@@ -11216,11 +11246,12 @@ function renderOrderWatch(){
     +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"><input id="owQ" placeholder="Search name or ASIN" value="'+esc(F.q||'')+'" oninput="owF().q=this.value;owSave();clearTimeout(window._owT);window._owT=setTimeout(()=>{renderOrderWatch();const i=document.getElementById(\'owQ\');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)" style="padding:8px 10px;min-width:220px">'
     +chip('nosales','no sales from us or 3P',hidNo.length)+chip('amazon','Amazon-only listings',hidAmz.length)
     +'<span class="hint">'+rows.length+' of '+all.length+' listings</span></div>'
+    +owStoppedBox(all)
     +'<div style="overflow-x:auto;margin-top:10px"><table style="width:100%;min-width:980px;border-collapse:collapse;table-layout:fixed;font-size:13.5px"><colgroup><col style="width:30%"><col><col><col><col><col><col><col><col><col><col></colgroup>'
     +'<thead><tr>'+th('name','Listing')+th('free','On shelf')+th('prep','Prepped')+th('way','On the way')+th('at','At Amazon')+th('fba','FBA total')+th('sold','We sold 30d')+th('avg','3P avg / mo')+th('ours','Cover · ours')+th('p3','Cover · 3P')+th('worst','Worst')+'</tr></thead><tbody>'
     +rows.map(r=>'<tr style="border-top:1px solid #eef2f6">'
       +'<td style="padding:8px 6px;text-align:left"><span style="font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:999px;background:'+(r.duo?'#fdecea':'#eef2f6')+';color:'+(r.duo?'#c0392b':'#5a6472')+';margin-right:5px">'+(r.pack?'PACK OF '+r.pack:r.duo?'DUO':'SINGLE')+'</span>'+amzLinkSized(r.asin, r.name)
-        +(r.amazonOnly?' <span style="font-size:11px;color:#b45309;font-weight:800">Amazon only</span>':'')+(r.noSales?' <span style="font-size:11px;color:#8a97a6;font-weight:800">no sales</span>':'')
+        +stoppedChip(r.asin)+(r.amazonOnly?' <span style="font-size:11px;color:#b45309;font-weight:800">Amazon only</span>':'')+(r.noSales?' <span style="font-size:11px;color:#8a97a6;font-weight:800">no sales</span>':'')
         +'<div class="hint" style="font-size:11px;margin:1px 0 0;font-family:monospace">'+esc(r.asin)+'</div></td>'
       +'<td style="text-align:center;color:#0d4450">'+n(r.free)+'</td><td style="text-align:center">'+n(r.prep)+'</td><td style="text-align:center">'+n(r.way)+'</td><td style="text-align:center">'+n(r.at)+'</td>'
       +'<td style="text-align:center;font-weight:900;background:#f3f7fb">'+n(r.fba)+'</td>'
@@ -11301,6 +11332,14 @@ function piPick(l){
   return { kind:'bottles', use, alt:inv.map(x=>x.inv).filter(v=>!use.includes(v)).slice(0,6),
     note:miss.length?'No invoice in the app for '+miss.map(c=>c.name||c.asin).join(' / '):'One invoice per bottle' };
 }
+function piStop(asin, stop){
+  if(stop && !confirm('Mark '+asin+' as stopped by Amazon?\n\nPending Prep will refuse new jobs for it and the screens will mark it. Jobs already on the list stay (use Send back to On Hand).')) return;
+  ownerApi('/api/stopped',{method:'POST',body:JSON.stringify({asin, stop, reason:'Amazon listing policy violation', deadline:null})}).then(d=>{
+    if(!d||d.ok===false||d.error){ toast((d&&d.error)||'Could not save',true); return; }
+    toast(stop?'Marked stopped: no new prep for '+asin:'Prep allowed again for '+asin);
+    loadStopped().then(renderProofInv);
+  }).catch(e=>toast('Could not save: '+e.message,true));
+}
 function renderProofInv(){
   const out=document.getElementById('piOut'); if(!out||!_piData) return;
   const L=_piData.listings||[];
@@ -11342,6 +11381,7 @@ function renderProofInv(){
       +'<div>'+chip+'</div>'
       +'<div style="font-weight:700;margin-top:6px">'+(l.name?amzLinkSized(l.asin,l.name):esc(l.asin))+'</div>'
       +'<div class="hint">ASIN '+esc(l.asin)+(l.sku?' · SKU '+esc(l.sku):'')+'</div>'
+      +'<div style="margin-top:6px">'+(stoppedOf(l.asin)?stoppedChip(l.asin)+' <button class="action" style="padding:4px 9px;font-size:12px;background:#5a6472" onclick="piStop(\''+jsq(l.asin)+'\',false)">Allow prep again</button>':'<button class="action" style="padding:4px 9px;font-size:12px;background:#b42318" onclick="piStop(\''+jsq(l.asin)+'\',true)">⛔ Amazon stopped it: no more prep</button>')+'</div>'
       +'<div style="margin-top:6px">'+say+'</div>'
       +piTable('pi_'+l.asin, own, false)
       +(bottles.length?(()=>{ const bn=[...new Set(bottles.filter(r=>r.recent).map(r=>r.invoice))];

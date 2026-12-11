@@ -230,6 +230,22 @@ test('finishing the same prep job twice at once moves it to Prepped once', { ski
   assert.strictEqual(await pending('TSTDUO'), 0);
 });
 
+test('a listing Amazon stopped gets no new prep jobs; only the owner marks or lifts it', { skip }, async () => {
+  assert.strictEqual((await post('/api/stopped', { asin: 'TSTDUO', stop: true })).status, 403);
+  assert.strictEqual((await post('/api/stopped', { asin: 'TSTDUO', stop: true, reason: 'test' }, { owner: true })).status, 200);
+  const r = await post('/api/pending-prep/add', { asin: 'TSTA', qty: 1, isDuo: true, duoAsin: 'TSTDUO' });
+  assert.strictEqual(r.status, 400);
+  assert.strictEqual(r.body.stopped, true);
+  const staged = await post('/api/pending-prep/add', { asin: 'TSTDUO', qty: 1, isDuo: true, staged: true });
+  assert.strictEqual(staged.status, 400);
+  assert.strictEqual(await pending('TSTDUO'), 0);
+  // The singles it's built from are not stopped
+  assert.strictEqual((await post('/api/pending-prep/add', { asin: 'TSTA', qty: 1 })).status, 200);
+  await pool.query(`DELETE FROM inv_pending_prep WHERE asin='TSTA' AND NOT is_duo`);
+  assert.strictEqual((await post('/api/stopped', { asin: 'TSTDUO', stop: false }, { owner: true })).status, 200);
+  assert.strictEqual((await one(`SELECT COUNT(*)::int AS n FROM inv_stopped_listings WHERE asin='TSTDUO'`)).n, 0);
+});
+
 test('a prep scan counts down its work order, and undo puts both back', { skip }, async () => {
   await post('/api/pending-prep/add', { asin: 'TSTB', qty: 6 });
   const p0 = await prepped('TSTB');
