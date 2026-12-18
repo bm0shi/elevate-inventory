@@ -1248,6 +1248,31 @@ async function inbWrite(method, path, body) {
 }
 const inbRead = (path, params) => inbGet(path, null, params);
 // Wait for an operation; throws with Amazon's own problem messages on failure.
+// Paperwork from the older API by FBA shipment ID, 4×6 thermal first, then
+// whatever page types Amazon says it accepts. → { url, pageType }
+async function shipmentLabels(fbaId, extra, what) {
+    const get = (PageType) => http.get(`${SP_API_BASE}/fba/inbound/v0/shipments/${encodeURIComponent(fbaId)}/labels`, { params: { MarketplaceId: MARKETPLACE_ID, PageType, ...extra } });
+    const txt = (e) => JSON.stringify(e.response?.data || e.message);
+    const queue = ['PackageLabel_Thermal', 'PackageLabel_Thermal_Unified', 'PackageLabel_Thermal_NonPCP', 'PackageLabel_Thermal_No_Carrier_Rotation', 'PackageLabel_Plain_Paper', 'PackageLabel_Letter_4'];
+    const tried = new Set(), errors = [];
+    while (queue.length && tried.size < 12) {
+      const t = queue.shift(); if (tried.has(t)) continue; tried.add(t);
+      try {
+        const r = await get(t);
+        const url = r.data.payload && r.data.payload.DownloadURL;
+        if (url) return { url, pageType: t };
+        errors.push(t + ': no file');
+      } catch (e) {
+        const m = txt(e).match(/enum value set: \[([^\]]+)\]/);
+        if (m) m[1].split(',').map(x => x.trim()).filter(x => x && !/Square|10CM|AWD|DHL/i.test(x))
+          .sort((x, y) => (/Thermal/.test(y) - /Thermal/.test(x))).forEach(x => { if (!tried.has(x)) queue.push(x); });
+        else errors.push(t + ': ' + txt(e).slice(0, 160));
+      }
+    }
+    throw new Error('Amazon has no ' + what + ' for this shipment yet (' + errors.join(' · ').slice(0, 500) + ')');
+}
+
+
 async function waitOperation(operationId, { timeoutMs = 180000, onProgress } = {}) {
   const t0 = Date.now();
   let wait = 1500;
@@ -1306,27 +1331,10 @@ const inbound = {
   // shipment cannot be found!". So try the 4×6 thermal types first, then
   // whatever Amazon says it accepts, and use the first that gives a file.
   // → { url, pageType }
-  palletLabels: async (fbaId, pallets) => {
-    const get = (PageType) => http.get(`${SP_API_BASE}/fba/inbound/v0/shipments/${encodeURIComponent(fbaId)}/labels`, { params: { MarketplaceId: MARKETPLACE_ID, PageType, LabelType: 'PALLET', NumberOfPallets: pallets } });
-    const txt = (e) => JSON.stringify(e.response?.data || e.message);
-    const queue = ['PackageLabel_Thermal', 'PackageLabel_Thermal_Unified', 'PackageLabel_Thermal_NonPCP', 'PackageLabel_Thermal_No_Carrier_Rotation', 'PackageLabel_Plain_Paper', 'PackageLabel_Letter_4'];
-    const tried = new Set(), errors = [];
-    while (queue.length && tried.size < 12) {
-      const t = queue.shift(); if (tried.has(t)) continue; tried.add(t);
-      try {
-        const r = await get(t);
-        const url = r.data.payload && r.data.payload.DownloadURL;
-        if (url) return { url, pageType: t };
-        errors.push(t + ': no file');
-      } catch (e) {
-        const m = txt(e).match(/enum value set: \[([^\]]+)\]/);
-        if (m) m[1].split(',').map(x => x.trim()).filter(x => x && !/Square|10CM|AWD|DHL/i.test(x))
-          .sort((x, y) => (/Thermal/.test(y) - /Thermal/.test(x))).forEach(x => { if (!tried.has(x)) queue.push(x); });
-        else errors.push(t + ': ' + txt(e).slice(0, 160));
-      }
-    }
-    throw new Error('Amazon has no pallet labels for this shipment yet (' + errors.join(' · ').slice(0, 500) + ')');
-  },
+  palletLabels: (fbaId, pallets) => shipmentLabels(fbaId, { LabelType: 'PALLET', NumberOfPallets: pallets }, 'pallet labels'),
+  // Small parcel (owner 12/18): each box's label with the UPS label on it,
+  // by Amazon's box IDs (FBA…U000001), once the UPS booking is confirmed.
+  boxLabels: (fbaId, boxIds) => shipmentLabels(fbaId, { LabelType: 'UNIQUE', PackageLabelsToPrint: (boxIds || []).join(',') }, 'UPS box labels'),
   billOfLading: async (fbaId) => {
     const r = await http.get(`${SP_API_BASE}/fba/inbound/v0/shipments/${encodeURIComponent(fbaId)}/billOfLading`)
       .catch(e => { throw new Error(`Amazon ${e.response?.status || ''}: ${JSON.stringify(e.response?.data || e.message).slice(0, 300)}`); });
