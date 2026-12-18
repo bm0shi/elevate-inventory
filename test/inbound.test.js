@@ -295,3 +295,13 @@ test('prep steps Amazon refused: the list it names, bagging first; SET defaults 
   assert.deepStrictEqual(ib.prepTypesFromRefusal('something else'), {});
   assert.deepStrictEqual(ib.prepDetailsBody('M', { X: 'SET' }, null).body.mskuPrepDetails[0].prepTypes, ['ITEM_SETCREAT', 'ITEM_POLYBAGGING', 'ITEM_LABELING']);
 });
+
+// Small parcel (owner 12/18): UPS boxes over 50 lb or 25 in a side are named.
+test('spdProblems names boxes over the small-parcel weight or size', () => {
+  const box = (l, w, h, lb) => ({ contentInformationSource: 'BARCODE_2D', quantity: 1, dimensions: { length: l, width: w, height: h, unitOfMeasurement: 'IN' }, weight: { value: lb, unit: 'LB' } });
+  assert.deepStrictEqual(ib.spdProblems([box(18, 12, 10, 34), box(25, 12, 10, 50)]), []);
+  assert.deepStrictEqual(ib.spdProblems([box(18, 12, 10, 34), box(26, 12, 10, 54.24)]), ['Box 2: 54.2 lb (max 50)', 'Box 2: 26 in side (max 25)']);
+  assert.ok(ib.isSmallParcel({ mode: 'GROUND_SMALL_PARCEL' }));
+  assert.ok(ib.isSmallParcel({ shippingMode: 'GROUND_SMALL_PARCEL' }));
+  assert.ok(!ib.isSmallParcel({ mode: 'FREIGHT_LTL' }));
+});
