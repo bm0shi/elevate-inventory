@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'parcel-1229';
+const BUILD_ID = 'parcel2-1230';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -1321,6 +1321,7 @@ async function initDb() {
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS stage TEXT;              -- which job Retry reruns
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS stage_args JSONB;
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS placement_id TEXT;
+      ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS ship_mode TEXT;        -- 'spd' = small parcel (UPS), else freight; picked on the plan page (owner 12/18)
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS shipments JSONB;         -- [{shipmentId, fc, boxes, units, pallets}]
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS freight JSONB;           -- {readyDate, stackable, quotes:{shipmentId:[..]}}
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS placement_confirmed_at TIMESTAMPTZ;
@@ -3617,6 +3618,15 @@ async function planConfirm(id, args, step) {
     await saveBookedCost(wave, 'freight', Object.keys(by).length ? by : splitByUnits(wave, args.freight || 0), 'Freight booked in the app');
   }
 }
+// Freight or small parcel (UPS), picked on the plan page from the destination
+// step on (owner 12/18: "when I send ticked to production it gives me options
+// for freight only"). Only a preference: the quotes step sends the mode again.
+app.post('/api/inbound/plans/:id/mode', auth, async (req, res) => {
+  const mode = req.body && req.body.mode === 'spd' ? 'spd' : 'ltl';
+  const r = await pool.query('UPDATE inv_inbound_plans SET ship_mode=$2 WHERE id=$1 RETURNING id', [parseInt(req.params.id, 10) || 0, mode]);
+  if (!r.rows.length) return res.status(404).json({ ok: false, error: 'Not found' });
+  res.json({ ok: true, mode });
+});
 // Confirm a destination. The owner saw its fee; it must still be the fee on file.
 app.post('/api/inbound/plans/:id/place', auth, async (req, res) => {
   const id = parseInt(req.params.id, 10) || 0;

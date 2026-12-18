@@ -1791,9 +1791,20 @@ function nsPlan(id){
       +stepRow(done('floor'),'3. Boxes built & labelled, Finish pressed in Shipment Production')
       +stepRow(done('boxes'),'4. Box info sent to Amazon',sent?SH.map(x=>x.boxes+' boxes'+(x.boxCheck&&!x.boxCheck.ok?' · ⚠️ box count differs':'')).join(' · '):'')
       +stepRow(done('freight'),(p.freight&&p.freight.mode==='spd')||(p.confirmed&&p.confirmed.mode==='spd')?'5. UPS quote for the boxes':'5. Freight quotes from the floor\'s pallets')+stepRow(done('conf'),(p.confirmed&&p.confirmed.mode==='spd')||(p.freight&&p.freight.mode==='spd')?'6. UPS booked → a UPS label for every box':'6. Freight booked → bill of lading & pallet labels',p.confirmed?esc((p.confirmed.shipments||[]).join(' · '))+' · freight '+$$(p.confirmed.freight)+' + placement '+$$(p.confirmed.placementFee)+' = <b>'+$$((Number(p.confirmed.freight)||0)+(Number(p.confirmed.placementFee)||0))+'</b>':'')+'</div>';
+    const M=window._nsMode=window._nsMode||{};
+    if(!M[p.id]) M[p.id]=(p.freight&&p.freight.mode)||p.ship_mode||'ltl';
+    const spd=M[p.id]==='spd';
     // 2. Pick + confirm a destination
     if(p.placement&&p.placement.length&&!p.placement_confirmed_at&&p.status!=='working'){
-      const tots=p.placement.map(o=>o.guess&&o.guess.freight!=null?(o.fee||0)+o.guess.freight:null), lo=Math.min(...tots.filter(x=>x!=null));
+      h+=nsModeBox(p);
+      // Small parcel: a rough UPS figure from each warehouse's weight and
+      // distance (partnered ground runs about 25¢/lb nearby to 65¢/lb coast
+      // to coast), only to rank the options; the real quote comes after the
+      // boxes are built.
+      const upsOf=o=>{ const sh=(o.guess&&o.guess.ships)||[]; if(!sh.length||sh.some(x=>!(x.weight>0)||x.miles==null)) return null; return sh.reduce((n,x)=>n+x.weight*(0.22+0.00018*x.miles),0); };
+      if(spd) p.placement.forEach(o=>{ o._ups=upsOf(o); });
+      const shipOf=o=>spd?o._ups:(o.guess&&o.guess.freight!=null?o.guess.freight:null);
+      const tots=p.placement.map(o=>shipOf(o)!=null?(o.fee||0)+shipOf(o):null), lo=Math.min(...tots.filter(x=>x!=null));
       // Only call a winner when it beats the next one by 20%+: the estimate is ±25–35%.
       const sorted=tots.filter(x=>x!=null).sort((x,y)=>x-y), clear=sorted.length>1&&sorted[0]<=sorted[1]*0.8;
       p.placement.forEach((o,i)=>{ o._best=clear&&tots[i]!=null&&tots[i]===lo; o._tot=tots[i]; });
@@ -1813,22 +1824,22 @@ function nsPlan(id){
           return '<tr style="border-top:1px solid #f0f3f6'+(sid?';cursor:pointer':'')+'"'+(sid?' onclick="nsShipItems('+p.id+',\''+esc(sid)+'\',this)" title="Tap to see the products going to '+esc(x.fc)+'"':'')+'><td style="padding:3px 6px;text-align:left"><b style="color:#2563a8;font-family:monospace">'+esc(x.fc)+'</b></td><td style="padding:3px 6px;text-align:left;font-weight:700;white-space:nowrap">'+esc(x.city?x.city+', '+x.state:'—')+'</td>'
             +'<td style="padding:3px 6px;text-align:center">'+(g.units!=null?g.units.toLocaleString():'—')+(sid?' <span style="color:#2563a8;font-size:11px">▾</span>':'')+'</td><td style="padding:3px 6px;text-align:center">'+(g.pallets?'~'+g.pallets:'—')+'</td>'
             +'<td style="padding:3px 6px;text-align:center">'+(g.weight?'~'+Number(g.weight).toLocaleString()+' lb':'—')+'</td><td style="padding:3px 6px;text-align:center">'+(g.miles!=null?'~'+g.miles.toLocaleString():'—')+'</td>'
-            +'<td style="padding:3px 6px;text-align:center;font-weight:800">'+(g.freight!=null?money(g.freight):'—')+'</td></tr>'; }).join('')+'</table>'
+            +'<td style="padding:3px 6px;text-align:center;font-weight:800">'+(spd?(g.weight>0&&g.miles!=null?money(g.weight*(0.22+0.00018*g.miles)):'—'):(g.freight!=null?money(g.freight):'—'))+'</td></tr>'; }).join('')+'</table>'
         +(o.guess&&o.guess.missing&&o.guess.missing.length?'<div style="font-size:12px;color:#b45309;font-weight:700;margin-top:4px">No weight/size on file for '+esc(o.guess.missing.join(', '))+' — left out of the estimate</div>':'')
         +(o.guess&&o.guess.error?'<div style="font-size:12px;color:#b45309;font-weight:700;margin-top:4px">No estimate: '+esc(o.guess.error)+'</div>':'');
       const col='text-align:center;vertical-align:middle;padding:12px 10px;white-space:nowrap';
-      h+='<div class="box"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><div><b style="font-size:16px">Destination options from Amazon</b><div class="hint">Cheapest estimated total (placement fee + freight) first. Est. pallets and est. freight are our own estimates (weight, size and distance; nothing sent to Amazon), ±25–35%. The real freight quote comes at the end from the floor\'s pallets.</div></div>'
+      h+='<div class="box"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><div><b style="font-size:16px">Destination options from Amazon</b><div class="hint">'+(spd?'Cheapest estimated total (placement fee + UPS) first. The UPS figure is a rough guess from weight and distance, only to compare the options. The real UPS quote comes after the boxes are built.':'Cheapest estimated total (placement fee + freight) first. Est. pallets and est. freight are our own estimates (weight, size and distance; nothing sent to Amazon), ±25–35%. The real freight quote comes at the end from the floor\'s pallets.')+'</div></div>'
         +(p.status==='placement'&&p.placement.some(o=>!o.guess||o.guess.freight===undefined)?'<button class="action" onclick="nsGuess('+p.id+')" style="background:#eef2f6;color:#1f2733;font-size:13px;padding:8px 12px">Work out pallets &amp; freight</button>':'')+'</div>'
         +'<div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse;box-shadow:none;border-radius:0"><tr>'
-          +prodTh('OPTION','left')+prodTh('EST. PALLETS')+prodTh('PLACEMENT FEE')+prodTh('EST. FREIGHT<br><span style="font-weight:600;color:#8a97a6">±25–35%'+((p.placement[0]||{}).guess&&(p.placement[0].guess.calibratedOn||0)>0?' · learned from '+p.placement[0].guess.calibratedOn+' of your shipments':' · rate table, no freight bills yet')+'</span>')+prodTh('EST. TOTAL<br><span style="font-weight:600;color:#8a97a6">fee + freight</span>')+prodTh('')+'</tr>'
+          +prodTh('OPTION','left')+prodTh(spd?'EST. WEIGHT':'EST. PALLETS')+prodTh('PLACEMENT FEE')+prodTh(spd?'EST. UPS<br><span style="font-weight:600;color:#8a97a6">rough, by weight and distance</span>':'EST. FREIGHT<br><span style="font-weight:600;color:#8a97a6">±25–35%'+((p.placement[0]||{}).guess&&(p.placement[0].guess.calibratedOn||0)>0?' · learned from '+p.placement[0].guess.calibratedOn+' of your shipments':' · rate table, no freight bills yet')+'</span>')+prodTh('EST. TOTAL<br><span style="font-weight:600;color:#8a97a6">fee + freight</span>')+prodTh('')+'</tr>'
         +opts.map((o,i)=>{ const g=o.guess||{}, bg=o._best?'background:#f0faf4;':'';
           const bl=o._best?'border-top:3px solid #1e8449;border-bottom:3px solid #1e8449;':'border-top:2px solid #e2e8f0;';
           return '<tr>'
             +'<td style="padding:12px 10px;vertical-align:top;'+bg+bl+(o._best?'border-left:3px solid #1e8449;':'')+'"><div style="font-size:17px;font-weight:900;margin-bottom:4px">'+o.shipments+' warehouse'+(o.shipments===1?'':'s')
               +((o.fee||0)===minFee&&p.placement.length>1?' <span style="font-size:12px;color:#008296">· lowest fee</span>':'')+(o._best?' <span style="font-size:12px;color:#1e8449">· 💰 lowest est. total</span>':'')+'</div>'+whTable(o)+'</td>'
-            +'<td style="'+col+';'+bg+bl+'"><div style="font-size:22px;font-weight:900">'+(g.pallets?'~'+g.pallets:'—')+'</div>'+(g.weight?sub('~'+Number(g.weight).toLocaleString()+' lb'):'')+'</td>'
+            +'<td style="'+col+';'+bg+bl+'">'+(spd?'<div style="font-size:22px;font-weight:900">'+(g.weight?'~'+Number(g.weight).toLocaleString()+' lb':'—')+'</div>':'<div style="font-size:22px;font-weight:900">'+(g.pallets?'~'+g.pallets:'—')+'</div>'+(g.weight?sub('~'+Number(g.weight).toLocaleString()+' lb'):''))+'</td>'
             +'<td style="'+col+';'+bg+bl+'"><div style="font-size:22px;font-weight:900;color:'+(o.fee>0?'#c0392b':'#1e8449')+'">'+(o.fee>0?$$(o.fee):'$0')+'</div></td>'
-            +'<td style="'+col+';'+bg+bl+'"><div style="font-size:22px;font-weight:900">'+(g.freight!=null?money(g.freight):'—')+'</div></td>'
+            +'<td style="'+col+';'+bg+bl+'"><div style="font-size:22px;font-weight:900">'+(shipOf(o)!=null?money(shipOf(o)):'—')+'</div></td>'
             +'<td style="'+col+';'+bg+bl+'"><div style="font-size:24px;font-weight:900;color:'+(o._best?'#1e8449':'#1f2733')+'">'+(o._tot!=null?money(o._tot):'—')+'</div></td>'
             +'<td style="'+col+';'+bg+bl+(o._best?'border-right:3px solid #1e8449;':'')+'">'+(p.status==='placement'?'<button class="action" onclick="nsPlace('+p.id+',\''+esc(o.placementOptionId)+'\','+(o.fee||0)+',\''+esc(nsPlaces(o).map(x=>x.fc+(x.city?' ('+x.city+', '+x.state+')':'')).join(', ').replace(/'/g,''))+'\')" style="background:#008296">Confirm this destination →</button>':'')+'</td></tr>'; }).join('')
         +'</table></div></div>';
@@ -1862,16 +1873,7 @@ function nsPlan(id){
     // Freight or small parcel (owner 12/18, "how can I make shipments using
     // ups / small parcel?"): the same boxes either go on pallets for a truck
     // or each get a UPS label. Remembered per plan; quotes say which they are.
-    const M=window._nsMode=window._nsMode||{};
-    if(!M[p.id]) M[p.id]=(p.freight&&p.freight.mode)||'ltl';
-    const spd=M[p.id]==='spd';
-    if(SHf.length&&(p.status==='pallets'||p.status==='quotes'||stoppedAt)){
-      const mb=(k,label,sub)=>'<button onclick="_nsMode['+p.id+']=\''+k+'\';_nsSel=null;nsPlan('+p.id+')" style="flex:1;min-width:220px;cursor:pointer;text-align:left;padding:12px 14px;border-radius:12px;border:3px solid '+(M[p.id]===k?'#008296':'#e2e8f0')+';background:'+(M[p.id]===k?'#eaf6f8':'#fff')+'"><div style="font-size:17px;font-weight:900">'+label+'</div><div class="hint" style="margin:2px 0 0">'+sub+'</div></button>';
-      h+='<div class="box"><b style="font-size:16px">How is it going to Amazon?</b><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">'
-        +mb('ltl','🚚 Freight (pallets)','A truck picks up pallets. Best for big shipments.')
-        +mb('spd','📦 Small parcel (UPS)','UPS picks up the boxes. Amazon\'s partnered rate, charged to your Amazon account. Each box up to 50 lb, 25 in a side.')
-        +'</div>'+(p.freight&&p.freight.mode&&p.freight.mode!==M[p.id]?'<div class="hint" style="margin-top:6px">The quotes below are for '+(p.freight.mode==='spd'?'small parcel':'freight')+'. Get new quotes to switch.</div>':'')+'</div>';
-    }
+    if(SHf.length&&(p.status==='pallets'||p.status==='quotes'||stoppedAt)) h+=nsModeBox(p);
     if(spd&&SHf.length&&(p.status==='pallets'||p.status==='quotes'||stoppedAt)){
       const today=new Date(Date.now()-7*3600000).toISOString().slice(0,10);
       const ready=(p.freight&&p.freight.readyDate&&p.freight.readyDate>=today)?p.freight.readyDate:today;
@@ -2069,6 +2071,21 @@ function nsSendBoxes(id, force, estimate){
     }
     if(!d||d.ok===false) toast((d&&d.error)||'Not sent',true); nsPlan(id);
   });
+}
+// "How is it going to Amazon?": shown from the destination step on, saved on
+// the plan (ship_mode) so every device and the later steps agree.
+function nsModeBox(p){
+  const M=window._nsMode||{}, cur=M[p.id]||'ltl';
+  const mb=(k,label,sub)=>'<button onclick="nsSetMode('+p.id+',\''+k+'\')" style="flex:1;min-width:220px;cursor:pointer;text-align:left;padding:12px 14px;border-radius:12px;border:3px solid '+(cur===k?'#008296':'#e2e8f0')+';background:'+(cur===k?'#eaf6f8':'#fff')+'"><div style="font-size:17px;font-weight:900">'+label+'</div><div class="hint" style="margin:2px 0 0">'+sub+'</div></button>';
+  return '<div class="box"><b style="font-size:16px">How is it going to Amazon?</b><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">'
+    +mb('ltl','🚚 Freight (pallets)','A truck picks up pallets. Best for big shipments.')
+    +mb('spd','📦 Small parcel (UPS)','UPS picks up the boxes. Amazon\'s partnered rate, charged to your Amazon account. Each box up to 50 lb, 25 in a side.')
+    +'</div>'+(p.freight&&p.freight.mode&&p.freight.mode!==cur?'<div class="hint" style="margin-top:6px">The quotes below are for '+(p.freight.mode==='spd'?'small parcel':'freight')+'. Get new quotes to switch.</div>':'')+'</div>';
+}
+function nsSetMode(id, k){
+  (window._nsMode=window._nsMode||{})[id]=k; window._nsSel=null;
+  api('/api/inbound/plans/'+id+'/mode',{method:'POST',body:JSON.stringify({mode:k})}).catch(()=>{});
+  nsPlan(id);
 }
 function nsQuote(id, force){
   const readyDate=(document.getElementById('nsReady')||{}).value, stackable=!!(document.getElementById('nsStack')||{}).checked;
