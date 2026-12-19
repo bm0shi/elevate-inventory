@@ -77,3 +77,39 @@ unlinked lines) into one place instead of repeating them across screens".
   (floor) and 5 minutes (owner); it asks again on a screen change.
 - Nothing here moves stock or money.
 
+## screens/*.js: owner screens out of index.html
+
+Owner 12/19 (speed and simplicity): "continue extracting … move
+screen-specific rendering out of the giant index.html into separate files".
+index.html went from 1,273 KB to 1,081 KB with the first four.
+
+- **What is there**: `finance.js` (the finance screens, P&L to settlements),
+  `money.js` (Reimbursements, Stuck at Amazon, the hazmat storage request;
+  Stuck uses Reimbursements' styles, `CL_CSS`, so they travel together),
+  `proofinv.js` (Invoices for Amazon), `repricer.js`. The code was moved as it
+  was, not rewritten.
+- **How they load**: `needScreen(name)` adds `/screens/<name>.js` once and
+  returns a promise; `withScreen(name, fn)` runs `fn` when it is in.
+  `showSubTab` calls it for each sub-tab whose code lives there. The Costs
+  sub-tab loads `finance` too: its settlement buttons (`syncSettlements`,
+  `loadSettlementSummary`) are in that file. A file that can't be fetched
+  shows a message and can be opened again. The floor's devices never fetch
+  them.
+- **Plain scripts, not modules**: the page's buttons call functions by name
+  (`onclick="loadFinPnl()"`), so a screen file's functions and its top-level
+  `let` / `const` are globals exactly as before, and it uses index.html's
+  helpers (`ownerApi`, `esc`, `toast`, `sortTh`, `ageText`, `money`, ...).
+  Anything a screen shares with code that stays must stay in index.html
+  (`setInvoiceDate` is Order Check-In's and was left behind for that reason).
+- **Moving another screen**: move its top-level code as it is; find every use
+  of its names outside the block (static markup too: `onclick` on a panel);
+  route each entry point through `withScreen`; add the file to sw.js `SHELL`.
+  Order Watch stays in index.html: the Needs attention strip reads `owRows`.
+- **Served** by `app.use('/screens', express.static(...))`, no-cache, in
+  sw.js's saved files so the home-screen app has them offline.
+- **Tests** (`test/screens.test.js`, on every push): each file parses, every
+  screen asked for exists and every file is asked for, each is in sw.js, and
+  none redeclares a `let` / `const` of the page (that would stop it loading).
+  A mistake in a lazily loaded file would otherwise show only when the owner
+  opens that screen.
+

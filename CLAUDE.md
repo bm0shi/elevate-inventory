@@ -18,7 +18,8 @@ from the GitHub repo).
 | `autorun.js` | Weekly auto-refresh (`/api/auto/*`), Sundays 11:59 PM Arizona (always UTC-7, no DST). Calls the app's own endpoints in order, then snapshots the P&L. Catches up within six days if the server was down. |
 | `spapi.js` | Amazon Selling Partner API client: LWA tokens, reports, settlements, FBA inventory, sales velocity, prices, catalog, inbound shipments/fees, hazmat, and `findInboundShipment` (one shipment's destination address and items, for 2D Production). |
 | `keepa.js` | Keepa API client (market data, tracked ASINs, Product Finder for Brand Finder). |
-| `index.html` | The entire front end: one large file with inline CSS/JS, served at `/`. |
+| `index.html` | The front end: one large file with inline CSS/JS, served at `/`. Owner screens are moving out of it into `screens/`. |
+| `screens/*.js` | Owner screens moved out of index.html as they were, fetched the first time one is opened (`needScreen` / `withScreen` in `showSubTab`): `finance.js` (P&L, Product Profit, Cash & Draws, Data Sources, settlements), `money.js` (Reimbursements, Stuck at Amazon, hazmat storage request), `proofinv.js`, `repricer.js`. Plain scripts, their functions are globals. → `docs/screens.md` |
 | `dash2.js` | The Admin dashboard: sales panel, Top 50 sellers, the sales update card with its pixel desert-road loading bar. → `docs/screens.md` |
 | `onhand2.js` | On Hand's cards, table and Restock view (what each Amazon listing needs to reach a target number of days; drawing only; `renderOnhand` in index.html still filters and sorts). → `docs/screens.md` |
 | `look2.css` | The "new look" for every other screen, under `html.nl`. Styling only. → `docs/screens.md` |
