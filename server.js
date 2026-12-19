@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'attention-1233';
+const BUILD_ID = 'screens-1234';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -11818,6 +11818,10 @@ app.get('/sw.js', (req, res) => {
   res.set('Cache-Control', 'no-cache'); res.set('Service-Worker-Allowed', '/'); res.type('application/javascript'); res.send(_swText);
 });
 app.use('/icons', express.static(path.join(__dirname, 'icons'), { maxAge: '1d' }));
+// Owner screens moved out of index.html (screens/*.js), fetched when one is
+// opened (index.html needScreen). Front-end files only; the data behind them
+// is on ownerAuth routes.
+app.use('/screens', express.static(path.join(__dirname, 'screens'), { index: false, setHeaders: res => res.set('Cache-Control', 'no-cache') }));
 
 const PORT = process.env.PORT || 3000;
 initDb().then(() => {
