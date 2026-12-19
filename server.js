@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'parcel2-1230';
+const BUILD_ID = 'claims2-1231';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -10216,7 +10216,7 @@ app.get('/api/claims/scan/status', ownerAuth, (req, res) => res.json(claimsJob))
 // case text. Owner only: money.
 app.get('/api/claims', ownerAuth, async (req, res) => {
   const now = Date.now();
-  const [reimbQ, reconQ, refQ, retQ, markQ, prodQ, scanQ] = await Promise.all([
+  const [reimbQ, reconQ, refQ, retQ, markQ, prodQ, scanQ, winQ] = await Promise.all([
     pool.query('SELECT * FROM inv_reimbursements'),
     pool.query(`SELECT r.shipment_id, r.sku, r.shipped, r.received, r.closed, s.shipment_name AS name, s.created_at,
         COALESCE(s.received_at, s.amz_status_at, s.created_at) AS done_at
@@ -10237,32 +10237,52 @@ app.get('/api/claims', ownerAuth, async (req, res) => {
     pool.query('SELECT * FROM inv_claims'),
     pool.query('SELECT asin, sku, fnsku, name, avg_cost FROM inv_products'),
     pool.query("SELECT data FROM inv_cache WHERE cache_key='claims_scan'"),
+    pool.query("SELECT data FROM inv_cache WHERE cache_key='claims_windows'"),
   ]);
+  // Amazon's claim windows, the owner's to set (lib/claims.js DEFAULT_WINDOWS)
+  const windows = claimsLib.windowsOf(winQ.rows[0] && winQ.rows[0].data);
   const reimb = reimbQ.rows.map(r => ({ ts: new Date(r.approved).getTime(), order: r.order_id, reason: r.reason, sku: r.sku, caseId: r.case_id,
     qty: r.qty_total || 0, perUnit: Number(r.amount_per_unit) || 0, total: Number(r.amount_total) || 0 }));
   const bySku = {}; prodQ.rows.forEach(p => { if (p.sku) bySku[p.sku] = p; });
   const recon = reconQ.rows.map(r => { const p = bySku[r.sku] || {}; return { ...r, asin: p.asin, fnsku: p.fnsku, product: p.name }; });
   const list = claimsLib.inboundClaims(recon, reimb, { now }).concat(claimsLib.refundClaims(
     refQ.rows.map(r => ({ order: r.order_id, sku: r.sku, qty: r.qty, ts: new Date(r.posted_at).getTime(), amount: Number(r.amount) || 0 })),
-    retQ.rows.map(r => ({ order: r.order_id, sku: r.sku, qty: r.qty })), reimb, { now })
+    retQ.rows.map(r => ({ order: r.order_id, sku: r.sku, qty: r.qty })), reimb, { now, graceDays: windows.refundFromDays })
     .map(c => { const p = bySku[c.sku] || {}; return { ...c, asin: p.asin, fnsku: p.fnsku, product: p.name }; }));
   const marks = {}; markQ.rows.forEach(m => { marks[m.key] = m; });
   const paidCases = {}; reimb.forEach(r => { if (r.caseId) paidCases[r.caseId] = (paidCases[r.caseId] || 0) + r.total; });
   // latest Cosmoprof invoice with the product, as proof of ownership
   const asins = [...new Set(list.map(c => c.asin).filter(Boolean))];
   const proof = {};
-  if (asins.length) (await pool.query(`SELECT DISTINCT ON (it.asin) it.asin, i.order_number, i.invoice_date, it.qty_expected AS qty
+  const latestInvoice = async (list) => (await pool.query(`SELECT DISTINCT ON (it.asin) it.asin, COALESCE(i.base_order, i.order_number) AS order_number, i.invoice_date, it.qty_expected AS qty, i.supplier
       FROM inv_invoice_items it JOIN inv_invoices i ON i.order_number = it.order_number
-      WHERE it.asin = ANY($1) ORDER BY it.asin, i.created_at DESC`, [asins])).rows.forEach(r => { proof[r.asin] = r; });
+      WHERE it.asin = ANY($1) ORDER BY it.asin, i.created_at DESC`, [list])).rows;
+  if (asins.length) (await latestInvoice(asins)).forEach(r => { proof[r.asin] = r; });
+  // A duo / pack / kit has no invoice of its own: its bottles' invoices are
+  // the proof (owner 12/19, "any available proof (invoice references)").
+  const sets = asins.filter(a => !proof[a]);
+  if (sets.length) {
+    const comps = (await pool.query(`SELECT b.bundle_asin, b.component_asin, p.name FROM inv_bundles b LEFT JOIN inv_products p ON p.asin = b.component_asin
+      WHERE b.bundle_asin = ANY($1)`, [sets])).rows;
+    if (comps.length) {
+      const byPart = {}; (await latestInvoice([...new Set(comps.map(c => c.component_asin))])).forEach(r => { byPart[r.asin] = r; });
+      for (const c of comps) {
+        const inv = byPart[c.component_asin]; if (!inv) continue;
+        (proof[c.bundle_asin] = proof[c.bundle_asin] || { parts: [] }).parts.push({ ...inv, name: c.name || c.component_asin });
+      }
+    }
+  }
   const claims = list.map(c => {
     const p = bySku[c.sku] || {};
     const v = claimsLib.unitValue(c.sku, reimb, p.avg_cost != null ? Number(p.avg_cost) : null);
     const m = marks[c.key] || {};
     let status = m.status || 'open', paid = null;
     if (m.case_id && paidCases[m.case_id] != null) { status = 'paid'; paid = Math.round(paidCases[m.case_id] * 100) / 100; }
-    return { ...c, status, caseId: m.case_id || null, note: m.note || null, paid,
+    const row = { ...c, status, caseId: m.case_id || null, note: m.note || null, paid, markedAt: m.updated_at || null,
       unitValue: v.value, valueBasis: v.basis, value: v.value != null ? Math.round(v.value * c.owed * 100) / 100 : null,
       proof: c.asin ? proof[c.asin] || null : null, text: claimsLib.caseText(c, c.asin ? proof[c.asin] : null) };
+    row.assess = claimsLib.assess(row, { now, windows });
+    return row;
   });
   // Filed / paid claims Amazon has since paid drop out of the list above
   // (nothing owed any more); show them from their snapshot as Paid.
@@ -10274,9 +10294,27 @@ app.get('/api/claims', ownerAuth, async (req, res) => {
   }
   const open = claims.filter(c => c.status === 'open');
   const recovered90 = reimb.filter(r => now - r.ts <= 90 * 86400000).reduce((n, r) => n + r.total, 0);
-  res.json({ ok: true, claims, groups: claimsLib.groupClaims(claims, proof), scan: scanQ.rows[0] ? scanQ.rows[0].data : null,
+  const groups = claimsLib.groupClaims(claims, proof);
+  // A filed case with nothing paid after three weeks is worth a nudge in Seller Central.
+  for (const g of groups) {
+    const at = g.items.map(c => c.markedAt).filter(Boolean).map(x => new Date(x).getTime());
+    g.filedDays = g.status === 'filed' && at.length ? Math.floor((now - Math.max(...at)) / 86400000) : null;
+    g.followUp = g.filedDays != null && g.filedDays >= 21;
+  }
+  const og = groups.filter(g => g.status === 'open'), sumV = list => Math.round(list.reduce((n, g) => n + (g.value || 0), 0) * 100) / 100;
+  const ready = og.filter(g => g.readiness === 'ready'), soon = og.filter(g => g.readiness !== 'late' && g.daysLeft != null && g.daysLeft <= 14), late = og.filter(g => g.readiness === 'late');
+  res.json({ ok: true, claims, groups, windows, scan: scanQ.rows[0] ? scanQ.rows[0].data : null,
     totals: { open: open.length, owed: Math.round(open.reduce((n, c) => n + (c.value || 0), 0) * 100) / 100,
-      unvalued: open.filter(c => c.value == null).length, recovered90: Math.round(recovered90 * 100) / 100 } });
+      unvalued: open.filter(c => c.value == null).length, recovered90: Math.round(recovered90 * 100) / 100,
+      ready: ready.length, readyValue: sumV(ready), soon: soon.length, soonValue: sumV(soon), late: late.length, lateValue: sumV(late),
+      followUp: groups.filter(g => g.followUp).length } });
+});
+// Amazon's claim windows as the owner reads them in Seller Central (the
+// policy has changed more than once; lib/claims.js DEFAULT_WINDOWS).
+app.post('/api/claims/windows', ownerAuth, async (req, res) => {
+  const w = claimsLib.windowsOf(req.body || {});
+  await saveCache('claims_windows', w);
+  res.json({ ok: true, windows: w });
 });
 // Mark one claim, or a whole case at once (every claim in a shipment or an
 // order: keys + snaps), e.g. Filed with the case ID.
@@ -10296,7 +10334,7 @@ app.post('/api/claims/mark', ownerAuth, async (req, res) => {
 async function markClaim(db, key, status, caseId, note, snap) {
   // what the screen showed, kept small: shown again as Paid after Amazon pays
   const S = snap && typeof snap === 'object' ? JSON.stringify(Object.fromEntries(['type', 'shipment_id', 'shipment_name', 'order', 'sku', 'fnsku', 'asin', 'product',
-    'shipped', 'received', 'refunded', 'returned', 'owed', 'value', 'valueBasis', 'since', 'text'].filter(k => snap[k] != null).map(k => [k, typeof snap[k] === 'string' ? snap[k].slice(0, 2000) : snap[k]]))) : null;
+    'shipped', 'received', 'refunded', 'returned', 'owed', 'value', 'valueBasis', 'since', 'created', 'refundAmount', 'text'].filter(k => snap[k] != null).map(k => [k, typeof snap[k] === 'string' ? snap[k].slice(0, 2000) : snap[k]]))) : null;
   await db.query(`INSERT INTO inv_claims(key, status, case_id, note, snap, updated_at) VALUES($1,$2,$3,$4,$5,now())
     ON CONFLICT (key) DO UPDATE SET status=$2, case_id=COALESCE($3, inv_claims.case_id), note=COALESCE($4, inv_claims.note), snap=COALESCE($5, inv_claims.snap), updated_at=now()`,
     [String(key).slice(0, 200), status, caseId ? String(caseId).trim().slice(0, 40) : null, note ? String(note).slice(0, 500) : null, S]);

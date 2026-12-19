@@ -11059,6 +11059,7 @@ function renderClaims(){
   const open=G.filter(g=>g.status==='open');
   let h='<div class="cl-hero"><div class="cl-big"><div class="l">Amazon likely owes you</div><div class="v">'+money(T.owed)+'</div>'
     +'<div class="s">'+open.length+' case'+(open.length===1?'':'s')+' to file ('+T.open+' claim'+(T.open===1?'':'s')+')'+(T.unvalued?' · '+T.unvalued+' without a cost, not counted':'')+' · Amazon paid you '+money(T.recovered90)+' in the last 90 days</div>'
+    +'<div class="s" style="margin-top:6px;font-weight:700;color:#fff">'+[T.ready?'✅ '+T.ready+' ready to file now ('+money(T.readyValue)+')':'', T.soon?'⏰ '+T.soon+' due within 14 days ('+money(T.soonValue)+')':'', T.late?T.late+' past the usual window ('+money(T.lateValue)+')':'', T.followUp?'📨 '+T.followUp+' filed 3+ weeks ago, not paid':''].filter(Boolean).join(' · ')+'</div>'
     +'<div class="acts">'+(open.length?'<button onclick="claimsQueue()" style="font-size:15px;padding:12px 18px">▶ File them ('+open.length+')</button>':'')
     +'<button id="clScanBtn" class="g" onclick="claimsScan(false)">↻ Check for money owed</button>'+(scan&&scan.deepAt?'<button class="g" onclick="claimsScan(true)" title="Re-read 18 months of reimbursements and returns">Deep check (18 months)</button>':'')+'</div>'
     +'<div class="s" id="clScanState" style="margin-top:8px">'+(scan&&scan.at?'Last checked '+ageText(scan.at)+(scan.deepAt?'':' · the first check reads 18 months (usually 5–15 minutes)'):'Never checked: the first check reads 18 months from Amazon (usually 5–15 minutes; claims show as each part finishes)')+'</div></div>'
@@ -11067,25 +11068,58 @@ function renderClaims(){
     +'<li><b>Copy case</b> on any row below to file just that one.</li>'
     +'<li><b>Let Claude do it</b>: on your computer, Claude in Chrome files them in your browser while you watch. <a href="#" onclick="claimsClaude();return false">How</a></li></ol>'
     +'<div style="margin-top:8px;font-size:12.5px;color:#7d8b97">One case covers a whole shipment (every short product in it) or one order. When Amazon pays a case it turns <b>Paid</b> by itself. File soon: Amazon only accepts these for a limited time. Values are estimates.</div></div></div>';
+  // FILE FIRST (owner 12/19: "surface the highest-value open claims more
+  // prominently"): the three open cases worth the most once how sure we are
+  // and how close Amazon's deadline is are counted (lib/claims.js assess).
+  const W=d.windows||{};
+  const leftChip=g=>g.daysLeft==null?'':g.daysLeft<0?'<span class="cl-st" style="color:#7d8b97;background:#eef2f5" title="Past the window you set for Amazon. It may still pay: file it last.">'+(-g.daysLeft)+' d past window</span>'
+    :'<span class="cl-st" style="color:'+(g.daysLeft<=14?'#b42d2d':g.daysLeft<=30?'#a86b00':'#0b7a0b')+';background:'+(g.daysLeft<=14?'#fdecea':g.daysLeft<=30?'#fff4dc':'#e8f6ea')+'">'+g.daysLeft+' d left</span>';
+  const readyChip=g=>g.readiness==='ready'?'<span class="cl-st" style="color:#0b7a0b;background:#e8f6ea">✅ Ready to file</span>'
+    :g.readiness==='needs'?'<span class="cl-st" style="color:#a86b00;background:#fff4dc" title="'+esc((g.needs||[]).join(' · '))+'">⚠ '+esc(((g.needs||[])[0]||'check first').replace(/:.*$/,''))+'</span>':'';
+  const top=open.filter(g=>g.readiness!=='late'&&(g.value||0)>0).slice(0,3);
+  if(top.length) h+='<div class="cl-sec" style="margin-top:4px">File these first</div><div class="cl-sub">Ranked by what it\'s worth, how sure the numbers are and how close Amazon\'s deadline is.</div>'
+    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-bottom:14px">'+top.map((g,k)=>{ const i=G.indexOf(g);
+      return '<div style="background:#fff;border:1px solid #e3e9ee;border-left:5px solid #ff9900;border-radius:14px;padding:12px 14px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:12px;font-weight:800;color:#7d8b97">#'+(k+1)+' · '+(g.type==='inbound'?'SHIPMENT SHORT':'REFUND, NOT RETURNED')+'</span>'+leftChip(g)+'</div>'
+        +'<div style="font-size:26px;font-weight:850;margin:4px 0 0">'+money(g.value)+'</div>'
+        +'<div class="mono" style="font-family:ui-monospace,Menlo,monospace;font-size:12.5px;color:#1f5fae">'+esc(g.type==='inbound'?g.shipment_id:g.order)+'</div>'
+        +'<div class="hint" style="margin:3px 0 8px">'+g.owed+' unit'+(g.owed===1?'':'s')+' · '+g.items.length+' product'+(g.items.length===1?'':'s')+' · '+Math.round((g.confidence||0)*100)+'% sure</div>'
+        +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+readyChip(g)+'<button class="mini" onclick="claimsCopyG('+i+',this)">Copy case</button><button class="mini" onclick="claimsMarkG('+i+',\'filed\')">Filed</button></div></div>'; }).join('')+'</div>';
+  h+='<div class="hint" style="margin:0 2px 10px">Amazon\'s claim windows used here: short shipments <b>'+(W.inboundDays||60)+' days</b> after receiving finished · refunds <b>'+(W.refundFromDays||45)+'–'+(W.refundToDays||105)+' days</b> after the refund. <a href="#" onclick="claimsWindows();return false">✎ Change</a> <span style="color:#8a97a6">(Amazon has changed these more than once: check its FBA inventory reimbursement policy page)</span></div>';
   const chip=(k,l)=>'<button class="mini" onclick="_claimsFilter=\''+k+'\';renderClaims()" style="'+(_claimsFilter===k?'background:#0d4450;color:#fff;border-color:#0d4450':'')+'">'+l+' · '+(k==='all'?G.length:(counts[k]||0))+'</button>';
   h+='<div class="cl-chips">'+chip('open','To file')+chip('filed','Filed')+chip('paid','Paid')+chip('dismissed','Dismissed')+chip('all','All')+'</div>';
   const list=G.map((g,i)=>({g,i})).filter(x=>_claimsFilter==='all'||x.g.status===_claimsFilter);
   const pname=c=>c.asin?amzLinkSized(c.asin, c.product||c.sku):esc(c.product||c.sku);
   const prods=g=>g.items.map(c=>'<div style="margin:2px 0">'+pname(c)+' <span class="hint" style="margin:0">· '+(c.type==='inbound'?c.owed+' of '+c.missing+' missing':c.owed+' not returned')+'</span></div>').join('');
-  const st=g=>{ const x=CL_STATUS[g.status]; return '<span class="cl-st" style="color:'+x[1]+';background:'+x[2]+'">'+x[0]+(g.status==='paid'&&g.paid!=null?' '+money(g.paid):'')+'</span>'+(g.caseId?'<div class="hint" style="margin:3px 0 0">case '+esc(g.caseId)+'</div>':''); };
+  const st=g=>{ const x=CL_STATUS[g.status]; return '<span class="cl-st" style="color:'+x[1]+';background:'+x[2]+'">'+x[0]+(g.status==='paid'&&g.paid!=null?' '+money(g.paid):'')+'</span>'+(g.caseId?'<div class="hint" style="margin:3px 0 0">case '+esc(g.caseId)+'</div>':'')+(g.followUp?'<div style="margin:3px 0 0;font-size:11.5px;font-weight:800;color:#b42d2d" title="Open the case in Seller Central and ask for an update">filed '+g.filedDays+' d ago: follow up</div>':g.filedDays!=null?'<div class="hint" style="margin:3px 0 0">filed '+g.filedDays+' d ago</div>':''); };
   const acts=(g,i)=>'<div class="cl-acts"><button class="mini" onclick="claimsCopyG('+i+',this)">Copy case</button>'
     +(g.status!=='filed'&&g.status!=='paid'?'<button class="mini" onclick="claimsMarkG('+i+',\'filed\')">Filed</button>':'')
     +(g.status==='open'?'<button class="mini" title="Not worth filing / already handled" onclick="claimsMarkG('+i+',\'dismissed\')">Dismiss</button>':'<button class="mini" onclick="claimsMarkG('+i+',\'open\')">Reopen</button>')+'</div>';
   const age=ms=>ms?Math.max(0,Math.round((Date.now()-ms)/86400000))+' d':'—';
-  const table=(rows,first,empty)=>rows.length?'<div class="cl-wrap"><table class="cl-tbl"><colgroup><col style="width:17%"><col style="width:35%"><col><col><col><col style="width:10%"><col style="width:17%"></colgroup><tr><th>'+first+'</th><th>Products</th><th>Owed</th><th>Worth</th><th>Age</th><th>Status</th><th></th></tr>'
-    +rows.map(({g,i})=>'<tr><td><span class="mono">'+esc(g.type==='inbound'?g.shipment_id:g.order)+'</span>'+(g.shipment_name?'<div class="hint" style="margin:2px 0 0">'+esc(g.shipment_name)+'</div>':'')+'</td><td style="text-align:left">'+prods(g)+'</td><td class="num" style="color:#b42d2d">'+g.owed+'</td><td class="num">'+money(g.value)+'</td><td>'+age(g.since)+'</td><td>'+st(g)+'</td><td>'+acts(g,i)+'</td></tr>').join('')+'</table></div>'
-    :'<div class="cl-empty">'+empty+'</div>';
+  // Every column sorts (the owner's standing ask); the default is the filing
+  // order (priority), which is how the cases arrive.
+  const table=(rows,first,empty,key)=>{ if(!rows.length) return '<div class="cl-empty">'+empty+'</div>';
+    const th=(c,l)=>sortTh(key,c,l,'renderClaims');
+    if(_sorts[key]&&_sorts[key].col) rows=sortRows(key, rows, { id:x=>String(x.g.type==='inbound'?x.g.shipment_id:x.g.order), owed:x=>x.g.owed, value:x=>x.g.value, age:x=>x.g.since?Date.now()-x.g.since:null, left:x=>x.g.daysLeft, status:x=>x.g.status });
+    return '<div class="cl-wrap"><table class="cl-tbl"><colgroup><col style="width:15%"><col style="width:31%"><col><col><col><col style="width:11%"><col style="width:11%"><col style="width:15%"></colgroup><tr>'+th('id',first)+'<th>Products</th>'+th('owed','Owed')+th('value','Worth')+th('age','Age')+th('left','File by')+th('status','Status')+'<th></th></tr>'
+    +rows.map(({g,i})=>'<tr><td><span class="mono">'+esc(g.type==='inbound'?g.shipment_id:g.order)+'</span>'+(g.shipment_name?'<div class="hint" style="margin:2px 0 0">'+esc(g.shipment_name)+'</div>':'')+'</td><td style="text-align:left">'+prods(g)+'</td><td class="num" style="color:#b42d2d">'+g.owed+'</td><td class="num">'+money(g.value)+'</td><td>'+age(g.since)+'</td><td>'+(g.status==='open'?(leftChip(g)||'—')+(g.readiness==='needs'?'<div style="margin-top:3px">'+readyChip(g)+'</div>':''):'—')+'</td><td>'+st(g)+'</td><td>'+acts(g,i)+'</td></tr>').join('')+'</table></div>'; };
   h+='<div class="cl-sec">Shipments short at Amazon</div><div class="cl-sub">Amazon finished receiving with fewer units than you sent, less what it already reimbursed. One case per shipment.</div>';
-  h+=table(list.filter(x=>x.g.type==='inbound'),'Shipment','Nothing here'+(_claimsFilter==='open'?': every closed shipment came in complete, or Amazon already paid.':'.'));
-  h+='<div class="cl-sec">Refunded, nothing returned</div><div class="cl-sub">The customer got their money back over 45 days ago and nothing came back to Amazon, and Amazon hasn\'t paid you for it. One case per order.</div>';
-  h+=table(list.filter(x=>x.g.type==='refund'),'Order','Nothing here'+(_claimsFilter==='open'?': every refund came back or was paid.':'.'));
+  h+=table(list.filter(x=>x.g.type==='inbound'),'Shipment','Nothing here'+(_claimsFilter==='open'?': every closed shipment came in complete, or Amazon already paid.':'.'),'cl_in');
+  h+='<div class="cl-sec">Refunded, nothing returned</div><div class="cl-sub">The customer got their money back over '+(W.refundFromDays||45)+' days ago and nothing came back to Amazon, and Amazon hasn\'t paid you for it. One case per order.</div>';
+  h+=table(list.filter(x=>x.g.type==='refund'),'Order','Nothing here'+(_claimsFilter==='open'?': every refund came back or was paid.':'.'),'cl_rf');
   el.innerHTML=h;
   if(_claimsPoll){ const b=document.getElementById('clScanBtn'); if(b) b.disabled=true; const st2=document.getElementById('clScanState'); if(st2) st2.textContent='⏳ Checking… results fill in as each part finishes'; }
+}
+// Amazon's claim windows, as the owner reads them in Seller Central: they
+// set "File by" and the ranking, never whether a claim is listed.
+function claimsWindows(){
+  const W=(_claims&&_claims.windows)||{};
+  const a=prompt('Short shipments: how many days after Amazon finishes receiving can you still file?', W.inboundDays||60); if(a===null) return;
+  const b=prompt('Refunds with nothing returned: how many days after the refund before you can file?', W.refundFromDays||45); if(b===null) return;
+  const c=prompt('Refunds with nothing returned: how many days after the refund is the last day to file?', W.refundToDays||105); if(c===null) return;
+  ownerApi('/api/claims/windows',{method:'POST',body:JSON.stringify({inboundDays:a, refundFromDays:b, refundToDays:c})}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Not saved',true); return; }
+    toast('Saved: shipments '+d.windows.inboundDays+' days, refunds '+d.windows.refundFromDays+'–'+d.windows.refundToDays+' days'); loadClaims();
+  }).catch(e=>toast(e.message,true));
 }
 function claimsCopyText(text, btn){
   const done=()=>{ if(btn){ const t=btn.textContent; btn.textContent='Copied ✓'; setTimeout(()=>{ btn.textContent=t; },1500); } };
@@ -11137,7 +11171,8 @@ function claimsQPaint(){
     +'<div style="font-size:14px;color:#45545f">'+money(left)+' left</div><button class="mini" onclick="claimsQClose()" title="Stop (you can come back any time)">✕</button></div>'
     +'<div style="margin:16px 0 4px;font-size:13px;font-weight:800;color:'+(g.type==='inbound'?'#1f5fae':'#a86b00')+'">'+(g.type==='inbound'?'SHIPMENT SHORT AT AMAZON':'REFUNDED, NOTHING RETURNED')+'</div>'
     +'<div style="font-size:22px;font-weight:800;font-family:ui-monospace,Menlo,monospace">'+esc(g.type==='inbound'?g.shipment_id:'Order '+g.order)+'</div>'
-    +'<div style="font-size:15px;color:#45545f;margin:4px 0 10px">'+g.items.length+' product'+(g.items.length===1?'':'s')+' · '+g.owed+' unit'+(g.owed===1?'':'s')+' · worth about '+money(g.value)+'</div>'
+    +'<div style="font-size:15px;color:#45545f;margin:4px 0 10px">'+g.items.length+' product'+(g.items.length===1?'':'s')+' · '+g.owed+' unit'+(g.owed===1?'':'s')+' · worth about '+money(g.value)+(g.daysLeft!=null?(g.daysLeft<0?' · <b style="color:#7d8b97">'+(-g.daysLeft)+' days past the usual window</b>':' · <b style="color:'+(g.daysLeft<=14?'#b42d2d':'#45545f')+'">'+g.daysLeft+' days left to file</b>'):'')+'</div>'
+    +((g.needs||[]).length?'<div style="font-size:13.5px;font-weight:700;color:#a86b00;background:#fff4dc;border-radius:10px;padding:8px 12px;margin-bottom:10px">⚠ Before filing: '+esc(g.needs.join(' · '))+'</div>':'')
     +'<textarea readonly id="clQText" style="width:100%;height:190px;font:13.5px/1.5 ui-monospace,Menlo,monospace;border:1px solid #e3e9ee;border-radius:12px;padding:12px;background:#f8fafb;color:#0b1f24">'+esc(g.text)+'</textarea>'
     +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px">'
     +'<button class="action" id="clQCopy" onclick="claimsCopyText(_clQ.list[_clQ.i].text,this)" style="font-size:17px!important;padding:16px!important">1 · 📋 Copy case text</button>'
