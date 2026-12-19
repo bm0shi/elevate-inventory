@@ -246,6 +246,32 @@ test('a listing Amazon stopped gets no new prep jobs; only the owner marks or li
   assert.strictEqual((await one(`SELECT COUNT(*)::int AS n FROM inv_stopped_listings WHERE asin='TSTDUO'`)).n, 0);
 });
 
+// Needs attention (attention.js): reading only, but it sits on every screen,
+// so what the floor may see is checked here: never the owner's items.
+test('needs attention: an old unlinked invoice line shows for the floor; the owner\'s items only with the owner password', { skip }, async () => {
+  const get = async (h) => { const r = await fetch(`http://localhost:${PORT}/api/attention?fresh=1`, { headers: H(h) }); return { status: r.status, body: await r.json() }; };
+  await pool.query(`INSERT INTO inv_invoices(order_number, status, created_at) VALUES('TSTATT', 'pending', now() - interval '9 days')`);
+  await pool.query(`INSERT INTO inv_invoice_items(order_number, cosmo_num, description, asin, qty_expected) VALUES('TSTATT', '999001', 'Not linked yet', NULL, 6)`);
+  try {
+    const floor = await get();
+    assert.strictEqual(floor.status, 200);
+    assert.strictEqual(floor.body.owner, false);
+    const u = floor.body.items.find(x => x.key === 'unlinked');
+    assert.ok(u && u.level === 'bad', 'a line unlinked for 9 days is an exception');
+    assert.ok(!floor.body.items.some(x => x.owner), 'no owner items for the floor');
+    const wrong = await get({ 'x-owner-password': 'not-it' });
+    assert.strictEqual(wrong.body.owner, false);
+    assert.ok(!wrong.body.items.some(x => x.owner));
+    const own = await get({ 'x-owner-password': OWNER });
+    assert.strictEqual(own.body.owner, true);
+    assert.ok(own.body.items.some(x => x.key === 'unlinked'), 'the owner sees the floor\'s items too');
+    assert.strictEqual((await fetch(`http://localhost:${PORT}/api/attention`)).status, 401);
+  } finally {
+    await pool.query(`DELETE FROM inv_invoice_items WHERE order_number='TSTATT'`);
+    await pool.query(`DELETE FROM inv_invoices WHERE order_number='TSTATT'`);
+  }
+});
+
 test('a prep scan counts down its work order, and undo puts both back', { skip }, async () => {
   await post('/api/pending-prep/add', { asin: 'TSTB', qty: 6 });
   const p0 = await prepped('TSTB');
