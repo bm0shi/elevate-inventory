@@ -4477,7 +4477,7 @@ function addPhotoInvoice(){
 // needs the owner's login: Claude in Chrome on their computer can copy it);
 // Keepa does the Amazon side on the server. /api/brand-finder.
 const BF_CHROME_PROMPT='Open cosmoprofbeauty.com (I am logged in). Go to the Brands page (Shop → Brands, or the A–Z brand list). Copy the name of EVERY brand listed, A to Z, one brand per line, with nothing else — no counts, no headings. If the list is split into letters or pages, go through all of them. Then give me the full list in one block I can copy.';
-let _bfSort={col:'openPerDay',dir:-1}, _bfPoll=null, _bfOpen=new Set();
+let _bfSort={col:'passPerDay',dir:-1}, _bfPoll=null, _bfOpen=new Set();
 // Filters (owner 11/8, "I need to filter more"): which brands, Amazon itself
 // selling on them or not, minimum units a day, a name search; per device.
 let _bfF=(()=>{ const d={show:'all',amazon:'any',brand:'any',minDay:'',minPrice:'',q:'',ours:'any'}; try{ return Object.assign(d, JSON.parse(localStorage_get('bfFilters')||'{}')); }catch(e){ return d; } })();
@@ -4495,9 +4495,40 @@ function bfPriceCut(r, minPrice, minPerDay){
     avgSellers:tps.length?Math.round(tps.reduce((n,x)=>n+x,0)/tps.length*10)/10:null,
     amazonOn:keep.filter(x=>x.amazonSelling).length,
     openRevenuePerDay:Math.round(open.reduce((n,x)=>n+x.perDay*(x.price||0),0)),
-    qualifies:open.length>0&&sum(open)>=minPerDay,
-    medianPrice:med((open.length?open:keep).map(x=>x.price)),cheapOut:r.listings.length-keep.length});
+    ...bfPassTotals(keep,minPerDay),
+    medianPrice:med((keep.some(bfPasses)?keep.filter(bfPasses):open.length?open:keep).map(x=>x.price)),cheapOut:r.listings.length-keep.length});
 }
+// The owner's three rules (12/19): the brand not selling, enough third-party
+// sellers, Amazon's Buy Box share at or under the limit; lib/brand-finder.js
+// failsRule sets `pass` on each listing. A result saved before the rules has
+// no flag: its open listings stand in until the brand is checked again.
+function bfPasses(l){ return 'pass' in l ? !!l.pass : !!l.open; }
+function bfPassTotals(list, minPerDay){
+  const pass=list.filter(bfPasses), sum=Math.round(pass.reduce((n,x)=>n+(x.perDay||0),0)*10)/10, az=pass.map(x=>x.amazonPct).filter(x=>x!=null);
+  return { pass:pass.length, passPerDay:sum, passRevenuePerDay:Math.round(pass.reduce((n,x)=>n+(x.perDay||0)*(x.price||0),0)),
+    passAmazonPct:az.length?Math.round(az.reduce((n,x)=>n+x,0)/az.length):null, passEst:pass.filter(x=>x.amazonSrc==='instock').length, qualifies:pass.length>0&&sum>=minPerDay };
+}
+// Passing listings of the brands on screen, best sellers first, for the CSV
+// and the ASIN copy (the same rows as lib/brand-finder.js exportRows).
+function bfExportRows(){
+  const floor=Number(_bfF.minPrice)||0, out=[];
+  for(const r of (window._bfShown||[])) for(const l of (r.listings||[])){
+    if(!bfPasses(l)||(floor>0&&l.price>0&&l.price<floor)) continue;
+    out.push({brand:r.brand, asin:l.asin, title:l.title||'', unitsMonth:Math.round((l.perDay||0)*30), est:!!l.est, thirdParty:l.thirdParty, sellersRead:!!l.sellersRead, amazonPct:l.amazonPct, amazonSrc:l.amazonSrc, price:l.price,
+      brandSells:l.brandSells===true?'yes':l.brandSells===false?(l.brandSellsRead?'no':'no (from its other listings)'):'not read', rank:l.rank, checked:r.at||''});
+  }
+  return out.sort((a,b)=>b.unitsMonth-a.unitsMonth);
+}
+function bfExportCsv(){
+  const rows=bfExportRows(); if(!rows.length){ toast('No passing listings to export',true); return; }
+  const c=v=>{ const t=v==null?'':String(v); return /[",\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t; };
+  const src={keepa:'Keepa 90-day',instock:'estimate (Amazon in-stock days)',none:'Amazon not selling'};
+  const csv=['Brand,ASIN,Title,Units / month,Units estimated,3P sellers,Sellers read from Amazon,Amazon Buy Box %,Amazon % source,Price,Brand selling,Sales rank,Checked']
+    .concat(rows.map(r=>[r.brand,r.asin,r.title,r.unitsMonth,r.est?'yes':'',r.thirdParty,r.sellersRead?'yes':'',r.amazonPct,src[r.amazonSrc]||'',r.price,r.brandSells,r.rank,String(r.checked).slice(0,10)].map(c).join(','))).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='brand-finder-passing-'+new Date().toISOString().slice(0,10)+'.csv'; document.body.appendChild(a); a.click(); a.remove();
+  toast('Exported '+rows.length+' listing'+(rows.length===1?'':'s'));
+}
+function bfCopyAsins(){ const rows=bfExportRows(); if(!rows.length){ toast('No passing listings',true); return; } copyText(rows.map(r=>String(r.asin).replace(/[^A-Za-z0-9]/g,'')).join('\n')); }
 // The Amazon name(s) for a brand Keepa didn't find under its Cosmoprof name
 function bfAlias(brand, ev){
   if(ev) ev.stopPropagation();
@@ -4697,7 +4728,7 @@ function bfStart(recheck){
   const v=id=>(document.getElementById(id)||{}).value;
   const text=v('bfText')||'';
   if(!text.trim()){ toast('Paste the Cosmoprof brand list first',true); return; }
-  ownerApi('/api/brand-finder/start',{method:'POST',body:JSON.stringify({text, minSellers:v('bfSellers'), minPerDay:v('bfPerDay'), perBrand:v('bfPer'), recheck:!!recheck})}).then(d=>{
+  ownerApi('/api/brand-finder/start',{method:'POST',body:JSON.stringify({text, minSellers:v('bfSellers'), minPerDay:v('bfPerDay'), perBrand:v('bfPer'), maxAmazonPct:v('bfAmz'), bbRead:v('bfBb'), recheck:!!recheck})}).then(d=>{
     if(!d||d.ok===false){ toast((d&&d.error)||'Could not start',true); return; }
     toast(d.already?'Already running':'Checking '+d.total+' brand'+(d.total===1?'':'s')+(d.skipped?' ('+d.skipped+' checked this week, kept)':''));
     loadBrands();
@@ -4707,23 +4738,25 @@ function bfSortBy(c){ _bfSort=_bfSort.col===c?{col:c,dir:-_bfSort.dir}:{col:c,di
 function bfToggle(k){ if(_bfOpen.has(k)) _bfOpen.delete(k); else _bfOpen.add(k); renderBrands(); }
 function renderBrands(){
   const el=document.getElementById('brandsBody'); if(!el) return;
-  const d=window._bf||{}, D=d.data||{}, J=d.job||{}, opt=D.opt||{minSellers:3,minPerDay:100,perBrand:30};
+  const d=window._bf||{}, D=d.data||{}, J=d.job||{}, opt=Object.assign({minSellers:3,minPerDay:100,perBrand:30,maxAmazonPct:75,bbRead:10},D.opt||{});
   const ours=new Set(d.ourBrands||[]);
   const keep=document.getElementById('bfText'), txt=keep?keep.value:(D.brands||[]).join('\n');
   const floor=Number(_bfF.minPrice)||0;
   const rows=Object.values(D.results||{}).filter(r=>!D.brands||D.brands.some(b=>b.toLowerCase()===String(r.brand).toLowerCase())).map(r=>bfPriceCut(r,floor,Number(opt.minPerDay)||100));
   const n=v=>v==null?'—':Number(v).toLocaleString(undefined,{maximumFractionDigits:1});
-  let h='<div class="box"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><b style="font-size:18px">🔎 Brand Finder</b><span class="hint">Cosmoprof brands worth adding: listings open to '+opt.minSellers+'+ third-party sellers, selling '+opt.minPerDay+'+ a day between them</span></div>'
+  let h='<div class="box"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><b style="font-size:18px">🔎 Brand Finder</b><span class="hint">Cosmoprof brands worth adding. A listing passes when <b>the brand isn\'t selling on it</b>, it has <b>'+opt.minSellers+'+ third-party sellers</b> and <b>Amazon has '+opt.maxAmazonPct+'% or less of the Buy Box</b>; a brand qualifies when its passing listings sell '+opt.minPerDay+'+ a day together</span></div>'
     +'<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#f3f8fd;border:1px solid #cfe0f5;font-size:13px;line-height:1.5"><b>1. Get the brand list from Cosmoprof.</b> The app can\'t log in there, so copy it yourself from the Brands page, or let <b>Claude in Chrome</b> do it on your computer (logged in to Cosmoprof): <button class="mini" onclick="copyText(BF_CHROME_PROMPT);toast(\'Copied — paste it into Claude in Chrome\')">📋 Copy the instruction for Claude in Chrome</button></div>'
     +'<div style="margin-top:10px"><b style="font-size:13px">2. Paste the brands here</b> <span class="hint">one per line or comma-separated; counts like “(312)” are fine</span>'
     +'<textarea id="bfText" rows="6" style="width:100%;box-sizing:border-box;margin-top:4px;padding:10px;font-size:14px;border:2px solid #e2e8f0;border-radius:8px" placeholder="Paul Mitchell&#10;Redken&#10;Joico&#10;…">'+esc(txt)+'</textarea></div>'
     +'<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">'
     +'<label style="font-size:12px;font-weight:800;color:#5a6472">3P SELLERS AT LEAST<input id="bfSellers" type="number" min="1" max="20" value="'+opt.minSellers+'" style="display:block;width:90px;margin-top:3px;padding:7px;font-size:15px"></label>'
+    +'<label style="font-size:12px;font-weight:800;color:#5a6472" title="Amazon\'s share of the Buy Box over 90 days (Keepa). A listing over this is left out.">AMAZON BUY BOX AT MOST<span style="display:block;margin-top:3px"><input id="bfAmz" type="number" min="0" max="100" value="'+opt.maxAmazonPct+'" style="width:70px;padding:7px;font-size:15px"> %</span></label>'
     +'<label style="font-size:12px;font-weight:800;color:#5a6472">UNITS A DAY AT LEAST<input id="bfPerDay" type="number" min="1" value="'+opt.minPerDay+'" style="display:block;width:100px;margin-top:3px;padding:7px;font-size:15px"></label>'
     +'<label style="font-size:12px;font-weight:800;color:#5a6472">LISTINGS READ PER BRAND<input id="bfPer" type="number" min="10" max="100" value="'+opt.perBrand+'" style="display:block;width:100px;margin-top:3px;padding:7px;font-size:15px"></label>'
+    +'<label style="font-size:12px;font-weight:800;color:#5a6472" title="How many of a brand\'s candidate listings get Keepa\'s real 90-day Buy Box % (3 tokens each). The rest use an estimate from Amazon\'s in-stock days, marked ≈. 0 = estimates only.">REAL BUY BOX % READS<input id="bfBb" type="number" min="0" max="30" value="'+opt.bbRead+'" style="display:block;width:90px;margin-top:3px;padding:7px;font-size:15px"></label>'
     +'<button class="action" onclick="bfStart(false)" style="background:#008296"'+(J.running?' disabled':'')+'>3. Check on Amazon →</button>'
     +'<button class="action" onclick="bfStart(true)" style="background:#5a6472"'+(J.running?' disabled':'')+' title="Check every brand again, including ones checked this week">↻ Re-check all</button></div>'
-    +'<div class="hint" style="margin-top:6px">Uses Keepa: about '+(10+Number(opt.perBrand||30))+' tokens a brand (its best-selling listings with '+opt.minSellers+'+ offers, then each one\'s sales and sellers). Brands checked this week are kept. Each brand is searched under several spellings (Cosmoprof\'s “John Paul Mitchell Systems” is “Paul Mitchell” on Amazon); one still not found gets ✎ Amazon name. Units a day = Amazon\'s “bought in past month” ÷ 30, else Keepa\'s sales-rank drops (≈). The real sellers on each brand\'s top 8 listings are read from Amazon: resellers counted exactly, and the brand\'s own store spotted. Retail price = the Buy Box on those 8, else the lowest FBA offer (Keepa); the brand\'s is its open listings\' middle price. “Listings $ and up” recounts each brand without its cheaper listings.</div>';
+    +'<div class="hint" style="margin-top:6px">Uses Keepa: about '+(10+Number(opt.perBrand||30)+3*Number(opt.bbRead||0))+' tokens a brand (its best-selling listings with '+opt.minSellers+'+ offers, then each one\'s sales and sellers). Brands checked this week are kept. Each brand is searched under several spellings (Cosmoprof\'s “John Paul Mitchell Systems” is “Paul Mitchell” on Amazon); one still not found gets ✎ Amazon name. Units a day = Amazon\'s “bought in past month” ÷ 30, else Keepa\'s sales-rank drops (≈). The real sellers on each brand\'s top 8 listings are read from Amazon: resellers counted exactly, and the brand\'s own store spotted. Retail price = the Buy Box on those 8, else the lowest FBA offer (Keepa); the brand\'s is its open listings\' middle price. “Listings $ and up” recounts each brand without its cheaper listings.</div>';
   if(J.running) h+='<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#eef4fb;font-weight:700;color:#0d4450">⏳ '+esc(J.step||'')+' · '+J.done+' of '+J.total+' brands'+(J.tokensLeft!=null?' · '+J.tokensLeft+' Keepa tokens left':'')+'<div class="hint" style="font-weight:600">Keeps going on the server; Keepa waits for tokens when it runs low. Results show as each brand finishes.</div></div>';
   else if(J.error) h+='<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#fdecea;color:#c0392b;font-weight:700">Stopped: '+esc(J.error)+'</div>';
   h+='</div>';
@@ -4749,14 +4782,15 @@ function renderBrands(){
       if(F.brand==='yes'&&(r.error||r.brandSells!==true)) w.push(r.brandSells===false?'brand not selling itself':'brand\'s own selling not read');
       if(F.ours==='new'&&ours.has(keyOf(r))) w.push('already selling');
       if(F.ours==='ours'&&!ours.has(keyOf(r))) w.push('a new brand');
-      if(F.minDay!==''&&!(Number(r.openPerDay)>=Number(F.minDay))) w.push(r.found===0?'not found on Amazon':'under '+F.minDay+' a day'+(floor?' at $'+floor+' and up':''));
+      if(F.minDay!==''&&!(Number(r.passPerDay!=null?r.passPerDay:r.openPerDay)>=Number(F.minDay))) w.push(r.found===0?'not found on Amazon':'under '+F.minDay+' a day'+(floor?' at $'+floor+' and up':''));
       return w;
     }, passes=r=>F.q ? keyOf(r).includes(String(F.q).toLowerCase()) : !hiddenBy(r).length;
     const potRows=rows.filter(r=>pot.has(keyOf(r))), remRows=rows.filter(r=>rem.has(keyOf(r)));
     const listRows=rows.filter(r=>!pot.has(keyOf(r))&&!rem.has(keyOf(r))), shown=listRows.filter(passes);
     const q=listRows.filter(r=>r.qualifies), th=(c,t)=>prodTh('<a href="#" onclick="bfSortBy(\''+c+'\');return false" style="color:inherit;text-decoration:none">'+t+(s.col===c?(s.dir<0?' ▼':' ▲'):'')+'</a>');
     const sel=(k,opts)=>'<select onchange="bfFilter(\''+k+'\',this.value)" style="padding:7px 10px;font-size:13px;font-weight:700;border:2px solid #e2e8f0;border-radius:8px">'+opts.map(o=>'<option value="'+o[0]+'"'+(String(F[k])===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>';
-    const head='<tr>'+prodTh('')+th('brand','BRAND')+th('openPerDay','UNITS/DAY · OPEN LISTINGS')+th('open','OPEN LISTINGS')+th('avgSellers','AVG 3P SELLERS')+th('medianPrice','RETAIL PRICE')+th('openRevenuePerDay','$/DAY · OPEN')+th('amazonOn','AMAZON SELLS')+th('brandSells','BRAND SELLS ITSELF')+th('allPerDay','UNITS/DAY · ALL READ')+'</tr>';
+    const head='<tr>'+prodTh('')+th('brand','BRAND')+th('passPerDay','UNITS/DAY · PASSING')+th('pass','PASSING LISTINGS')+th('passAmazonPct','AMAZON BUY BOX')+th('avgSellers','AVG 3P SELLERS')+th('medianPrice','RETAIL PRICE')+th('passRevenuePerDay','$/DAY · PASSING')+th('brandSells','BRAND SELLS ITSELF')+th('allPerDay','UNITS/DAY · ALL READ')+'</tr>';
+    window._bfShown=potRows.concat(shown);
     const rowHtml=(r, where)=>{
       const k=keyOf(r), mine=ours.has(k), b=jsq(r.brand);
       const acts=where==='list'?'<button onclick="bfMark(\''+b+'\',\'potential\',event)" title="Has potential: move to the Potential section" style="cursor:pointer;width:34px;height:34px;border-radius:999px;border:2px solid #1e8449;background:#fff;color:#1e8449;font-weight:900;font-size:16px">✓</button> <button onclick="bfMark(\''+b+'\',\'removed\',event)" title="No potential: remove it (it won\'t be checked again)" style="cursor:pointer;width:34px;height:34px;border-radius:999px;border:2px solid #e2e8f0;background:#fff;color:#c0392b;font-weight:900;font-size:15px">✕</button>'
@@ -4774,14 +4808,18 @@ function renderBrands(){
       let x='<tr style="border-top:1px solid #eef2f6;cursor:pointer;background:'+(where==='potential'?'#f3fbf6':r.qualifies?'#f0faf4':'')+'" onclick="bfToggle(\''+jsq(k)+'\')">'
         +prodTd(acts,'center','white-space:nowrap')
         +prodTd('<b>'+esc(r.brand)+'</b>'+(r.qualifies?' <span style="color:#1e8449;font-weight:900;font-size:12px">QUALIFIES</span>':'')+(mine?' <span style="font-size:11px;padding:2px 7px;border-radius:999px;background:#eef2f6;color:#5a6472;font-weight:800">already selling</span>':'')+'<div class="hint" style="font-size:11px">'+(r.found!=null?r.found.toLocaleString()+' listings with '+opt.minSellers+'+ offers on Amazon · '+(r.listings?r.listings.length:r.checked)+' read':'')+'</div>'+onAmz+fix,'left')
-        +prodTd('<b style="font-size:16px;color:'+(r.qualifies?'#1e8449':'#1f2733')+'">'+n(r.openPerDay)+'</b>'+(r.estimated?'<div class="hint" style="font-size:11px">'+r.estimated+' from rank drops ≈</div>':''))+prodTd(r.open+(r.noFigure?'<div class="hint" style="font-size:11px">'+r.noFigure+' with no sales seen</div>':''))+prodTd(n(r.avgSellers))+prodTd(r.medianPrice?'<b>$'+Number(r.medianPrice).toFixed(2)+'</b>'+(r.minPrice&&r.maxPrice&&r.maxPrice>r.minPrice?'<div class="hint" style="font-size:11px">$'+Math.round(r.minPrice)+'–$'+Math.round(r.maxPrice)+'</div>':'')+(r.cheapOut?'<div class="hint" style="font-size:11px">'+r.cheapOut+' under $'+floor+' left out</div>':''):'<span class="hint">'+(r.cheapOut?'all '+r.cheapOut+' under $'+floor:'medianPrice' in r?'—':'re-check')+'</span>')+prodTd(r.openRevenuePerDay?'$'+Number(r.openRevenuePerDay).toLocaleString():'—')
-        +prodTd(r.amazonOn?'<b style="color:#b45309">'+r.amazonOn+' of '+r.checked+'</b>':'<span style="color:#1e8449;font-weight:800">no</span>')+prodTd(bs)+prodTd(n(r.allPerDay))+'</tr>';
+        +prodTd('<b style="font-size:16px;color:'+(r.qualifies?'#1e8449':'#1f2733')+'">'+n(r.passPerDay)+'</b>'+(r.estimated?'<div class="hint" style="font-size:11px">'+r.estimated+' from rank drops ≈</div>':'')+(!('pass' in ((r.listings||[])[0]||{pass:1}))?'<div style="font-size:11px;color:#b45309;font-weight:700">checked before the 3 rules: re-check</div>':''))
+        +prodTd('<b>'+r.pass+'</b> <span class="hint">of '+r.checked+'</span>'+(r.open>r.pass?'<div class="hint" style="font-size:11px">'+r.open+' with '+opt.minSellers+'+ sellers</div>':'')+(r.noFigure?'<div class="hint" style="font-size:11px">'+r.noFigure+' with no sales seen</div>':''))
+        +prodTd(r.passAmazonPct!=null?'<b style="color:'+(r.passAmazonPct<=25?'#1e8449':'#b45309')+'">'+r.passAmazonPct+'%</b><div class="hint" style="font-size:11px">avg on passing'+(r.passEst?' · '+r.passEst+' estimated ≈':'')+'</div>':(r.amazonOn?'<span class="hint">'+r.amazonOn+' of '+r.checked+' have Amazon</span>':'<span style="color:#1e8449;font-weight:800">none</span>'))
+        +prodTd(n(r.avgSellers))+prodTd(r.medianPrice?'<b>$'+Number(r.medianPrice).toFixed(2)+'</b>'+(r.minPrice&&r.maxPrice&&r.maxPrice>r.minPrice?'<div class="hint" style="font-size:11px">$'+Math.round(r.minPrice)+'–$'+Math.round(r.maxPrice)+'</div>':'')+(r.cheapOut?'<div class="hint" style="font-size:11px">'+r.cheapOut+' under $'+floor+' left out</div>':''):'<span class="hint">'+(r.cheapOut?'all '+r.cheapOut+' under $'+floor:'medianPrice' in r?'—':'re-check')+'</span>')+prodTd(r.passRevenuePerDay?'$'+Number(r.passRevenuePerDay).toLocaleString():'—')
+        +prodTd(bs)+prodTd(n(r.allPerDay))+'</tr>';
       if(_bfOpen.has(k)) x+=bfListings(r);
       return x;
     };
     if(potRows.length) h+='<div class="box" style="overflow-x:auto;border:2px solid #1e8449"><b style="font-size:16px;color:#1e8449">⭐ Potential · '+potRows.length+' brand'+(potRows.length===1?'':'s')+'</b><span class="hint"> — the ones you ticked. Tap ✓ again to put one back in the list.</span>'
       +'<table style="width:100%;border-collapse:collapse;margin-top:8px;box-shadow:none;border-radius:0">'+head+potRows.map(r=>rowHtml(r,'potential')).join('')+'</table></div>';
     h+='<div class="box" style="overflow-x:auto"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><b style="font-size:16px">'+q.length+' of '+listRows.length+' brands qualify'+(shown.length<listRows.length?' · showing '+shown.length:'')+'</b><span class="hint">✓ = has potential (moves it up) · ✕ = no potential (removes it) · tap a brand for its listings</span></div>'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"><button class="action" onclick="bfExportCsv()" style="background:#008296;padding:8px 14px;font-size:13px">⬇ Export passing listings (CSV)</button><button class="action" onclick="bfCopyAsins()" style="background:#5a6472;padding:8px 14px;font-size:13px">📋 Copy their ASINs</button><span class="hint">Every passing listing of the brands shown (Potential included): ASIN, units a month, 3P sellers, Amazon Buy Box %, price, brand selling.</span></div>'
       +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">'
       +sel('show',[['all','All brands'],['qual','Qualifying only'],['not','Not qualifying']])
       +sel('amazon',[['any','Amazon sells: any'],['no','Amazon not selling'],['yes','Amazon sells on some']])
@@ -4820,11 +4858,12 @@ function bfListings(r){
   const kept=(r.listings||[]).filter(l=>!(floor>0&&l.price>0&&l.price<floor)).map(l=>okAsin(l.asin)).filter(Boolean);
   const all=(r.listings||[]).map(l=>okAsin(l.asin)).filter(Boolean);
   const btn=(list,label)=>'<button class="mini" onclick="event.stopPropagation();copyText(\''+list.join('\\n')+'\');" style="margin-right:6px">📋 '+label+'</button>';
-  const copyBar='<tr><td colspan="8" style="padding:8px 4px 6px;text-align:left">'+btn(all,'Copy all '+all.length+' ASINs')+(floor>0&&kept.length<all.length?btn(kept,'Copy the '+kept.length+' at $'+floor+' and up'):'')+'<span class="hint" style="font-size:11px">one per line · tap an ASIN to copy just that one</span></td></tr>';
+  const copyBar='<tr><td colspan="9" style="padding:8px 4px 6px;text-align:left">'+btn(all,'Copy all '+all.length+' ASINs')+(floor>0&&kept.length<all.length?btn(kept,'Copy the '+kept.length+' at $'+floor+' and up'):'')+'<span class="hint" style="font-size:11px">one per line · tap an ASIN to copy just that one</span></td></tr>';
   const chip=a=>'<span onclick="event.stopPropagation();copyText(\''+okAsin(a)+'\')" title="Tap to copy" style="display:inline-block;cursor:pointer;font-family:monospace;font-size:12px;font-weight:700;padding:3px 8px;border-radius:6px;background:#eef4fb;color:#1d64c8;border:1px solid #cfe0f5;text-decoration:none;user-select:all">'+esc(okAsin(a))+' 📋</span>';
-  return '<tr><td colspan="10" style="padding:0 0 10px 18px;background:#fafcfd"><table style="width:100%;border-collapse:collapse;box-shadow:none;border-radius:0;font-size:12px">'+copyBar+'<tr>'+prodTh('LISTING','left')+prodTh('ASIN')+prodTh('UNITS/DAY')+prodTh('3P SELLERS')+prodTh('AMAZON')+prodTh('BRAND')+prodTh('PRICE')+prodTh('RANK')+'</tr>'
-    +(r.listings||[]).map(l=>{ const cheap=floor>0&&l.price>0&&l.price<floor; return '<tr style="'+(l.open&&!cheap?'':'color:#8a97a6')+(cheap?';text-decoration:line-through':'')+'">'+prodTd('<a href="https://www.amazon.com/dp/'+esc(l.asin)+'" target="_blank" style="color:#008296">'+esc(String(l.title||l.asin).slice(0,90))+'</a>','left')
-      +prodTd(chip(l.asin),'center','white-space:nowrap')+prodTd(l.perDay>0?n(l.perDay)+(l.est?' <span class="hint" title="From Keepa\'s sales-rank drops: no Amazon badge on this listing">≈</span>':''):'<span class="hint">none seen</span>')+prodTd(l.thirdParty==null?'—':'<b style="color:'+(l.open?'#1e8449':'#c0392b')+'">'+l.thirdParty+'</b>'+(l.sellersRead?'':' <span class="hint" title="Keepa\'s offer count; the real sellers are read on the brand\'s top 8">≈</span>'))+prodTd(l.amazonSelling?'sells':'—')+prodTd(l.brandSells===true?'<b style="color:#c0392b">sells</b>':l.brandSells===false?'—':'<span class="hint">not read</span>')+prodTd(l.price?'$'+Number(l.price).toFixed(2)+(cheap?' <span style="text-decoration:none;font-size:11px">under $'+floor+'</span>':''):'—')+prodTd(l.rank?'#'+Number(l.rank).toLocaleString():'—')+'</tr>'; }).join('')+'</table></td></tr>';
+  return '<tr><td colspan="10" style="padding:0 0 10px 18px;background:#fafcfd"><table style="width:100%;border-collapse:collapse;box-shadow:none;border-radius:0;font-size:12px">'+copyBar+'<tr>'+prodTh('LISTING','left')+prodTh('ASIN')+prodTh('UNITS/DAY')+prodTh('3P SELLERS')+prodTh('AMAZON BUY BOX')+prodTh('BRAND')+prodTh('PRICE')+prodTh('RANK')+prodTh('RESULT','left')+'</tr>'
+    +(r.listings||[]).map(l=>{ const cheap=floor>0&&l.price>0&&l.price<floor; const ok=bfPasses(l)&&!cheap, az=l.amazonPct==null?(l.amazonSelling?'<span class="hint">sells · % not read</span>':'—'):l.amazonSrc==='none'?'<span style="color:#1e8449;font-weight:800">0%</span>':'<b style="color:'+(l.amazonPct<=(Number((((window._bf||{}).data||{}).opt||{}).maxAmazonPct)||75)?'#1e8449':'#c0392b')+'">'+l.amazonPct+'%</b>'+(l.amazonSrc==='instock'?' <span class="hint" title="Estimated from how much of the last 90 days Amazon was in stock; Keepa\'s real Buy Box % wasn\'t read for this listing">≈</span>':'');
+      return '<tr style="'+(ok?'':'color:#8a97a6')+(cheap?';text-decoration:line-through':'')+'">'+prodTd('<a href="https://www.amazon.com/dp/'+esc(l.asin)+'" target="_blank" style="color:#008296">'+esc(String(l.title||l.asin).slice(0,90))+'</a>','left')
+      +prodTd(chip(l.asin),'center','white-space:nowrap')+prodTd(l.perDay>0?n(l.perDay)+(l.est?' <span class="hint" title="From Keepa\'s sales-rank drops: no Amazon badge on this listing">≈</span>':''):'<span class="hint">none seen</span>')+prodTd(l.thirdParty==null?'—':'<b style="color:'+(l.open?'#1e8449':'#c0392b')+'">'+l.thirdParty+'</b>'+(l.sellersRead?'':' <span class="hint" title="Keepa\'s offer count; the real sellers are read on the brand\'s top 8">≈</span>'))+prodTd(az)+prodTd(l.brandSells===true?'<b style="color:#c0392b">sells</b>':l.brandSells===false?'<span style="color:#1e8449">no</span>'+(l.brandSellsRead===false?' <span class="hint" title="Not read on this listing: the brand\'s store wasn\'t on any of its listings that were">≈</span>':''):'<span class="hint">not read</span>')+prodTd(l.price?'$'+Number(l.price).toFixed(2)+(cheap?' <span style="text-decoration:none;font-size:11px">under $'+floor+'</span>':''):'—')+prodTd(l.rank?'#'+Number(l.rank).toLocaleString():'—')+prodTd(!('pass' in l)?'<span class="hint">re-check</span>':l.pass?'<b style="color:#1e8449">✓ passes</b>':'<span style="text-decoration:none">'+esc(l.fails||'')+'</span>','left')+'</tr>'; }).join('')+'</table></td></tr>';
 }
 function loadToAdd(){
   const btn=document.getElementById('toaddBtn'); if(btn){btn.textContent='Loading...';btn.disabled=true;}
