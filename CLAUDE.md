@@ -13,7 +13,7 @@ from the GitHub repo).
 
 | File | What it is |
 | --- | --- |
-| `server.js` | The whole backend: schema/migrations (`initDb`), auth, ~270 `/api/*` routes, invoice parsing, receiving, prep, shipments, settlements, market data. Mounts `finance.js`, `autorun.js`, `ask.js` and `repricer.js` at the bottom. |
+| `server.js` | Most of the backend: schema/migrations (`initDb`), auth, ~260 `/api/*` routes, invoice parsing, receiving, prep, shipments, settlements, market data. Mounts `finance.js`, `autorun.js`, `ask.js`, `repricer.js` and `attention.js` at the bottom, and `claims.js` / `research.js` where their routes used to be. Route groups are moving out of it into modules shaped `module.exports = (app, deps) => {...}`. |
 | `finance.js` | Owner finance screens (`/api/finance/*`): P&L, product profit, cash & draws, overhead, supplies, royalty, data sources. Owns the `fin_*` tables. Exported as `module.exports = (app, deps) => {...}`. |
 | `autorun.js` | Weekly auto-refresh (`/api/auto/*`), Sundays 11:59 PM Arizona (always UTC-7, no DST). Calls the app's own endpoints in order, then snapshots the P&L. Catches up within six days if the server was down. |
 | `spapi.js` | Amazon Selling Partner API client: LWA tokens, reports, settlements, FBA inventory, sales velocity, prices, catalog, inbound shipments/fees, hazmat, and `findInboundShipment` (one shipment's destination address and items, for 2D Production). |
@@ -27,6 +27,8 @@ from the GitHub repo).
 | `palette.js` | Search everything (⌘K): products, shipments, plans, invoices, screens. Navigates only. → `docs/screens.md` |
 | `ask.js` | Ask Elevate: the owner's questions answered by Claude from the app's data, read-only tools, `ownerAuth`. → `docs/screens.md` |
 | `attention.js`, `attention-ui.js` | Needs attention: the strip under the tab bar on every screen (`GET /api/attention`, `auth`; the owner's items only when the request also passes `ownerAuth`). What counts as an exception is decided in one place, `lib/attention.js`. Navigates only. → `docs/screens.md` |
+| `claims.js` | Reimbursements routes (`/api/claims/*`, `ownerAuth`) and their Amazon reads; rules in `lib/claims.js`. Hands `pullReimbursements` / `pullInboundRecon` back to the morning sync. Prepares cases, never files one. |
+| `research.js` | Price List Check (`/api/price-check/*`) and Brand Finder (`/api/brand-finder/*`), `ownerAuth`; rules in `lib/price-list.js` and `lib/brand-finder.js`. Research only: never adds to the catalog. |
 | `repricer.js` | The night price drop (Admin → Prices → Repricer, `ownerAuth`); rules in `lib/reprice.js`. Changes real Amazon prices. → `docs/screens.md` |
 | `sw.js`, `manifest.webmanifest`, `icons/` | The home-screen app (PWA): a service worker per `BUILD_ID`, never handles `/api/*`, and the "New version ready" bar. → `docs/screens.md` |
 | `tablet.js` | Tablet mode for the floor, per device. → `docs/screens.md` |
@@ -162,6 +164,8 @@ These live in comments next to the code. Read the comment before changing the co
 npm test                                   # unit tests for lib/ (no database needed)
 node --check server.js finance.js autorun.js spapi.js keepa.js
 ```
+
+`npm test` also parses every module server.js mounts and every front-end file (`test/modules.test.js`, `test/screens.test.js`).
 
 When you change a parser or rule in `lib/`, add a test for the case that
 prompted it.
