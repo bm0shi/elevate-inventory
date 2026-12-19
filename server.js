@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'claims2-1231';
+const BUILD_ID = 'bfrules-1232';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -8181,13 +8181,21 @@ app.post('/api/brand-finder/start', ownerAuth, async (req, res) => {
   const brands = brandFinder.parseBrands(b.text || (Array.isArray(b.brands) ? b.brands.join('\n') : ''));
   if (!brands.length) return res.status(400).json({ ok: false, error: 'Paste at least one brand name.' });
   if (brands.length > 500) return res.status(400).json({ ok: false, error: 'Up to 500 brands at a time.' });
-  const opt = { minSellers: Math.max(1, Math.min(20, parseInt(b.minSellers, 10) || 3)), minPerDay: Math.max(1, Math.min(10000, Number(b.minPerDay) || 100)), perBrand: Math.max(10, Math.min(100, parseInt(b.perBrand, 10) || 30)) };
+  // The owner's three rules (12/19): the brand not selling, 2–3+ other
+  // third-party sellers, Amazon's Buy Box share 75% or less; volume after.
+  // bbRead: how many of a brand's candidate listings get Keepa's real 90-day
+  // Buy Box % (3 tokens each instead of 1); the rest use the in-stock estimate.
+  const opt = { minSellers: Math.max(1, Math.min(20, parseInt(b.minSellers, 10) || 3)), minPerDay: Math.max(1, Math.min(10000, Number(b.minPerDay) || 100)), perBrand: Math.max(10, Math.min(100, parseInt(b.perBrand, 10) || 30)),
+    maxAmazonPct: Math.max(0, Math.min(100, b.maxAmazonPct === '' || b.maxAmazonPct == null || isNaN(Number(b.maxAmazonPct)) ? 75 : Number(b.maxAmazonPct))),
+    bbRead: Math.max(0, Math.min(30, b.bbRead === '' || b.bbRead == null || isNaN(parseInt(b.bbRead, 10)) ? 10 : parseInt(b.bbRead, 10))) };
   const prev = ((await pool.query("SELECT data FROM inv_cache WHERE cache_key='brand_finder'")).rows[0] || {}).data || {};
   const results = prev.results || {};
   const fresh = r => r && r.at && Date.now() - new Date(r.at).getTime() < 7 * 86400000 && r.opt && r.opt.minSellers === opt.minSellers && r.opt.perBrand === opt.perBrand
     // checked before the spellings and real sellers (11/8) or retail prices
     // (11/9): checked again
-    && Array.isArray(r.tried) && 'medianPrice' in r;
+    && Array.isArray(r.tried) && 'medianPrice' in r
+    // checked before the three rules (12/19), or with another Amazon limit: checked again
+    && 'passPerDay' in r && r.opt.maxAmazonPct === opt.maxAmazonPct && r.opt.bbRead === opt.bbRead;
   // Brands the owner removed (no potential) aren't checked again: no tokens spent on them.
   const marks = ((await pool.query("SELECT data FROM inv_cache WHERE cache_key='brand_finder_marks'")).rows[0] || {}).data || {};
   const removed = new Set(marks.removed || []), aliases = marks.aliases || {};
@@ -8219,7 +8227,8 @@ app.post('/api/brand-finder/start', ownerAuth, async (req, res) => {
           // sells there (owner 11/8, "I meant the actual brand selling").
           let offers = {}, own = { sells: null, sellers: [], checked: 0 };
           const first = brandFinder.scoreBrand(brand, products, opt, { variants });
-          const look = first.listings.slice(0, 8).map(l => l.asin);
+          // the open listings first: those are the ones the brand's own selling decides
+          const look = first.listings.filter(l => l.open).concat(first.listings.filter(l => !l.open)).slice(0, 12).map(l => l.asin);
           if (look.length) {
             brandJob.step = `${brand}: reading who sells its top ${look.length} listings…`;
             try {
@@ -8229,7 +8238,22 @@ app.post('/api/brand-finder/start', ownerAuth, async (req, res) => {
               own = brandFinder.brandSellers(offers, sellerNames, variants, 'ATVPDKIKX0DER');
             } catch (e2) { own.error = String(e2.message).slice(0, 150); }
           }
-          const sc = brandFinder.scoreBrand(brand, products, opt, { variants, offers, brandSellerIds: own.sellers.map(x => x.id) });
+          const ctx = { variants, offers, brandSellerIds: own.sellers.map(x => x.id), brandSells: own.checked ? own.sells : null };
+          let sc = brandFinder.scoreBrand(brand, products, opt, ctx);
+          // Keepa's real 90-day Buy Box % for the listings it could decide
+          // (open, selling, Amazon on them): the estimate from Amazon's
+          // in-stock days is only the fallback, and is marked.
+          const cand = brandFinder.bbCandidates(sc, opt.bbRead);
+          if (cand.length) {
+            brandJob.step = `${brand}: reading Amazon's Buy Box share on ${cand.length} listing${cand.length === 1 ? '' : 's'}…`;
+            try {
+              const r2 = await keepa.getProducts(cand, t => { if (/waiting/.test(t)) brandJob.step = `${brand}: ${t}`; }, null, {});
+              if (r2.tokensLeft != null) brandJob.tokensLeft = r2.tokensLeft;
+              const bb = {}; for (const x of r2.products) if (x.asin) bb[x.asin] = x;
+              products = products.map(x => bb[x.asin] && bb[x.asin].amazonBuyBoxPct != null ? { ...x, amazonBuyBoxPct: bb[x.asin].amazonBuyBoxPct, buyBoxWinners3P: bb[x.asin].buyBoxWinners3P } : x);
+              sc = brandFinder.scoreBrand(brand, products, opt, ctx);
+            } catch (e3) { sc.bbError = String(e3.message).slice(0, 150); }
+          }
           results[brand.toLowerCase()] = { ...sc, found: f.total, tried: variants, brandSells: own.sells, brandStores: own.sellers, sellersChecked: own.checked, sellersError: own.error || null, at: new Date().toISOString(), opt };
         } catch (e) {
           results[brand.toLowerCase()] = { brand, error: String(e.message).slice(0, 200), at: new Date().toISOString(), opt };
