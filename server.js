@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'bfrules-1232';
+const BUILD_ID = 'attention-1233';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -11798,6 +11798,8 @@ app.get('/tablet.js', (req, res) => { res.set('Cache-Control', 'no-cache'); res.
 // Is the server reachable (tablet mode's Online pill)? No login, nothing but the build.
 app.get('/api/ping', (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true, build: BUILD_ID }); });
 app.get('/palette.js', (req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'palette.js')); });
+// The Needs attention strip under the tab bar (attention-ui.js)
+app.get('/attention-ui.js', (req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'attention-ui.js')); });
 app.get('/onhand2.js', (req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'onhand2.js')); });
 // Barcode drawing for the 2D box labels (PDF417), served from the app itself
 // so printing a label never depends on an outside CDN being reachable.
@@ -11831,6 +11833,8 @@ initDb().then(() => {
   require('./ask')(app, { pool, ownerAuth, port: PORT });
   // Repricer: the owner's night price drop in time slots, switched on/off in Admin (repricer.js)
   require('./repricer')(app, { pool, ownerAuth, spapi: require('./spapi'), sendAlert, ourSellerId });
+  // Needs attention: the exceptions strip on every screen (attention.js; the rules are lib/attention.js)
+  require('./attention')(app, { pool, auth, ownerAuth, port: PORT });
   app.use(errorHandler);
   app.listen(PORT, () => { console.log(`[Inventory] BUILD ${BUILD_ID}`); console.log(`[Inventory] Live on port ${PORT}`); });
   // Check for a second Amazon listing per product a minute after each start,

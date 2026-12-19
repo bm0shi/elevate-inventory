@@ -39,3 +39,41 @@ Install to the home screen as an app (PWA, owner 11/3): the manifest (name "Elev
 ## tablet.js — tablet mode
 
 Tablet mode for the floor, per device (header's "📱 Tablet", localStorage `tabletMode='1'`, `html.tablet` set in the head): big touch targets and scan box, big messages, screen kept awake (Wake Lock), an Online/Offline pill that checks `/api/ping` (no login, returns only the build) and counts scans saved by the offline queue, and the active screen's scan box keeps the cursor with the on-screen keyboard down (`inputmode=none`) until ⌨ is tapped. Works in both looks; scans go through the same handlers.
+
+## attention.js, attention-ui.js, lib/attention.js: Needs attention
+
+Owner 12/19: "a persistent Needs attention / Action Center … it should only
+show actionable items … make the exceptions the first thing people see", and
+"centralize data-quality checks (missing costs, blank / mismatched FNSKUs, old
+unlinked lines) into one place instead of repeating them across screens".
+
+- **One place decides.** `lib/attention.js` `build(facts, { owner })` turns
+  numbers into items (`key`, `level` bad / warn, `title`, `detail`, `go`), and
+  `LIMITS` holds every threshold. A new exception is a rule there plus its
+  number in `attention.js`, not a warning box on a screen.
+- **The floor's items** (`auth`): invoice lines not linked for 2+ days (red at
+  7), lines on hold for 14+ days, products with two Amazon listings waiting
+  for a pick (the same list as the "which listing" box), products in Pending
+  Prep or Prepped with no FNSKU.
+- **The owner's items**, added only when the same request passes `ownerAuth`
+  (the strip sends the owner key only while Admin is unlocked on the device;
+  🔒 Lock takes them away): reimbursement cases due within 14 days, or $50+
+  ready to file; filed cases unpaid after 3 weeks; products sold in the last
+  90 days with no cost; shipments 21 to 180 days old with no settled or typed
+  freight; anything red on App status (at most three). They are read through
+  the screens' own routes (`/api/claims`, `/api/finance/missing-costs`,
+  `/api/status`) with the caller's header, so the strip and the screen always
+  agree, and a source that fails is named ("Could not check just now"), never
+  read as nothing there.
+- **Running low at Amazon** is worked out in the browser from Order Watch's
+  own rows (`owRows`): a listing under 21 days (red under 7) with free stock
+  on the shelf; stopped, Amazon-only and no-sales listings left out. It opens
+  Order Watch for the owner and On Hand's Restock view for the floor.
+- **The strip**: under the tab bar, hidden when there is nothing; open on a
+  wide screen, one line on a phone, the choice remembered per device
+  (`attOpen`). Four items, then "Show all". Each "Open →" clicks the screen's
+  own tab / sub-tab button. Colours are the looks' tokens with plain
+  fallbacks, so dark mode needs nothing extra. Answers are kept 30 seconds
+  (floor) and 5 minutes (owner); it asks again on a screen change.
+- Nothing here moves stock or money.
+

@@ -25,6 +25,7 @@ from the GitHub repo).
 | `look3.css`, `theme3.js` | The Bold look (`html.n3`, the default) and dark mode (`html.n3.dk`). Styling only. Stat-tile numbers shrink per row to fit (`fitStatTiles`). Fix a dark colour by its role in theme3.js's `MAP` or with a token in look3.css, never per screen in index.html. → `docs/screens.md` |
 | `palette.js` | Search everything (⌘K): products, shipments, plans, invoices, screens. Navigates only. → `docs/screens.md` |
 | `ask.js` | Ask Elevate: the owner's questions answered by Claude from the app's data, read-only tools, `ownerAuth`. → `docs/screens.md` |
+| `attention.js`, `attention-ui.js` | Needs attention: the strip under the tab bar on every screen (`GET /api/attention`, `auth`; the owner's items only when the request also passes `ownerAuth`). What counts as an exception is decided in one place, `lib/attention.js`. Navigates only. → `docs/screens.md` |
 | `repricer.js` | The night price drop (Admin → Prices → Repricer, `ownerAuth`); rules in `lib/reprice.js`. Changes real Amazon prices. → `docs/screens.md` |
 | `sw.js`, `manifest.webmanifest`, `icons/` | The home-screen app (PWA): a service worker per `BUILD_ID`, never handles `/api/*`, and the "New version ready" bar. → `docs/screens.md` |
 | `tablet.js` | Tablet mode for the floor, per device. → `docs/screens.md` |
