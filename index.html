@@ -3316,7 +3316,7 @@ function loadProducts(){ loadSsPicks(); loadStopped(); return api('/api/products
   if(!Array.isArray(d)){ toast('Could not refresh products: '+((d&&(d.error||d.message))||'server error'),true); return; }
   products=d; renderOnhand(); sellRepaint(); }); }
 
-function showTab(t,ev){ document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active')); document.querySelectorAll('.tab').forEach(p=>p.classList.remove('active')); document.getElementById(t).classList.add('active'); (ev.currentTarget||ev.target).classList.add('active'); if(t==='onhand'){ _bundles=null; loadProducts(); pollSync(); } if(t==='prod'){ prodOpen(); } if(t==='admin'){ if(sessionStorage_get('adminUnlocked')==='1'){ OWNER_PW=sessionStorage_get('adminPw')||''; document.getElementById('adminGate').style.display='none'; document.getElementById('adminContent').style.display='block'; adminFaceButtons(); showSubTab('dashboard'); } else adminTryRemembered(); }
+function showTab(t,ev){ document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active')); document.querySelectorAll('.tab').forEach(p=>p.classList.remove('active')); document.getElementById(t).classList.add('active'); (ev.currentTarget||ev.target).classList.add('active'); if(t==='onhand'){ renderOnhand(); _bundles=null; loadProducts(); pollSync(); } if(t==='prod'){ prodOpen(); } if(t==='admin'){ if(sessionStorage_get('adminUnlocked')==='1'){ OWNER_PW=sessionStorage_get('adminPw')||''; document.getElementById('adminGate').style.display='none'; document.getElementById('adminContent').style.display='block'; adminFaceButtons(); showSubTab('dashboard'); } else adminTryRemembered(); }
   if(t==='pendingprep'){loadPendingPrep();loadFnskuWarn();} if(t==='prep'){loadPrepList();loadFnskuWarn();} if(t==='reconcile'){loadInvoiceList(); refreshShortBadge();}
   if(t==='log'){ try{ renderLog(); }catch(e){ console.error(e); } try{ loadPrepPerformance(); }catch(e){ console.error(e); } }
   if(t==='receive')setTimeout(()=>{const s=document.getElementById('scanIn'); if(s)s.focus();},100);
@@ -11529,6 +11529,16 @@ function oh2Load(){
 }
 function oh2Try(){ _oh2Failed=false; try{ localStorage.setItem('ohView','new'); }catch(e){} renderOnhand(); }
 function renderOnhand(){
+  // On Hand is the heaviest screen (about 14,000 elements for 130 products)
+  // and was being rebuilt while hidden: three or four times over at login
+  // (products, 3P averages, demand and sold-30 each redraw it) and after
+  // every action on another tab, about a second each on a floor tablet
+  // (owner 12/19, speed). It now draws only while its tab is showing;
+  // opening the tab draws it first thing (showTab) from the list in memory.
+  if(!document.getElementById('onhand').classList.contains('active')){
+    if(!ssAvg) loadSsAvg();   // other screens' cover figures were counting on this load
+    return;
+  }
   if(oh2On() && !window.OH2){ oh2Load().then(renderOnhand).catch(()=>{ _oh2Failed=true; toast('New look didn\'t load — showing the classic On Hand',true); renderOnhand(); }); return; }
   if(!oh2On() && window.OH2) OH2.teardown();
   picZoomOff();   // a live refresh replaces the thumbnail, so its mouseleave would never fire

@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'modules-1235';
+const BUILD_ID = 'onhand-1236';
 
 // ---- Postgres ----
 const pool = new Pool({
