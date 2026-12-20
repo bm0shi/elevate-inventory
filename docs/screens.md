@@ -83,13 +83,17 @@ unlinked lines) into one place instead of repeating them across screens".
 
 Owner 12/19 (speed and simplicity): "continue extracting … move
 screen-specific rendering out of the giant index.html into separate files".
-index.html went from 1,273 KB to 1,081 KB with the first four.
+index.html went from 1,273 KB to 909 KB with the first six.
 
 - **What is there**: `finance.js` (the finance screens, P&L to settlements),
   `money.js` (Reimbursements, Stuck at Amazon, the hazmat storage request;
   Stuck uses Reimbursements' styles, `CL_CSS`, so they travel together),
-  `proofinv.js` (Invoices for Amazon), `repricer.js`. The code was moved as it
-  was, not rewritten.
+  `proofinv.js` (Invoices for Amazon), `repricer.js`, `orders.js` (Suggested
+  Orders and Smart Scout Orders' `renderOrders`, the Smart Scout screen and
+  its uploads, Item Locations, the order sheet / CSV), `planning.js`
+  (Products to Add, Brand Finder, Price List Check). The code was moved as it
+  was, not rewritten. Send Next stays in index.html (`loadPlan` /
+  `renderPlan` are shared; only the two order views need `orders.js`).
 - **How they load**: `needScreen(name)` adds `/screens/<name>.js` once and
   returns a promise; `withScreen(name, fn)` runs `fn` when it is in.
   `showSubTab` calls it for each sub-tab whose code lives there. The Costs
