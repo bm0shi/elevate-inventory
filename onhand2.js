@@ -772,10 +772,34 @@
     // "Pairs into duos" and "At Amazon by listing" start open (owner 10/20:
     // scan everything at a glance). A live refresh (every 30 s) redraws the
     // cards: keep shut what was shut, and don't replay the entrance.
+    const htmls = list.map(card), keys = list.map(p => p.asin).join('|');
+    // The same cards in the same order (a live refresh every 30 s, or an
+    // action on one product): only the cards whose content changed are
+    // replaced (owner 12/19, speed: the whole grid, about 14,000 elements,
+    // used to be rebuilt each time). The page doesn't jump, pictures don't
+    // reload, and a section someone shut stays shut. `drawn` lives on the
+    // grid element itself, so anything else that redraws the body (table,
+    // Restock, Duos I can build, classic) starts from a full draw again.
+    const grid = body.querySelector(':scope > .oh2-grid'), was = grid && grid._drawn;
+    if (was && was.pre === pre && was.keys === keys && grid.children.length === htmls.length) {
+      for (let i = 0; i < htmls.length; i++) {
+        if (htmls[i] === was.htmls[i]) continue;
+        const old = grid.children[i], t = document.createElement('template');
+        t.innerHTML = htmls[i];
+        const nw = t.content.firstElementChild;
+        const shutHere = new Set([...old.querySelectorAll('details.oh2-more:not([open])')].map(d => d.dataset.k));
+        if (shutHere.size) nw.querySelectorAll('details.oh2-more').forEach(d => { if (shutHere.has(d.dataset.k)) d.open = false; });
+        old.replaceWith(nw);
+      }
+      grid.classList.add('still');
+      was.htmls = htmls;
+      return;
+    }
     const shut = new Set([...body.querySelectorAll('details.oh2-more:not([open])')].map(d => d.dataset.k));
     const again = !!body.querySelector('.oh2-grid');
-    body.innerHTML = pre + '<div class="oh2-grid' + (again ? ' still' : '') + '">' + list.map(card).join('') + '</div>';
+    body.innerHTML = pre + '<div class="oh2-grid' + (again ? ' still' : '') + '">' + htmls.join('') + '</div>';
     if (shut.size) body.querySelectorAll('details.oh2-more').forEach(d => { if (shut.has(d.dataset.k)) d.open = false; });
+    const g = body.querySelector(':scope > .oh2-grid'); if (g) g._drawn = { pre, keys, htmls };
   }
   // Leave the new look: hand the page back to the classic screen untouched.
   function teardown() {

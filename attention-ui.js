@@ -142,7 +142,8 @@
       const s = document.querySelector('.subtab[data-sub="' + g.sub + '"]'), ac = document.getElementById('adminContent');
       if (s && ac && ac.style.display !== 'none') s.click();
     }
-    if (g.click) setTimeout(() => { const c = document.querySelector(g.click); if (c) c.click(); }, 350);
+    // the screen may still be drawing (On Hand draws when opened): wait for its button
+    if (g.click) { let n = 0; const t = setInterval(() => { const c = document.querySelector(g.click); if (c) { clearInterval(t); c.click(); } else if (++n > 25) clearInterval(t); }, 150); }
   }
   function onClick(e) {
     const t = e.target.closest('[data-act]'); if (!t) return;
