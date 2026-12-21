@@ -338,3 +338,16 @@ test('packFirstBoxes: each packing group in case-size boxes, 2D barcode, weight 
   const miss = packFirstBoxes([{ packingGroupId: 'pg1', items: [{ msku: 'C', quantity: 5 }] }], lines, {});
   assert.match(miss.problems[0], /^C: no case size/);
 });
+
+test('parcelBoxes: the boxes of the packing groups that went whole to this shipment, only when the count agrees', () => {
+  const { parcelBoxes, isParcelShipment } = require('../lib/inbound');
+  const pk = { ownBoxes: [{ len: 13, wid: 10, hgt: 9, weight: 10, group: 'a' }, { len: 12, wid: 9, hgt: 6, weight: 4, group: 'b' }],
+    groupList: [{ packingGroupId: 'a', items: [{ msku: 'X', units: 30 }, { msku: 'Y', units: 60 }] }, { packingGroupId: 'b', items: [{ msku: 'Z', units: 9 }] }] };
+  const its = [{ msku: 'X', qty: 30 }, { msku: 'Y', qty: 60 }];
+  assert.deepStrictEqual(parcelBoxes(pk, { boxes: 1 }, its), [{ len: 13, wid: 10, hgt: 9, weight: 10 }]);
+  assert.deepStrictEqual(parcelBoxes(pk, { boxes: 2 }, its), []);
+  assert.deepStrictEqual(parcelBoxes(pk, { boxes: 1 }, [{ msku: 'X', qty: 10 }]), []);
+  assert.strictEqual(isParcelShipment({ ship_mode: 'spd' }, { packedFirst: true }), true);
+  assert.strictEqual(isParcelShipment({ ship_mode: 'spd' }, { packedFirst: true, booked: { mode: 'ltl' } }), false);
+  assert.strictEqual(isParcelShipment({ ship_mode: 'ltl' }, { boxes: 3 }), false);
+});

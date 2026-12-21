@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'spdweight-1247';
+const BUILD_ID = 'parcelfloor-1248';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -2070,6 +2070,14 @@ async function packSettings() {
   return { ...pallet.settings(d), shipFrom: d.shipFrom || null };
 }
 const boxWeightOf = (unitLb, qty) => unitLb > 0 && qty > 0 ? Math.round(unitLb * qty * 100) / 100 : null;
+// The app-made plan behind a shipment, by its link or, when that is gone
+// (a refresh from Amazon used to drop it), by the shipment's FBA ID.
+async function planOfShipment(db, sid, amz) {
+  const pr = (await db.query(`SELECT id, status, shipments, confirmed, ship_from, ship_mode, packing FROM inv_inbound_plans
+    WHERE id = $1 OR (jsonb_typeof(shipments) = 'array' AND shipments @> $2::jsonb) ORDER BY (id = $1) DESC, id DESC LIMIT 1`,
+    [(amz && Number(amz.planRow)) || 0, JSON.stringify([{ fba: sid }])])).rows[0] || null;
+  return { pr, me: (pr && (pr.shipments || []).find(x => x.fba === sid)) || null };
+}
 async function packView(sid, opts = {}) {
   const sh = (await pool.query('SELECT * FROM inv_pack_shipments WHERE shipment_id=$1', [sid])).rows[0];
   if (!sh) return null;
@@ -2136,24 +2144,31 @@ async function packView(sid, opts = {}) {
   // Where the app-made plan behind this shipment is, so the finished page
   // shows the real next step (it kept saying "send box info" after the
   // freight was booked).
-  let planStage = null, liftgate = null, boxesExpected = null, parcel = false;
-  if (sh.amz && sh.amz.planRow) {
-    const pr = (await pool.query('SELECT status, shipments, confirmed, ship_from FROM inv_inbound_plans WHERE id=$1', [sh.amz.planRow])).rows[0];
+  let planStage = null, liftgate = null, boxesExpected = null, parcel = false, parcelBoxes = [], parcelMixed = false;
+  {
+    const { pr, me: mine } = await planOfShipment(pool, sid, sh.amz), me = mine || {};
     if (pr) {
-      const me = (pr.shipments || []).find(x => x.fba === sid) || {};
+      if (sh.amz && !sh.amz.planRow) sh.amz.planRow = pr.id;
       // Per shipment (owner 11/5): a plan's shipments ship on their own, so
       // one can be booked while another is still being built.
       planStage = (me.booked || pr.status === 'confirmed') ? 'booked' : me.boxesSentAt ? 'freight' : 'boxes';
       // Sent to Amazon as an estimate while still being built: the floor has to end at this many boxes.
       if (me.estimated) boxesExpected = me.estimated.boxes;
       const c = pr.confirmed || {};
+      // Small parcel (owner 12/22: "this is parcel and its asking about pallet
+      // weight and height"): known from the start, not only once UPS is booked,
+      // so the floor never sees pallets. The boxes are the ones Amazon has.
+      parcel = inboundLib.isParcelShipment(pr, me);
+      if (parcel) {
+        boxesExpected = me.boxes || null; parcelMixed = !!(pr.packing && pr.packing.mixed);
+        parcelBoxes = inboundLib.parcelBoxes(pr.packing, me, planItems);
+      }
       // Booked before the setting existed: go by the address (liftgate unless turned off)
-      const need = c.liftgate != null ? c.liftgate : (pr.ship_from || {}).liftgate !== false;
+      const need = !parcel && (c.liftgate != null ? c.liftgate : (pr.ship_from || {}).liftgate !== false);
       if (planStage === 'booked' && need) liftgate = { ok: !!c.liftgateOkAt, carrier: ((c.carriers || []).find(x => x.fba === sid) || {}).carrier || '' };
-      parcel = !!(me.booked && me.booked.mode === 'spd');
     }
   }
-  return { ok: true, shipment: sh, boxes, plan, pallets, currentPallet: cur, settings: S, nextBoxNo, planStage, liftgate, boxesExpected, parcel,
+  return { ok: true, shipment: sh, boxes, plan, pallets, currentPallet: cur, settings: S, nextBoxNo, planStage, liftgate, boxesExpected, parcel, parcelBoxes, parcelMixed,
            recommend: pallet.recommend(pallets[cur], candidates, S) };
 }
 // The 2D Production start page: every shipment built in the app (deleted
@@ -2173,6 +2188,11 @@ async function packList() {
     LEFT JOIN inv_shipments sh ON sh.shipment_id = s.shipment_id
     GROUP BY s.shipment_id, sh.status, sh.has_discrepancy, sh.received_at
     ORDER BY (s.status = 'packing') DESC, s.created_at DESC LIMIT 500`);
+  // which ones go by UPS: no pallets to count on those
+  const ups = new Set();
+  for (const p of (await pool.query("SELECT ship_mode, shipments FROM inv_inbound_plans WHERE jsonb_typeof(shipments) = 'array'")).rows)
+    for (const s of p.shipments) if (inboundLib.isParcelShipment(p, s)) ups.add(s.fba);
+  for (const x of r.rows) x.parcel = ups.has(x.shipment_id);
   const last = (await pool.query('SELECT MAX(amz_status_at) AS t FROM inv_pack_shipments')).rows[0].t;
   return { ok: true, shipments: r.rows, statusAt: last };
 }
@@ -2252,6 +2272,10 @@ async function packPull(sid) {
   const S = await packSettings();
   const shipFrom = amz.shipFrom && amz.shipFrom.line1 ? amz.shipFrom : S.shipFrom;
   if (amz.fc && amz.shipTo && amz.shipTo.line1) { fcMem[amz.fc] = amz.shipTo; await saveCache('fc_addresses', fcMem); }
+  // The link to the app's own plan survives a refresh: without it a UPS
+  // shipment turned back into a pallet one and its UPS labels were refused.
+  const link = (await pool.query('SELECT amz FROM inv_pack_shipments WHERE shipment_id=$1', [sid])).rows[0];
+  if (link && link.amz && link.amz.planRow) for (const k of ['planRow', 'inboundPlanId', 'shipmentId']) if (link.amz[k] != null) amz[k] = link.amz[k];
   const changed = JSON.stringify([cur.fc, cur.ship_to]) !== JSON.stringify([amz.fc || null, shipTo]);
   if (amz.status) await pool.query('UPDATE inv_pack_shipments SET amz_status=$2, amz_status_at=now() WHERE shipment_id=$1', [sid, String(amz.status).toUpperCase()]);
   await pool.query(`UPDATE inv_pack_shipments SET amz=$2, amz_error=NULL, amz_at=now(), name=COALESCE(NULLIF(name,''), $3),
@@ -2386,7 +2410,13 @@ app.post('/api/pack/boxes', auth, async (req, res) => {
     const meas = (sh.pallets || {})[pal] || null;
     const before = pallet.palletStats(onPallet, S, meas);
     const fit = pallet.boxesThatFit(before, { weight_lb: boxW, units: per, len: L, wid: W, hgt: H }, S);
-    if (fit.n != null && count > fit.n && !b.override) {
+    const link = await planOfShipment(db, sid, (await db.query('SELECT amz FROM inv_pack_shipments WHERE shipment_id=$1', [sid])).rows[0].amz);
+    const parcel = inboundLib.isParcelShipment(link.pr, link.me);
+    if (parcel && !b.override) {
+      const over = inboundLib.spdProblems([{ box_no: 1, dimensions: { length: L, width: W, height: H }, weight: { value: pallet.packedLb({ weight_lb: boxW, units: per }, S) } }]);
+      if (over.length) return { status: 409, body: { ok: false, error: 'over_ups', message: 'Over UPS\'s limits (50 lb, 25 in a side): ' + over.map(x => x.replace(/^Box 1: /, '')).join(', ') + '.' } };
+    }
+    if (!parcel && fit.n != null && count > fit.n && !b.override) {
       return { status: 409, body: { ok: false, error: 'pallet_full', fits: fit.n, limitedBy: fit.limitedBy,
         message: `Pallet ${pal} only has room for ${fit.n} more of these (${fit.limitedBy}).` } };
     }
@@ -2414,6 +2444,48 @@ app.post('/api/pack/boxes', auth, async (req, res) => {
   }
   res.status(out.status).json(out.body);
 });
+// Small parcel, the whole shipment in ONE box (owner 12/22, 102 units of three
+// glue listings in one box while the screen asked for "17 boxes of 6"): the
+// box is made in one tap with everything Amazon expects in it, at the size and
+// weight Amazon was told. Same record and label as a mixed box; stock moves
+// only at Finish. Refused once any box is built, so a second tap adds nothing.
+app.post('/api/pack/parcel-box', auth, async (req, res) => {
+  const sid = pack.normShipmentId(req.body.shipmentId);
+  if (!sid) return res.status(400).json({ ok: false, error: 'bad shipment id' });
+  const out = await withTx(async (db) => {
+    const no = (status, error) => ({ status, body: { ok: false, error } });
+    const bad = await packLock(db, sid); if (bad) return bad;
+    const sh = (await db.query('SELECT amz, dest_confirmed_at FROM inv_pack_shipments WHERE shipment_id=$1', [sid])).rows[0];
+    if (!sh.dest_confirmed_at) return no(409, 'Confirm the destination first: the label prints the ship-to address.');
+    const { pr, me } = await planOfShipment(db, sid, sh.amz), src = (sh.amz && sh.amz.items) || [];
+    if (!inboundLib.isParcelShipment(pr, me)) return no(409, 'Only a small parcel shipment is packed this way.');
+    if (me.boxes !== 1) return no(409, `Amazon expects ${me.boxes || 'several'} boxes on this shipment, so pack them one by one.`);
+    const size = inboundLib.parcelBoxes(pr.packing, me, src)[0];
+    if (!size) return no(409, 'The box size isn\'t on file. Use "Mixed box" below and type it in.');
+    // A half-filled open box 1 is simply completed; anything closed (or another box) means it's being packed by hand.
+    if ((await db.query("SELECT 1 FROM inv_pack_boxes WHERE shipment_id=$1 AND jsonb_array_length(items) > 0 AND (status='closed' OR box_no<>1) LIMIT 1", [sid])).rows.length) return no(409, 'A box is already packed on this shipment. Nothing was added.');
+    const P = {}; for (const r of (await db.query('SELECT asin, sku, fnsku, name FROM inv_products WHERE asin = ANY($1) OR sku = ANY($2) OR UPPER(fnsku) = ANY($3)',
+      [src.map(i => i.asin).filter(Boolean), src.map(i => i.msku).filter(Boolean), src.map(i => String(i.fnsku || '').toUpperCase()).filter(Boolean)])).rows) P[r.asin] = r;
+    const expOf = amzExpByAsin(src), items = [];
+    for (const i of src) {
+      const p = Object.values(P).find(r => i.fnsku && r.fnsku && r.fnsku.toUpperCase() === i.fnsku.toUpperCase()) || Object.values(P).find(r => r.sku === i.msku) || P[i.asin];
+      if (!p) return no(409, `${i.msku || i.fnsku} isn't in the app's catalog, so its stock couldn't be moved. Add it first.`);
+      const fnsku = p.fnsku || i.fnsku;
+      if (!fnsku) return no(409, `${p.name || p.asin} has no FNSKU on file: the label needs it.`);
+      if (badQty(Number(i.qty))) return no(409, `${p.name || p.asin}: the quantity from Amazon isn't valid.`);
+      items.push({ asin: p.asin, fnsku, qty: Number(i.qty), ...(expOf[p.asin] ? { exp: expOf[p.asin] } : {}) });
+    }
+    if (!items.length) return no(409, 'Amazon\'s item list isn\'t loaded. Press Refresh from Amazon.');
+    if (pack.mergeItems(items).length > pack.MAX_SKUS_LABEL) return no(409, `One label holds up to ${pack.MAX_SKUS_LABEL} products.`);
+    const bc = pack.boxBarcode(sid, items);
+    if (bc.error) return no(400, bc.error);
+    await packBox(db, sid, 1, true);
+    await db.query(`UPDATE inv_pack_boxes SET items=$2, weight_lb=$3, len=$4, wid=$5, hgt=$6, pallet_no=1, status='closed', closed_at=now(), exp=$7 WHERE shipment_id=$1 AND box_no=1`,
+      [sid, JSON.stringify(items), size.weight, size.len, size.wid, size.hgt, items.length === 1 ? (items[0].exp || null) : null]);
+    return { status: 200, body: { ok: true, boxes: [1], units: items.reduce((n, i) => n + i.qty, 0) } };
+  });
+  res.status(out.status).json(out.body);
+});
 // Remove a box (a label printed by mistake). Its number is reused by the
 // next box, so the numbers stay 1..N.
 app.post('/api/pack/box/void', auth, async (req, res) => {
@@ -2435,13 +2507,15 @@ app.post('/api/pack/scan', auth, async (req, res) => {
   if (!prod.fnsku) return res.status(400).json({ ok: false, error: `${(prod.name || prod.asin).slice(0, 50)} has no FNSKU on file — the box label needs it. Add it on its On Hand card.` });
   const out = await withTx(async (db) => {
     const bad = await packLock(db, sid); if (bad) return bad;
-    const planned = (await db.query('SELECT amz_boxes IS NOT NULL AS p FROM inv_pack_shipments WHERE shipment_id=$1', [sid])).rows[0];
+    const planned = (await db.query('SELECT amz_boxes IS NOT NULL AS p, amz FROM inv_pack_shipments WHERE shipment_id=$1', [sid])).rows[0];
+    // Amazon's own expiration for it goes on the label, as Build boxes does
+    const exp = amzExpByAsin((planned && planned.amz && planned.amz.items) || [])[prod.asin];
     if (planned && planned.p) return { status: 409, body: { ok: false, error: 'This shipment was created from the app: Amazon already has its box plan, so mixed boxes can\'t be added. Use Build boxes.' } };
     const box = await packBox(db, sid, boxNo, true);
     if (box.status !== 'open') return { status: 409, body: { ok: false, error: `Box ${boxNo} is closed and labelled. Reopen it to change it (then reprint its label).` } };
     const items = box.items || [];
     const line = items.find(i => i.asin === prod.asin);
-    if (line) line.qty += q; else items.push({ asin: prod.asin, fnsku: prod.fnsku, qty: q });
+    if (line) line.qty += q; else items.push({ asin: prod.asin, fnsku: prod.fnsku, qty: q, ...(exp ? { exp } : {}) });
     if (pack.mergeItems(items).length > pack.MAX_SKUS_LABEL) return { status: 400, body: { ok: false, error: `Box ${boxNo} already has ${pack.MAX_SKUS_LABEL} different products — start a new box.` } };
     await db.query('UPDATE inv_pack_boxes SET items=$3 WHERE shipment_id=$1 AND box_no=$2', [sid, boxNo, JSON.stringify(items)]);
     return { status: 200, body: { ok: true, product: { asin: prod.asin, name: prod.name, fnsku: prod.fnsku }, qty: q, boxQty: (line ? line.qty : q) } };
@@ -3071,7 +3145,7 @@ async function guessPallets(id, step) {
   const opts = p.placement || [];
   for (let k = 0; k < opts.length; k++) {
     const o = opts[k];
-    await step(`Working out pallets for option ${k + 1} of ${opts.length}…`);
+    await step(packedPerUnit(p.packing) ? `Working out UPS for option ${k + 1} of ${opts.length}…` : `Working out pallets for option ${k + 1} of ${opts.length}…`);
     try {
       const ships = [];
       for (let j = 0; j < o.shipmentIds.length; j++) {
@@ -3127,7 +3201,7 @@ app.post('/api/inbound/plans/:id/guess', auth, async (req, res) => {
   const p = (await pool.query('SELECT status FROM inv_inbound_plans WHERE id=$1', [id])).rows[0];
   if (!p) return res.status(404).json({ ok: false, error: 'Not found' });
   if (p.status !== 'placement') return res.status(409).json({ ok: false, error: 'Only while picking a destination.' });
-  res.json({ ok: true, started: runPlanJob(id, 'Working out pallets…', (step) => planPart1(id, step), 'part1') });
+  res.json({ ok: true, started: runPlanJob(id, 'Working out the estimates…', (step) => planPart1(id, step), 'part1') });
 });
 // No freight estimate per destination option: Amazon only quotes freight
 // after a placement option is confirmed (FBA_INB_0344 "No placement option
@@ -3170,8 +3244,9 @@ app.get('/api/inbound/plans', auth, async (req, res) => {
 app.get('/api/inbound/freight-log', auth, async (req, res) => {
   const S = await packSettings();
   const cal = await freightCalibration(S);
-  const plans = (await pool.query(`SELECT id, name, created_at, placement, placement_id, shipments, confirmed, items FROM inv_inbound_plans
-    WHERE placement_confirmed_at IS NOT NULL AND status <> 'cancelled' AND jsonb_typeof(shipments) = 'array' ORDER BY created_at DESC LIMIT 60`)).rows;
+  const plans = (await pool.query(`SELECT id, name, created_at, placement, placement_id, shipments, confirmed, items, ship_mode FROM inv_inbound_plans
+    WHERE placement_confirmed_at IS NOT NULL AND status <> 'cancelled' AND jsonb_typeof(shipments) = 'array' ORDER BY created_at DESC LIMIT 60`)).rows
+    .filter(p => !(p.shipments || []).some(s => inboundLib.isParcelShipment(p, s)));   // UPS isn't freight: it would skew "real vs estimate"
   const fbas = plans.flatMap(p => (p.shipments || []).map(s => s.fba)).filter(Boolean);
   const costs = {};
   for (const r of (await pool.query("SELECT shipment_id, kind, amount::float AS amount, source FROM inv_shipment_costs WHERE shipment_id = ANY($1) AND kind IN ('freight','placement')", [fbas])).rows)
@@ -3213,7 +3288,7 @@ app.get('/api/inbound/plans/:id', auth, async (req, res) => {
   for (const o of p.placement || []) if (!o.places || o.places.some(x => !x.city)) o.places = (o.destinations || []).map((fc, k) => (o.places && o.places[k] && o.places[k].city) ? o.places[k] : place(fc));
   for (const sh of p.shipments || []) if (sh.fc) { const x = place(sh.fc); sh.city = x.city; sh.state = x.state; }
   // While the floor builds: each shipment's progress in 2D Production.
-  if (p.status === 'building' || (p.status === 'error' && p.stage === 'boxes')) {
+  if (p.status === 'building' || (p.status === 'error' && p.stage === 'boxes') || (p.packing && p.packing.sentAt && p.placement_confirmed_at)) {
     for (const sh of p.shipments || []) {
       const ps = (await pool.query('SELECT status, amz FROM inv_pack_shipments WHERE shipment_id=$1', [sh.fba])).rows[0];
       if (!ps) { sh.floor = { missing: true }; continue; }
@@ -3537,7 +3612,7 @@ async function planPlace(id, args, step) {
     if (p.packing && p.packing.sentAt) {
       const amzBoxes = await amzInbound.listShipmentBoxes(p.plan_id, shId);
       const shapes = amzBoxes.map(inboundLib.boxShape);
-      Object.assign(sh, { boxesSentAt: p.packing.sentAt, packedFirst: true, boxes: shapes.reduce((t, b) => t + (b.quantity || 1), 0), pallets: inboundLib.palletize(shapes, S) });
+      Object.assign(sh, { boxesSentAt: p.packing.sentAt, packedFirst: true, boxSizes: shapes.flatMap(b => Array.from({ length: b.quantity || 1 }, () => ({ len: b.len, wid: b.wid, hgt: b.hgt, weight: Math.round(b.weight_lb * 100) / 100 }))), boxes: shapes.reduce((t, b) => t + (b.quantity || 1), 0), pallets: inboundLib.palletize(shapes, S) });
     }
     ships.push(sh);
   }
@@ -3751,7 +3826,7 @@ async function planConfirm(id, args, step) {
   // booking went through books nothing twice.
   const wave = (p.shipments || []).filter(sh => sel[sh.shipmentId] && !sh.booked);
   if (wave.length) {
-    await step('Booking the freight with Amazon…');
+    await step(((p.freight || {}).mode) === 'spd' ? 'Booking UPS with Amazon…' : 'Booking the freight with Amazon…');
     const c = await amzInbound.confirmTransportationOptions(p.plan_id, wave.map(sh => ({ shipmentId: sh.shipmentId, transportationOptionId: sel[sh.shipmentId] })));
     await amzInbound.waitOperation(c.operationId, { onProgress: step });
     const at = new Date().toISOString();
@@ -3781,7 +3856,7 @@ async function planConfirm(id, args, step) {
     [id, JSON.stringify(conf), allBooked ? 'confirmed' : 'building']);
   if (wave.length) {
     const by = {}; for (const sh of wave) { const o = option(sh); if (o && o.cost > 0) by[sh.fba] = o.cost; }
-    await saveBookedCost(wave, 'freight', Object.keys(by).length ? by : splitByUnits(wave, args.freight || 0), 'Freight booked in the app');
+    await saveBookedCost(wave, 'freight', Object.keys(by).length ? by : splitByUnits(wave, args.freight || 0), (((p.freight || {}).mode) === 'spd' ? 'UPS' : 'Freight') + ' booked in the app');
   }
 }
 // Small parcel boxes packed by hand (owner 12/21: "i can fit everything in 2
@@ -3949,14 +4024,14 @@ app.post('/api/inbound/plans/:id/confirm', auth, async (req, res) => {
     if (planJobs.has(id)) return { status: 409, body: { ok: false, error: 'Amazon is still working on this plan.' } };
     if (p.status === 'confirmed' || (p.stage === 'confirm' && p.status !== 'error')) return { status: 409, body: { ok: false, error: 'Already confirmed (or confirming) — nothing was bought twice.' } };
     // 'error' at the booking step (Amazon refused the picks, FBA_INB_0354): new picks are fine, nothing was bought.
-    if (!(p.status === 'quotes' || (p.status === 'error' && p.stage === 'confirm')) || !p.freight) return { status: 409, body: { ok: false, error: 'Get freight quotes first.' } };
+    if (!(p.status === 'quotes' || (p.status === 'error' && p.stage === 'confirm')) || !p.freight) return { status: 409, body: { ok: false, error: 'Get quotes first.' } };
     const sel = req.body.selections || {};
     let freight = 0;
     for (const sh of inFlight(p)) {
       const o = (p.freight.quotes[sh.shipmentId] || []).find(q => q.transportationOptionId === sel[sh.shipmentId]);
-      if (!o) return { status: 400, body: { ok: false, error: `Pick a freight option for the shipment to ${sh.fc || sh.shipmentId}.` } };
+      if (!o) return { status: 400, body: { ok: false, error: `Pick an option for the shipment to ${sh.fc || sh.shipmentId}.` } };
       if (inboundLib.isSmallParcel(o) !== (p.freight.mode === 'spd')) return { status: 409, body: { ok: false, error: 'Those quotes are for a different kind of shipment — get new quotes. Nothing was bought.' } };
-      if (o.expiration && new Date(o.expiration) < new Date()) return { status: 409, body: { ok: false, error: 'A freight quote expired — get new quotes.' } };
+      if (o.expiration && new Date(o.expiration) < new Date()) return { status: 409, body: { ok: false, error: 'A quote expired — get new quotes.' } };
       freight += o.cost || 0;
     }
     // Amazon books every shipment of a plan with the same carrier (owner
@@ -3991,8 +4066,8 @@ app.post('/api/inbound/paperwork', auth, async (req, res) => {
     if (req.body.kind === 'boxes') {
       // Small parcel: the UPS label for every box, by Amazon's box IDs.
       const ps = (await pool.query('SELECT amz FROM inv_pack_shipments WHERE shipment_id=$1', [sid])).rows[0];
-      const pr = ps && ps.amz && ps.amz.planRow ? (await pool.query('SELECT plan_id, shipments FROM inv_inbound_plans WHERE id=$1', [ps.amz.planRow])).rows[0] : null;
-      const me = pr && (pr.shipments || []).find(x => x.fba === sid);
+      const link = await planOfShipment(pool, sid, ps && ps.amz), me = link.me;
+      const pr = link.pr && (await pool.query('SELECT plan_id FROM inv_inbound_plans WHERE id=$1', [link.pr.id])).rows[0];
       if (!me || !me.booked) return res.status(409).json({ ok: false, error: 'Book UPS for this shipment in the app first.' });
       const ids = (await amzInbound.listShipmentBoxes(pr.plan_id, me.shipmentId)).map(x => x.boxId).filter(Boolean);
       if (!ids.length) return res.status(502).json({ ok: false, error: 'Amazon has no boxes on this shipment yet.' });

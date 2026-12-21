@@ -946,3 +946,44 @@ test('convert a listing whose count is single items: the count stays, as singles
   assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-AII-61565', qty: 57, isDuo: true, duoAsin: 'B0TARD2PK1' })).status, 400);
   assert.strictEqual((await post('/api/pending-prep/add', { asin: 'PART-AII-61565', qty: 56, isDuo: true, duoAsin: 'B0TARD2PK1' })).status, 200);
 });
+
+// Owner 12/22: a UPS shipment of one hand-packed box showed pallets and asked for "17 boxes".
+test('small parcel: one box packed in one tap with the size Amazon has, once; mixed boxes by hand; stock moves only at Finish', { skip }, async () => {
+  const items = [{ msku: 'SKU-A', asin: 'TSTA', fnsku: 'X00TESTAAA', qty: 5, expiration: '2029-07-08' }, { msku: 'SKU-B', asin: 'TSTB', fnsku: 'X00TESTBBB', qty: 3 }];
+  const group = (id, its) => ({ packingGroupId: id, items: its.map(i => ({ msku: i.msku, units: i.qty })) });
+  const mk = async (sid, ship, packing, mode = 'spd') => {
+    const plan = (await one(`INSERT INTO inv_inbound_plans(name, status, items, shipments, packing, ship_mode, placement_confirmed_at) VALUES ('UPS test','pallets','[]',$1,$2,$3, now()) RETURNING id`,
+      [JSON.stringify([{ shipmentId: 's-' + sid, fba: sid, ...ship }]), JSON.stringify(packing), mode])).id;
+    await pool.query('INSERT INTO inv_pack_shipments(shipment_id, amz, dest_confirmed_at) VALUES ($1,$2,now())', [sid, JSON.stringify({ source: 'app', planRow: plan, items })]);
+  };
+  const view = async (sid) => (await fetch(`http://localhost:${PORT}/api/pack/${sid}`, { headers: H() })).json();
+  await post('/api/receive', { asin: 'TSTA', qty: 20 }); await post('/api/receive', { asin: 'TSTB', qty: 20 });
+  // one box
+  await mk('FBA1UPS00001', { packedFirst: true, boxes: 1, boxesSentAt: '2026-12-21' },
+    { mixed: true, sentAt: '2026-12-21', ownBoxes: [{ len: 13, wid: 10, hgt: 9, weight: 10, group: 'g1' }, { len: 12, wid: 9, hgt: 6, weight: 4, group: 'g2' }], groupList: [group('g1', items), group('g2', [{ msku: 'SKU-DUO', qty: 2 }])] });
+  let v = await view('FBA1UPS00001');
+  assert.strictEqual(v.parcel, true); assert.strictEqual(v.boxesExpected, 1);
+  assert.deepStrictEqual(v.parcelBoxes, [{ len: 13, wid: 10, hgt: 9, weight: 10 }]);
+  // a half-filled open box is completed, not doubled; Amazon's date is on it
+  assert.strictEqual((await post('/api/pack/scan', { shipmentId: 'FBA1UPS00001', boxNo: 1, code: 'TSTA', qty: 2 })).status, 200);
+  assert.strictEqual((await one("SELECT items FROM inv_pack_boxes WHERE shipment_id='FBA1UPS00001'")).items[0].exp, '290708');
+  const before = [await stock('TSTA'), await stock('TSTB')];
+  const two = await Promise.all([post('/api/pack/parcel-box', { shipmentId: 'FBA1UPS00001' }), post('/api/pack/parcel-box', { shipmentId: 'FBA1UPS00001' })]);
+  assert.deepStrictEqual(two.map(r => r.status).sort(), [200, 409]);
+  v = await view('FBA1UPS00001');
+  assert.strictEqual(v.boxes.length, 1); assert.strictEqual(v.boxes[0].units, 8); assert.strictEqual(v.boxes[0].weight_lb, 10); assert.strictEqual(v.boxes[0].status, 'closed');
+  assert.deepStrictEqual([await stock('TSTA'), await stock('TSTB')], before, 'packing moves no stock');
+  assert.strictEqual((await post('/api/pack/finish', { shipmentId: 'FBA1UPS00001' })).status, 200);
+  assert.strictEqual((await stock('TSTA')).onhand, before[0].onhand - 5); assert.strictEqual((await stock('TSTB')).onhand, before[1].onhand - 3);
+  assert.notStrictEqual((await post('/api/pack/parcel-box', { shipmentId: 'FBA1UPS00001' })).status, 200);
+  // two boxes: no one-tap; a heavy box is stopped at UPS's limit, never at a pallet's
+  await mk('FBA1UPS00002', { packedFirst: true, boxes: 2, boxesSentAt: '2026-12-21' }, { sentAt: '2026-12-21' });
+  assert.strictEqual((await post('/api/pack/parcel-box', { shipmentId: 'FBA1UPS00002' })).status, 409);
+  const big = { shipmentId: 'FBA1UPS00002', asin: 'TSTA', qtyPerBox: 5, count: 1, unitWeight: 12, len: 12, wid: 9, hgt: 10 };
+  assert.strictEqual((await post('/api/pack/boxes', big)).body.error, 'over_ups');
+  assert.strictEqual((await post('/api/pack/boxes', { ...big, unitWeight: 1 })).status, 200);
+  // freight is not touched by any of it
+  await mk('FBA1LTL00001', { boxesSentAt: '2026-12-21', boxes: 1 }, {}, 'ltl');
+  assert.strictEqual((await view('FBA1LTL00001')).parcel, false);
+  assert.strictEqual((await post('/api/pack/parcel-box', { shipmentId: 'FBA1LTL00001' })).status, 409);
+});

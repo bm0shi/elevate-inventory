@@ -1388,7 +1388,7 @@ function prodHome(d){
   let h='<div id="prodHome"><div style="border-radius:20px;overflow:hidden;box-shadow:0 10px 30px rgba(11,15,26,0.12);border:1px solid #d5d9d9;margin-bottom:18px">'
     +'<div style="background:linear-gradient(120deg,#00252b 0%,#002f36 55%,#0d4450 100%);border-bottom:3px solid #ff9900;color:#fff;padding:30px 28px;text-align:center">'
       +'<div style="font-family:Montserrat,sans-serif;font-size:32px;font-weight:900;letter-spacing:2px;text-transform:uppercase">🏷️ <span style="color:#fff">Shipment Production</span> 📦</div>'
-      +'<div style="margin-top:8px;font-size:14px;font-weight:500;color:#c9ccd4;letter-spacing:0.3px">Build boxes, print Amazon 2D box labels and track every pallet, from creating the shipment to checked in.</div>'
+      +'<div style="margin-top:8px;font-size:14px;font-weight:500;color:#c9ccd4;letter-spacing:0.3px">Build boxes, print Amazon 2D box labels and track every pallet or UPS box, from creating the shipment to checked in.</div>'
       +'</div>'
     +'<div style="background:#fff;padding:20px 28px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">'
       +'<div style="flex:1;min-width:260px"><div style="font-family:Montserrat,sans-serif;font-size:12px;font-weight:800;letter-spacing:1.2px;color:#565959;margin-bottom:6px">SHIPMENT ID</div>'
@@ -1406,14 +1406,14 @@ function prodHome(d){
     +'<div><div style="font-family:Montserrat,sans-serif;font-size:26px;font-weight:900;color:#002f36;letter-spacing:1px">SHIPMENT PRODUCTION SCREEN 📦</div><div style="font-family:Montserrat,sans-serif;font-size:16px;font-weight:800;color:#006e7f;margin-top:4px;letter-spacing:0.3px">(FINISH GENERATING BOX LABELS) <span style="color:#5f6675;font-weight:700">— tap a shipment to build boxes &amp; print its 2D labels</span></div><div class="hint" style="margin-top:4px">Status from Amazon, updated '+ago(d&&d.statusAt)+(d&&d.statusError?' · <span style="color:#c0392b">Amazon: '+esc(d.statusError).slice(0,120)+'</span>':'')+'</div></div>'
     +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'+Object.values(counts).map(c=>'<span style="font-size:12px;font-weight:800;color:'+c.st.c+';background:'+c.st.bg+';padding:4px 10px;border-radius:999px">'+c.n+' '+c.st.t.toLowerCase()+'</span>').join('')
     +'<button class="action" onclick="prodRefreshList(this)" style="padding:8px 16px;font-size:13px;background:#eef2f6;color:#1f2733">↻ Refresh</button></div></div>';
-  const table=rows=>'<table style="width:100%;border-collapse:collapse;box-shadow:none;border-radius:0"><tr>'+prodTh('SHIPMENT','left')+prodTh('DESTINATION')+prodTh('BOXES')+prodTh('UNITS BUILT')+prodTh('PALLETS')+prodTh('CREATED')+prodTh('STATUS')+prodTh('')+'</tr>'
+  const table=rows=>'<table style="width:100%;border-collapse:collapse;box-shadow:none;border-radius:0"><tr>'+prodTh('SHIPMENT','left')+prodTh('DESTINATION')+prodTh('BOXES')+prodTh('UNITS BUILT')+prodTh('PALLETS / UPS')+prodTh('CREATED')+prodTh('STATUS')+prodTh('')+'</tr>'
     +rows.map(x=>{ const st=prodStatus(x), pct=x.planned?Math.min(100,Math.round(x.built/x.planned*100)):0;
       return '<tr style="cursor:pointer" onmouseover="this.style.background=\'#f6f9fc\'" onmouseout="this.style.background=\'\'" onclick="prodLoad(\''+esc(x.shipment_id)+'\')">'
         +prodTd('<div style="font-family:monospace;font-size:21px;font-weight:800;color:#002f36;letter-spacing:0.5px">'+esc(x.shipment_id)+'</div><div style="font-size:14px;font-weight:700;color:#5f6675;margin-top:2px">'+esc(x.name||'')+'</div>','left')
         +prodTd(x.fc?'<b style="color:#2563a8;font-size:19px">'+esc(x.fc)+'</b>':'—')
         +prodTd('<b style="font-size:21px">'+x.boxes+'</b>')
         +prodTd('<div style="font-weight:900;font-size:18px">'+x.built.toLocaleString()+(x.planned?' / '+x.planned.toLocaleString():'')+'</div>'+(x.planned?'<div style="height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;margin:4px auto 0;max-width:120px"><div style="height:100%;width:'+pct+'%;background:'+(pct>=100?'#1e8449':'#008296')+'"></div></div>':''))
-        +prodTd('<b style="font-size:19px">'+(x.pallets||'—')+'</b>')
+        +prodTd(x.parcel?'<b style="font-size:15px;white-space:nowrap">📦 UPS</b>':'<b style="font-size:19px">'+(x.pallets||'—')+'</b>')
         +prodTd(new Date(x.created_at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}),'center','white-space:nowrap;color:#5a6472;font-size:15px;font-weight:700')
         +prodTd(pill(st)+(x.has_discrepancy?'<div style="margin-top:4px;font-size:11px;font-weight:900;color:#c0392b">⚠ units short</div>':''))
         +prodTd(st.key==='PACKING'?'<span class="action gold" style="font-size:16px;padding:13px 24px;white-space:nowrap">🏷️ Build boxes →</span>':'<span style="font-family:Montserrat,sans-serif;font-size:15px;font-weight:800;color:#008296;white-space:nowrap">Open →</span>')+'</tr>'; }).join('')+'</table>';
@@ -1500,7 +1500,7 @@ function nsPlansBox(){
   const el=document.getElementById('nsPlans'); if(!el) return;
   ownerApi('/api/inbound/plans').then(d=>{
     if(!d||!d.ok||!d.plans.length){ el.innerHTML=''; return; }
-    el.innerHTML='<div class="box" style="padding:0;overflow:hidden"><div style="padding:20px 24px;border-bottom:1px solid #d5d9d9"><div style="font-family:Montserrat,sans-serif;font-size:24px;font-weight:900;color:#002f36;letter-spacing:1px">SHIPMENT CREATED – MAIN PAGE</div><div style="font-family:Montserrat,sans-serif;font-size:15px;font-weight:800;color:#007185;margin-top:4px;letter-spacing:1px">DESTINATION AND FREIGHT SETUP</div><div class="hint" style="margin-top:2px">Boxes and labels are built in the Shipment Production Screen above.</div></div>'
+    el.innerHTML='<div class="box" style="padding:0;overflow:hidden"><div style="padding:20px 24px;border-bottom:1px solid #d5d9d9"><div style="font-family:Montserrat,sans-serif;font-size:24px;font-weight:900;color:#002f36;letter-spacing:1px">SHIPMENT CREATED – MAIN PAGE</div><div style="font-family:Montserrat,sans-serif;font-size:15px;font-weight:800;color:#007185;margin-top:4px;letter-spacing:1px">DESTINATION AND SHIPPING SETUP</div><div class="hint" style="margin-top:2px">Boxes and labels are built in the Shipment Production Screen above.</div></div>'
       +'<table style="width:100%;border-collapse:collapse;box-shadow:none;border-radius:0"><tr>'+prodTh('NAME','left')+prodTh('PRODUCTS')+prodTh('UNITS')+prodTh('CREATED')+prodTh('STATUS')+prodTh('')+'</tr>'
       +d.plans.map(p=>'<tr style="cursor:pointer" onclick="nsPlan('+p.id+')">'+prodTd('<b style="font-size:18px">'+esc(p.name||('Plan '+p.id))+'</b> '+nsRenameBtn(p)+(p.step?'<div class="hint">'+esc(p.step)+'</div>':''),'left')+prodTd('<b style="font-size:17px">'+p.skus+'</b>')+prodTd('<b style="font-size:18px">'+p.units.toLocaleString()+'</b>')
         +prodTd(new Date(p.created_at).toLocaleDateString('en-US',{month:'short',day:'numeric'}),'center','color:#5a6472;font-size:15px;font-weight:700')+prodTd(p.floor_done?'<span style="display:inline-block;padding:6px 13px;border-radius:999px;font-family:Montserrat,sans-serif;font-size:12px;font-weight:900;letter-spacing:0.6px;color:#0f1111;background:linear-gradient(180deg,#ffc05a,#ff9900)">▶ NEXT: SEND BOX INFO</span>':nsPill(p.status))
@@ -1769,7 +1769,9 @@ function nsPlan(id){
     // between "boxes sent" and "freight booked" (the pallets / quotes / booking
     // steps are about these); SHb = booked already.
     const SH=p.shipments||[], SHf=SH.filter(x=>x.boxesSentAt&&!x.booked), SHb=SH.filter(x=>x.booked), sent=SH.length&&SH.every(x=>x.boxesSentAt||x.booked);
-    const floorDone=SH.length&&(sent||SH.every(x=>x.floor&&x.floor.finished));
+    // Small parcel sends its boxes before the floor packs them, so "sent" says nothing about the floor there.
+    const packedFirst=!!(p.packing&&p.packing.sentAt)&&p.ship_mode==='spd'&&!SHb.some(x=>x.booked.mode!=='spd');
+    const floorDone=SH.length&&((sent&&!packedFirst)||SH.every(x=>x.floor&&x.floor.finished));
     const done=k=>({plan:!!p.plan_id, place:!!p.placement_confirmed_at, floor:!!floorDone, boxes:!!sent, freight:!!p.freight||SHb.length>0, conf:p.status==='confirmed'})[k];
     const $$=v=>'$'+Number(v||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
     const chosen=(p.placement||[]).find(o=>o.placementOptionId===p.placement_id);
@@ -1821,7 +1823,14 @@ function nsPlan(id){
       // for SORTABLE storage had to be cancelled and rebuilt to cut a line).
       +(!p.plan_id&&!needCat.length&&!needExp.length?'<div id="nsFit" style="margin-top:12px" class="hint">Reading the plan against your capacity…</div>':'')+'</div>';
     if(!p.plan_id&&p.status==='error'&&!needCat.length&&!needExp.length) setTimeout(()=>nsFitLoad(p),0);
-    h+='<div class="box"><b style="font-size:16px">Steps</b>'+stepRow(done('plan'),'1. Plan created at Amazon')
+    const placedSub=chosen&&p.placement_confirmed_at?(SH.map(x=>esc(x.fba)+(x.fc?' → '+nsWhere(x):'')).join(' · ')+' · placement fee '+(chosen.fee>0?$$(chosen.fee):'none')):'';
+    if(packedFirst||(p.ship_mode==='spd'&&!p.placement_confirmed_at)) h+='<div class="box"><b style="font-size:16px">Steps — small parcel (UPS)</b>'+stepRow(done('plan'),'1. Plan created at Amazon')
+      +stepRow(!!(p.packing&&p.packing.sentAt),'2. Boxes sent to Amazon',p.packing&&p.packing.sentAt?p.packing.boxes+' box'+(p.packing.boxes===1?'':'es')+(p.packing.mixed?' you entered':' planned from the case sizes'):'')
+      +stepRow(done('place'),'3. Destination confirmed → FBA ID',placedSub)
+      +stepRow(done('freight'),'4. UPS quote')
+      +stepRow(done('conf'),'5. UPS booked → a UPS label for every box',p.confirmed?esc((p.confirmed.shipments||[]).join(' · '))+' · UPS '+$$(p.confirmed.freight)+' + placement '+$$(p.confirmed.placementFee)+' = <b>'+$$((Number(p.confirmed.freight)||0)+(Number(p.confirmed.placementFee)||0))+'</b>':'')
+      +stepRow(done('floor'),'6. Boxes packed, both labels on, Finish pressed in Shipment Production',SH.length&&SH.some(x=>x.floor)?SH.map(x=>esc(x.fba)+': '+((x.floor&&x.floor.finished)?'finished':((x.floor&&x.floor.boxes)||0)+' of '+(x.boxes||0)+' box'+(x.boxes===1?'':'es')+' packed')).join(' · '):'')+'</div>';
+    else h+='<div class="box"><b style="font-size:16px">Steps</b>'+stepRow(done('plan'),'1. Plan created at Amazon')
       +stepRow(done('place'),'2. Destination confirmed → FBA ID',chosen&&p.placement_confirmed_at?(SH.map(x=>esc(x.fba)+(x.fc?' → '+nsWhere(x):'')).join(' · ')+' · placement fee '+(chosen.fee>0?$$(chosen.fee):'none')):'')
       +stepRow(done('floor'),'3. Boxes built & labelled, Finish pressed in Shipment Production')
       +stepRow(done('boxes')||!!(p.packing&&p.packing.sentAt),p.packing&&p.packing.sentAt?'4. Box info sent to Amazon first (small parcel, '+p.packing.boxes+(p.packing.mixed?' boxes you entered)':' boxes planned from the case sizes)'):'4. Box info sent to Amazon',sent?SH.map(x=>x.boxes+' boxes'+(x.boxCheck&&!x.boxCheck.ok?' · ⚠️ box count differs':'')).join(' · '):'')
@@ -1866,7 +1875,7 @@ function nsPlan(id){
         +(o.guess&&o.guess.error?'<div style="font-size:12px;color:#b45309;font-weight:700;margin-top:4px">No estimate: '+esc(o.guess.error)+'</div>':'');
       const col='text-align:center;vertical-align:middle;padding:12px 10px;white-space:nowrap';
       h+='<div class="box"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><div><b style="font-size:16px">Destination options from Amazon</b><div class="hint">'+(spd?'Cheapest estimated total (placement fee + UPS) first. The UPS figure is a rough guess from weight and distance, only to compare the options. The real UPS quote comes after you confirm a destination.':'Cheapest estimated total (placement fee + freight) first. Est. pallets and est. freight are our own estimates (weight, size and distance; nothing sent to Amazon), ±25–35%. The real freight quote comes at the end from the floor\'s pallets.')+'</div></div>'
-        +(p.status==='placement'&&(p.placement.some(o=>!o.guess||o.guess.freight===undefined)||nsWantBoxWeights(p))?'<button class="action" onclick="nsGuess('+p.id+')" style="background:#eef2f6;color:#1f2733;font-size:13px;padding:8px 12px">Work out pallets &amp; freight</button>':'')+'</div>'
+        +(p.status==='placement'&&(p.placement.some(o=>!o.guess||o.guess.freight===undefined)||nsWantBoxWeights(p))?'<button class="action" onclick="nsGuess('+p.id+')" style="background:#eef2f6;color:#1f2733;font-size:13px;padding:8px 12px">'+(spd?'Work out the UPS estimate':'Work out pallets &amp; freight')+'</button>':'')+'</div>'
         +'<div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse;box-shadow:none;border-radius:0"><tr>'
           +prodTh('OPTION','left')+prodTh(spd?'EST. WEIGHT':'EST. PALLETS')+prodTh('PLACEMENT FEE')+prodTh(spd?'EST. UPS<br><span style="font-weight:600;color:#8a97a6">rough, by weight and distance</span>':'EST. FREIGHT<br><span style="font-weight:600;color:#8a97a6">±25–35%'+((p.placement[0]||{}).guess&&(p.placement[0].guess.calibratedOn||0)>0?' · learned from '+p.placement[0].guess.calibratedOn+' of your shipments':' · rate table, no freight bills yet')+'</span>')+prodTh('EST. TOTAL<br><span style="font-weight:600;color:#8a97a6">'+(spd?'fee + postage':'fee + freight')+'</span>')+prodTh('')+'</tr>'
         +opts.map((o,i)=>{ const g=o.guess||{}, bg=o._best?'background:#f0faf4;':'';
@@ -1901,8 +1910,8 @@ function nsPlan(id){
     const bad=SH.filter(x=>x.boxCheck&&!x.boxCheck.ok);
     if(bad.length) h+='<div class="box" style="border:3px solid #c0392b;background:#fdecea"><b style="color:#c0392b;font-size:16px">⚠️ Amazon has a different number of boxes than were built</b>'
       +bad.map(x=>'<div style="margin-top:6px;font-size:14px"><b>'+esc(x.fba)+'</b>: '+[x.boxCheck.missing.length?'not at Amazon: box '+x.boxCheck.missing.join(', '):'',x.boxCheck.extra.length?'extra at Amazon: box '+x.boxCheck.extra.join(', '):''].filter(Boolean).join(' · ')+'</div>').join('')
-      +'<div class="hint" style="margin-top:6px">Tell Claude before booking freight.</div></div>';
-    else if(sent) h+='<div class="box" style="border:2px solid #1e8449;background:#f0faf4;font-weight:800;color:#1e8449">✅ Box info sent to Amazon (2D barcode) — Amazon reads each box\'s contents from its label.</div>';
+      +'<div class="hint" style="margin-top:6px">Tell Claude before booking '+(packedFirst?'UPS':'freight')+'.</div></div>';
+    else if(sent) h+='<div class="box" style="border:2px solid #1e8449;background:#f0faf4;font-weight:800;color:#1e8449">✅ '+(packedFirst?'Amazon has the boxes':'Box info sent to Amazon (2D barcode)')+' — Amazon reads each box\'s contents from its label.</div>';
     // 5. Pallets → freight quotes
     // A plan stopped while quoting or booking keeps its steps open (owner 11/7:
     // FBA_INB_0354 left only Retry, which sends the same picks again).
@@ -1914,8 +1923,8 @@ function nsPlan(id){
     if(spd&&SHf.length&&(p.status==='pallets'||p.status==='quotes'||stoppedAt)){
       const today=new Date(Date.now()-7*3600000).toISOString().slice(0,10);
       const ready=(p.freight&&p.freight.readyDate&&p.freight.readyDate>=today)?p.freight.readyDate:today;
-      h+='<div class="box"><b style="font-size:16px">Boxes for UPS</b><div class="hint">The same boxes that were sent to Amazon. Each one gets its own UPS label.</div>'
-        +SHf.map(sh=>'<div style="margin-top:8px;font-size:15px"><b>'+esc(sh.fba||'')+' → '+nsWhere(sh)+'</b> · <b>'+(sh.boxes||0)+'</b> boxes · '+(sh.units||0)+' units'
+      h+='<div class="box"><b style="font-size:16px">Boxes for UPS</b><div class="hint">The boxes Amazon has, nothing to enter. Each one gets its own UPS label.</div>'
+        +SHf.map(sh=>'<div style="margin-top:8px;font-size:15px"><b>'+esc(sh.fba||'')+' → '+nsWhere(sh)+'</b> · <b>'+(sh.boxes||0)+'</b> box'+(sh.boxes===1?'':'es')+' · '+(sh.units||0)+' units'+(sh.boxSizes&&sh.boxSizes.length?' <span class="hint">('+sh.boxSizes.map(b=>b.len+'×'+b.wid+'×'+b.hgt+' in, '+f1(b.weight)+' lb').join(' · ')+')</span>':'')
           +(sh.estimated?' <span style="color:#b45309;font-weight:800">(sent as an estimate: '+sh.estimated.built+' built + '+sh.estimated.planned+' to build)</span>':'')
           +(SHf.length>1?' <label style="font-size:11px;font-weight:900;color:#5a6472;margin-left:8px">READY ON <input class="nsReadySh" data-sid="'+esc(sh.shipmentId)+'" type="date" min="'+today+'" value="'+esc(((p.freight||{}).readyDates||{})[sh.shipmentId]||ready)+'" style="padding:4px"></label>':'')+'</div>').join('')
         +(window._nsSpdProb&&window._nsSpdProb.id===p.id?'<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#fdecea;border:2px solid #c0392b"><b style="color:#c0392b">These boxes are over UPS\'s small-parcel limits (50 lb, 25 in a side):</b><div style="margin-top:4px;font-size:14px">'+window._nsSpdProb.list.map(esc).join('<br>')+'</div><div class="hint" style="margin-top:4px">Repack them lighter, or send this one as freight. If the numbers are wrong (the box was weighed since), get quotes anyway.</div><button class="action" onclick="nsQuote('+p.id+',true)" style="margin-top:8px;background:#5a6472">Get UPS quotes anyway</button></div>':'')
@@ -1965,11 +1974,11 @@ function nsPlan(id){
       }
       if(fx!=='UPS'&&(p.ship_from||{}).liftgate!==false) h+='<div class="box" style="border:2px solid #c0392b;background:#fdecea;font-size:14px;line-height:1.5"><b style="color:#c0392b">🚚 This pickup needs a LIFTGATE truck.</b> Amazon doesn\'t let the app ask for one, so after booking you\'ll call the carrier. Carriers often run liftgate trucks only some days, so the pickup may come a day later — set the ready date a day earlier if you can.</div>';
       const expired=SHf.every(sh=>validQ(sh).length)&&SHf.some(sh=>validQ(sh).every(o=>o.expiration&&new Date(o.expiration)<new Date()));
-      h+='<div class="box"><b style="font-size:16px">'+(fx==='UPS'?'UPS options':'Freight options')+'</b><div class="hint">By pickup day, soonest first: the first 4 days with the best 5 each (Amazon partnered first, then cheapest). Quoted '+new Date(p.freight.at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.</div>'
+      h+='<div class="box"><b style="font-size:16px">'+(fx==='UPS'?'UPS options':'Freight options')+'</b><div class="hint">'+(fx==='UPS'?'Amazon partnered rate first, then cheapest.':'By pickup day, soonest first: the first 4 days with the best 5 each (Amazon partnered first, then cheapest).')+' Quoted '+new Date(p.freight.at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.</div>'
         +(expired?'<div style="margin-top:8px;padding:10px 12px;border-radius:10px;background:#fdecea;border:2px solid #c0392b;color:#c0392b;font-weight:800">⏰ These quotes have expired — Amazon refuses them. Press “Get new quotes” above, then pick and book.</div>':'');
       if(multi) h+='<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#f3f8fd;border:1px solid #cfe0f5"><b>Carrier for all '+SHf.length+' shipments</b> <span class="hint">Amazon books every shipment of a plan with the same carrier (FBA_INB_0354). Totals are each carrier\'s cheapest option per shipment.</span>'
         +(carriers.length?'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+carriers.map(c=>'<button onclick="_nsSel.carrier=\''+jsq(c.name)+'\';_nsSel.sel={};nsPlan('+p.id+')" style="cursor:pointer;padding:8px 14px;border-radius:999px;font-weight:800;border:2px solid '+(S.carrier===c.name?'#008296':'#cfd8e3')+';background:'+(S.carrier===c.name?'#e6f4f6':'#fff')+'">'+esc(c.name||'Carrier')+(c.partnered?' <span style="font-size:11px;color:#008296">· Amazon partnered</span>':'')+' <b>'+$$(c.total)+'</b></button>').join('')+'</div>'
-          :'<div style="margin-top:6px;color:#c0392b;font-weight:800">No carrier quoted every shipment — get new quotes (try another ready day or pallet weights).</div>')+'</div>';
+          :'<div style="margin-top:6px;color:#c0392b;font-weight:800">No carrier quoted every shipment — get new quotes (try another ready day'+(fx==='UPS'?'':' or pallet weights')+').</div>')+'</div>';
       let freight=0, all=true;
       for(const sh of SHf){
         const q=validQ(sh).filter(o=>!multi||o.carrier===S.carrier);
@@ -1982,19 +1991,19 @@ function nsPlan(id){
             +'<input type="radio" name="nsq_'+esc(sh.shipmentId)+'"'+(S.sel[sh.shipmentId]===o.transportationOptionId?' checked':'')+' onchange="_nsSel.sel[\''+sh.shipmentId+'\']=\''+o.transportationOptionId+'\';nsPlan('+p.id+')" style="width:18px;height:18px">'
             +'<div style="flex:1"><b style="font-size:15px">'+esc(o.carrier||'Carrier')+'</b>'+(o.pickup&&nsPickupDay(o.pickup).hours?' <span class="nsPk" style="margin-left:6px;padding:3px 10px;border-radius:999px;background:#fff3d6;color:#0f1111;font-weight:900;font-size:14px">🚚 '+nsPickup(o.pickup)+'</span>':'')+' <span class="hint">'+esc(o.mode.replace('FREIGHT_','').replace(/_/g,' '))+(o.partnered?' · Amazon partnered':' · your own carrier')+(o.expiration?' · quote good until '+new Date(o.expiration).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'')+'</span></div>'
             +'<b style="font-size:18px">'+$$(o.cost)+'</b></label>';
-        const days={}; for(const o of q){ const d=o.pickup?nsPickupDay(o.pickup):{key:'~',label:fx==='UPS'?'by UPS (your usual UPS pickup or drop-off)':'day not given'}; (days[d.key]=days[d.key]||{label:d.label,list:[]}).list.push(o); }
+        const days={}; for(const o of q){ const d=o.pickup?nsPickupDay(o.pickup):{key:'~',label:fx==='UPS'?'with your usual UPS pickup, or drop it off':'day not given'}; (days[d.key]=days[d.key]||{label:d.label,list:[]}).list.push(o); }
         const keys=Object.keys(days).sort(), showAll=window._nsAllDays===p.id, shownKeys=showAll?keys:keys.slice(0,4);
         // With several shipments: this shipment's cheapest per carrier, so the
         // chosen carrier can be judged without scrolling up (owner 11/7: "all I
         // see is Central when before there were multiple options").
         const perCar=multi?carriers.map(c=>'<span style="'+(c.name===S.carrier?'font-weight:900;color:#008296':'')+'">'+esc(c.name||'Carrier')+' '+$$(c.per[sh.shipmentId])+'</span>').join(' · '):'';
-        h+='<div style="margin-top:12px"><b>'+esc(sh.fba||'')+' → '+nsWhere(sh)+'</b>'+(q.length?'':' <span style="color:#c0392b;font-weight:800">no quote came back — change the pallets or date and get new quotes</span>')
+        h+='<div style="margin-top:12px"><b>'+esc(sh.fba||'')+' → '+nsWhere(sh)+'</b>'+(q.length?'':' <span style="color:#c0392b;font-weight:800">no quote came back — change the '+(fx==='UPS'?'date':'pallets or date')+' and get new quotes</span>')
           +(perCar?'<div class="hint" style="margin-top:2px">Cheapest per carrier for this shipment: '+perCar+' — the carrier is picked for the plan as a whole, above.</div>':'');
         for(const k of shownKeys){
           const list=days[k].list.slice().sort((a,b)=>(b.partnered-a.partnered)||((a.cost??1e9)-(b.cost??1e9)));
           let top=showAll?list:list.slice(0,5);
           const picked=list.find(o=>o.transportationOptionId===S.sel[sh.shipmentId]); if(picked&&!top.includes(picked)) top=top.concat(picked);
-          h+='<div style="margin-top:14px;padding:6px 12px;border-radius:8px;background:#fff3d6;font-weight:900;font-size:16px;display:flex;justify-content:space-between;gap:10px"><span>🚚 Pickup '+esc(days[k].label)+'</span><span class="hint" style="font-weight:700">'+(list.length>top.length?'best '+top.length+' of '+list.length:list.length+' option'+(list.length===1?'':'s'))+' · from '+$$(Math.min(...list.map(o=>o.cost??1e9)))+'</span></div>'
+          h+='<div style="margin-top:14px;padding:6px 12px;border-radius:8px;background:#fff3d6;font-weight:900;font-size:16px;display:flex;justify-content:space-between;gap:10px"><span>'+(fx==='UPS'?'📦 '+(k==='~'?'Goes ':'UPS '):'🚚 Pickup ')+esc(days[k].label)+'</span><span class="hint" style="font-weight:700">'+(list.length>top.length?'best '+top.length+' of '+list.length:list.length+' option'+(list.length===1?'':'s'))+' · from '+$$(Math.min(...list.map(o=>o.cost??1e9)))+'</span></div>'
             +top.map(row).join('');
         }
         const hidden=keys.length-shownKeys.length, more=q.length>shownKeys.reduce((n,k)=>n+Math.min(5,days[k].list.length),0);
@@ -2011,8 +2020,8 @@ function nsPlan(id){
     const upsB=p.confirmed&&p.confirmed.mode==='spd';
     if(SHb.length&&p.confirmed) h+='<div class="box" style="border:3px solid #1e8449;background:#f0faf4"><b style="font-size:18px;color:#1e8449">✅ '+(upsB?'UPS':'Freight')+' booked with Amazon'+(SHb.length<SH.length?' — '+SHb.length+' of '+SH.length+' shipments':'')+'</b>'
       +(SHb.length<SH.length?'<div class="hint" style="margin-top:2px">'+SH.filter(x=>!x.booked).map(x=>esc(x.fba)+' → '+nsWhere(x)).join(', ')+' not booked yet.</div>':'')
-      +SHb.map(x=>'<div style="margin-top:6px;font-size:15px"><b style="font-family:monospace">'+esc(x.fba)+'</b> → '+nsWhere(x)+' · '+esc(x.booked.carrier||'carrier')+(x.booked.pickup?' · 🚚 pickup '+nsPickup(x.booked.pickup):'')+' · <b>'+$$(x.booked.cost)+'</b></div>').join('')
-      +(p.confirmed.pickup?'<div style="margin-top:6px;font-size:18px;font-weight:900">🚚 Pickup '+nsPickup(p.confirmed.pickup)+'</div>':'')
+      +SHb.map(x=>'<div style="margin-top:6px;font-size:15px"><b style="font-family:monospace">'+esc(x.fba)+'</b> → '+nsWhere(x)+' · '+esc(x.booked.carrier||'carrier')+(x.booked.pickup?(upsB?' · 📦 UPS ':' · 🚚 pickup ')+nsPickup(x.booked.pickup):'')+' · <b>'+$$(x.booked.cost)+'</b></div>').join('')
+      +(p.confirmed.pickup?'<div style="margin-top:6px;font-size:18px;font-weight:900">'+(upsB?'📦 UPS ':'🚚 Pickup ')+nsPickup(p.confirmed.pickup)+'</div>':'')
       +'<div style="margin-top:6px;font-size:15px">'+(upsB?'UPS':'Freight')+' charged: <b>'+$$(p.confirmed.freight)+'</b> · placement fee (confirmed with the destination): <b>'+$$(p.confirmed.placementFee)+'</b></div>'
       +'<div style="margin-top:6px;font-size:20px;font-weight:900">Total: '+$$((Number(p.confirmed.freight)||0)+(Number(p.confirmed.placementFee)||0))+' <span style="font-size:13px;font-weight:700;color:#5f6675">'+(upsB?'UPS':'freight')+' + placement</span></div>'
       +(p.confirmed.shipments||[]).map(f=>'<div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-family:monospace;font-size:18px">'+esc(f)+'</b>'+openBtn(f)+'<span style="font-size:16px;font-weight:800;color:#0f1111">'+(upsB?'📦 The UPS label for every box is on the shipment':'📄 Bill of lading &amp; pallet labels are on the shipment')+'</span></div>').join('')+'</div>';
@@ -2068,7 +2077,7 @@ function nsPickup(w){
   return s.toLocaleDateString('en-US',{...o,weekday:'short',month:'short',day:'numeric'})+', '+s.toLocaleTimeString('en-US',{...o,hour:'numeric'})+(w.end?'–'+new Date(w.end).toLocaleTimeString('en-US',{...o,hour:'numeric'}):''); }
 const expText=e=>/^\d{6}$/.test(e||'')?e.slice(2,4)+'/'+e.slice(4,6)+'/20'+e.slice(0,2):(e||'');
 function nsPlace(id, optId, fee, where){
-  if(!confirm('Confirm this destination with Amazon?\n\n'+(where||'')+'\nPlacement fee: '+(fee>0?'$'+fee.toFixed(2):'none')+'\n\nAmazon gives the shipment its FBA ID and the floor can start building and labelling. After this the plan can only be cancelled in Seller Central. Freight is booked at the end.')) return;
+  if(!confirm('Confirm this destination with Amazon?\n\n'+(where||'')+'\nPlacement fee: '+(fee>0?'$'+fee.toFixed(2):'none')+'\n\nAmazon gives the shipment its FBA ID and the floor can start building and labelling. After this the plan can only be cancelled in Seller Central. '+((window._nsMode||{})[id]==='spd'?'UPS':'Freight')+' is booked at the end.')) return;
   window._nsPal=null; window._nsSel=null;
   ownerApi('/api/inbound/plans/'+id+'/place',{method:'POST',body:JSON.stringify({placementOptionId:optId, fee})}).then(d=>{ if(!d||d.ok===false) toast((d&&d.error)||'Not confirmed',true); nsPlan(id); });
 }
@@ -2114,12 +2123,14 @@ function nsSendBoxes(id, force, estimate){
 // the plan (ship_mode) so every device and the later steps agree.
 function nsModeBox(p){
   const M=window._nsMode||{}, cur=M[p.id]||'ltl';
+  // Made for UPS and placed: that's settled, so the freight choice shrinks to a link.
+  if(cur==='spd'&&p.placement_confirmed_at&&p.packing&&p.packing.sentAt) return '<div class="box" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><b style="font-size:16px">📦 Going by small parcel (UPS)</b><div class="hint">Pack exactly the '+p.packing.boxes+' box'+(p.packing.boxes===1?'':'es')+' Amazon has, in Shipment Production.</div></div><a href="#" class="hint" onclick="event.preventDefault();nsSetMode('+p.id+',\'ltl\')">send it on a truck instead</a></div>';
   const mb=(k,label,sub)=>'<button onclick="nsSetMode('+p.id+',\''+k+'\')" style="flex:1;min-width:220px;cursor:pointer;text-align:left;padding:12px 14px;border-radius:12px;border:3px solid '+(cur===k?'#008296':'#e2e8f0')+';background:'+(cur===k?'#eaf6f8':'#fff')+'"><div style="font-size:17px;font-weight:900">'+label+'</div><div class="hint" style="margin:2px 0 0">'+sub+'</div></button>';
   return '<div class="box"><b style="font-size:16px">How is it going to Amazon?</b><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">'
     +mb('ltl','🚚 Freight (pallets)','A truck picks up pallets. Best for big shipments.')
     +mb('spd','📦 Small parcel (UPS)','UPS picks up the boxes. Amazon\'s partnered rate, charged to your Amazon account. Each box up to 50 lb, 25 in a side.')
     +'</div>'+(p.placement_confirmed_at&&!(p.packing&&p.packing.sentAt)?'<div class="hint" style="margin-top:6px">This plan was made for freight (boxes sent after the destination), so Amazon allows only freight for it. For UPS, cancel it in Seller Central and create a new plan with 📦 Small parcel picked.</div>':'')
-    +(p.packing&&p.packing.sentAt?'<div class="hint" style="margin-top:6px">Packed first for small parcel: '+p.packing.boxes+(p.packing.mixed?' boxes, the ones you entered,':' boxes planned from the case sizes')+' sent to Amazon. Build exactly those boxes in Shipment Production.</div>':'')
+    +(p.packing&&p.packing.sentAt?'<div class="hint" style="margin-top:6px">Packed first for small parcel: '+p.packing.boxes+(p.packing.mixed?' boxes, the ones you entered,':' boxes planned from the case sizes')+' sent to Amazon. Pack exactly those boxes in Shipment Production.</div>':'')
     +(p.freight&&p.freight.mode&&p.freight.mode!==cur?'<div class="hint" style="margin-top:6px">The quotes below are for '+(p.freight.mode==='spd'?'small parcel':'freight')+'. Get new quotes to switch.</div>':'')+'</div>';
 }
 function nsSetMode(id, k){
@@ -2367,15 +2378,16 @@ function prodBigHtml(){
   const col=st.status==='ok'?'#008296':'#c0392b', next=Math.max(...Object.keys(v.pallets).map(Number),cur)+1;
   const bar=(pct,label)=>'<div style="margin-top:34px"><div style="display:flex;justify-content:space-between;align-items:baseline;font-size:38px;font-weight:900;margin-bottom:14px"><span>'+label+'</span><span style="color:'+(pct>=S.warnPct?'#c0392b':'#1f2733')+'">'+Math.round(pct)+'%</span></div><div style="height:56px;background:#e2e8f0;border-radius:28px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,pct)+'%;background:'+(pct>=S.warnPct?'#c0392b':'#008296')+'"></div></div></div>';
   const totP=v.plan.reduce((n,r)=>n+r.planned,0), totB=v.plan.reduce((n,r)=>n+r.produced,0), pct=totP?Math.min(100,Math.round(totB/totP*100)):0;
-  let h='<div class="box" style="padding:28px 34px;border:6px solid '+col+'">'
+  const upsN=v.boxes.filter(b=>b.status==='closed'&&b.items.length).length;
+  let h='<div class="box" style="padding:28px 34px;border:6px solid '+(v.parcel?'#008296':col)+'">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div style="font-size:26px;font-weight:800;color:#5a6472">'+esc(sh.shipment_id)+(sh.fc?' → '+esc(sh.fc):'')+' · updated '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+'</div>'
     +'<button class="action" onclick="prodBigToggle()" style="font-size:18px;padding:10px 18px;background:#5a6472">✕ Exit big screen</button></div>'
-    +'<div style="font-size:96px;font-weight:900;color:'+col+';line-height:1.05;margin-top:14px">NOW PACKING: PALLET '+cur+'</div>'
+    +(v.parcel?'<div style="font-size:88px;font-weight:900;color:#008296;line-height:1.05;margin-top:14px">📦 UPS: '+upsN+(v.boxesExpected?' OF '+v.boxesExpected:'')+' BOX'+((v.boxesExpected||upsN)===1?'':'ES')+' PACKED</div>':'<div style="font-size:96px;font-weight:900;color:'+col+';line-height:1.05;margin-top:14px">NOW PACKING: PALLET '+cur+'</div>'
     +bar(st.weightPct,f1(st.weight)+' / '+S.limitLb.toLocaleString()+' lb')
-    +bar(st.heightPct,f1(st.height)+' / '+S.maxHeightIn+' in'+(st.measured?'':' (est.)'));
-  if(st.status==='full') h+='<div style="margin-top:30px;padding:24px;border-radius:16px;background:#c0392b;color:#fff;font-size:52px;font-weight:900;text-align:center">⛔ FULL — WRAP IT, START PALLET '+next+'</div>';
+    +bar(st.heightPct,f1(st.height)+' / '+S.maxHeightIn+' in'+(st.measured?'':' (est.)')));
+  if(v.parcel){} else if(st.status==='full') h+='<div style="margin-top:30px;padding:24px;border-radius:16px;background:#c0392b;color:#fff;font-size:52px;font-weight:900;text-align:center">⛔ FULL — WRAP IT, START PALLET '+next+'</div>';
   else if(st.status==='near') h+='<div style="margin-top:30px;padding:24px;border-radius:16px;background:#fdecea;border:5px solid #c0392b;color:#c0392b;font-size:44px;font-weight:900;text-align:center">⚠️ ONLY '+f1(S.limitLb-st.weight)+' LB · ~'+f1(S.maxHeightIn-st.height)+' IN LEFT</div>';
-  if(v.recommend&&v.recommend.length&&st.status!=='full') h+='<div style="margin-top:34px;font-size:34px;font-weight:900">FITS NEXT:</div>'+v.recommend.slice(0,3).map(r=>'<div style="margin-top:10px;font-size:32px;padding:14px 18px;border-radius:12px;background:#f3f6f9">➜ <b>'+r.boxes+' box'+(r.boxes===1?'':'es')+'</b> · '+esc(String(r.name||r.asin).slice(0,60))+(r.finishes?' <b style="color:#1e8449">✓ finishes it</b>':'')+'</div>').join('');
+  if(!v.parcel&&v.recommend&&v.recommend.length&&st.status!=='full') h+='<div style="margin-top:34px;font-size:34px;font-weight:900">FITS NEXT:</div>'+v.recommend.slice(0,3).map(r=>'<div style="margin-top:10px;font-size:32px;padding:14px 18px;border-radius:12px;background:#f3f6f9">➜ <b>'+r.boxes+' box'+(r.boxes===1?'':'es')+'</b> · '+esc(String(r.name||r.asin).slice(0,60))+(r.finishes?' <b style="color:#1e8449">✓ finishes it</b>':'')+'</div>').join('');
   h+='<div style="margin-top:36px"><div style="display:flex;justify-content:space-between;font-size:32px;font-weight:900;margin-bottom:12px"><span>✅ SHIPMENT: '+totB.toLocaleString()+' / '+totP.toLocaleString()+' BUILT</span><span>'+pct+'%</span></div><div style="height:40px;background:#e2e8f0;border-radius:20px;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:linear-gradient(90deg,#1e8449,#27ae60)"></div></div></div></div>';
   return h;
 }
@@ -2391,13 +2403,13 @@ function prodRender(){
   let next='';
   // Box info went to Amazon as an estimate while this was still being built
   // (owner 11/5): the floor has to end at that many boxes.
-  if(v.boxesExpected){ const built=v.boxes.filter(b=>b.status==='closed'&&b.items.length).length;
+  if(v.boxesExpected&&!v.parcel){ const built=v.boxes.filter(b=>b.status==='closed'&&b.items.length).length;
     next+='<div class="box" style="border:3px solid '+(done&&built!==v.boxesExpected?'#c0392b':'#b45309')+';background:#fff8ec;text-align:center;padding:14px"><div style="font-family:Montserrat,sans-serif;font-size:20px;font-weight:900;color:'+(done&&built!==v.boxesExpected?'#c0392b':'#b45309')+'">📦 AMAZON WAS TOLD '+v.boxesExpected+' BOXES'+(done?' — '+built+' BUILT'+(built===v.boxesExpected?' ✓':' ⚠ DIFFERENT'):' — '+built+' BUILT SO FAR')+'</div>'
       +'<div style="font-size:14px;margin-top:4px">'+(done?(built===v.boxesExpected?'Matches what Amazon expects.':'Amazon expects '+v.boxesExpected+' boxes on this shipment; it can\'t be changed now. Check the pallets before the pickup and tell Amazon in Seller Central if a box is missing.'):'This shipment\'s box info was sent to Amazon as an estimate (full cases). Build the rest as full cases so it ends at '+v.boxesExpected+' boxes.')+'</div></div>'; }
   if(done&&planRow&&v.planStage==='booked'&&v.liftgate&&!v.liftgate.ok) next=nsLiftgateBox(planRow, null, [{carrier:v.liftgate.carrier, fba:sh.shipment_id}], true);
   if(done&&planRow&&v.planStage==='booked'&&v.parcel) next+='<div class="box" style="border:3px solid #1e8449;background:#f0faf4;text-align:center;padding:22px">'
     +'<div style="font-family:Montserrat,sans-serif;font-size:24px;font-weight:900;color:#0f1111">✅ UPS BOOKED — LAST STEP</div>'
-    +'<div style="font-size:16px;margin-top:6px">Print the UPS labels and put one on each box, next to its box label. UPS picks the boxes up.</div>'
+    +'<div style="font-size:16px;margin-top:6px">Print the UPS labels and put one on each box, next to its box label. Then hand the boxes to UPS.</div>'
     +'<button class="action amzbeige" onclick="prodPaper(\'boxes\')" style="margin-top:14px;font-size:18px;padding:14px 28px">📦 UPS LABELS FOR EVERY BOX</button></div>';
   else if(done&&planRow&&v.planStage==='booked') next+='<div class="box" style="border:3px solid #1e8449;background:#f0faf4;text-align:center;padding:22px">'
     +'<div style="font-family:Montserrat,sans-serif;font-size:24px;font-weight:900;color:#0f1111">✅ FREIGHT BOOKED — LAST STEP</div>'
@@ -2406,6 +2418,10 @@ function prodRender(){
     +'<button class="action amzbeige" onclick="prodPaper(\'bol\')" style="font-size:18px;padding:14px 28px">📄 BILL OF LADING</button>'
     +'<button class="action amzbeige" onclick="prodPalletLabels()" style="font-size:18px;padding:14px 28px">🏷️ PALLET LABELS</button></div>'
     +'<div style="margin-top:8px"><a href="#" onclick="event.preventDefault();prodPaper(\'pallet\')" class="hint">or Amazon\'s own pallet labels</a></div></div>';
+  else if(done&&planRow&&v.parcel) next='<div class="box" style="border:3px solid #ff9900;background:#fff8ec;text-align:center;padding:22px">'
+    +'<div style="font-family:Montserrat,sans-serif;font-size:24px;font-weight:900;color:#0f1111">✅ BOXES PACKED — NEXT STEP: UPS</div>'
+    +'<div style="font-size:16px;margin-top:6px">Get the UPS quote and book it on the shipment\'s main page, then print the UPS labels here. Nothing is charged until you book.</div>'
+    +'<button class="action gold" onclick="_prod=null;nsPlan('+Number(planRow)+')" style="margin-top:14px;font-size:19px;padding:15px 34px">📦 Go to UPS quote →</button></div>';
   else if(done&&planRow&&v.planStage==='freight') next='<div class="box" style="border:3px solid #ff9900;background:#fff8ec;text-align:center;padding:22px">'
     +'<div style="font-family:Montserrat,sans-serif;font-size:24px;font-weight:900;color:#0f1111">✅ BOX INFO SENT — NEXT STEP</div>'
     +'<div style="font-size:16px;margin-top:6px">Pick freight or small parcel (UPS), get quotes and book on the shipment\'s main page. Nothing is charged until you book.</div>'
@@ -2423,11 +2439,11 @@ function prodRender(){
     +'<div style="display:flex;gap:6px;flex-wrap:wrap">'+(done?'':'<button class="action" id="prodRefreshBtn" onclick="prodStart(true)" style="padding:6px 12px;font-size:12px;background:#2563a8">↻ Refresh from Amazon</button>')
     +'<button class="action" onclick="prodBigToggle()" style="padding:6px 12px;font-size:12px;background:#0d4450">📺 Big screen</button>'
     // A UPS (small parcel) shipment has box labels instead of pallet paperwork.
-    +(v.parcel?'<button class="action amzbeige" onclick="prodPaper(\'boxes\')" style="padding:6px 12px;font-size:12px">📦 UPS LABELS</button>'
+    +(v.parcel?(v.planStage==='booked'?'<button class="action amzbeige" onclick="prodPaper(\'boxes\')" style="padding:6px 12px;font-size:12px">📦 UPS LABELS</button>':'')
     :'<button class="action amzbeige" onclick="prodPalletLabels()" style="padding:6px 12px;font-size:12px">🏷️ PALLET LABELS</button>'
     +'<button class="action amzbeige" onclick="prodPaper(\'pallet\')" style="padding:6px 12px;font-size:12px" title="Amazon\'s own pallet label PDF">📄 Amazon\'s pallet labels</button>'
     +'<button class="action amzbeige" onclick="prodPaper(\'bol\')" style="padding:6px 12px;font-size:12px">📄 BILL OF LADING</button>')
-    +'<button class="action" onclick="prodSettings()" style="padding:6px 12px;font-size:12px;background:#5a6472">⚙ Pallet limits</button>'
+    +(v.parcel?'':'<button class="action" onclick="prodSettings()" style="padding:6px 12px;font-size:12px;background:#5a6472">⚙ Pallet limits</button>')
     +'<button class="action" onclick="_prod=null;prodOpen()" style="padding:6px 12px;font-size:12px;background:#5a6472">Switch shipment</button>'
     +'<button class="action" onclick="prodDelete()" style="padding:6px 12px;font-size:12px;background:#fdecea;color:#c0392b">🗑 Delete</button></div></div>';
   h+=next;
@@ -2441,7 +2457,10 @@ function prodRender(){
   // Pallet banner
   const pn=Object.keys(v.pallets).map(Number).sort((a,b)=>a-b);
   const bar=(pct,label)=>'<div style="margin-top:22px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:15px;font-weight:800;margin-bottom:10px"><span>'+label+'</span><span style="font-size:18px;color:'+(pct>=S.warnPct?'#c0392b':'#1f2733')+'">'+Math.round(pct)+'%</span></div><div style="height:20px;background:#eef2f6;border-radius:10px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,pct)+'%;background:'+(pct>=S.warnPct?'#c0392b':'#008296')+'"></div></div></div>';
-  h+='<div class="box" style="border:3px solid '+col+'"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">'
+  const mixing=prodMixing(), openMix=v.boxes.find(b=>b.status==='open'), mixN=openMix?openMix.box_no:v.nextBoxNo;
+  const closedN=v.boxes.filter(b=>b.status==='closed'&&b.items.length).length;
+  if(v.parcel) h+=prodParcelHtml(done, closedN);
+  else { h+='<div class="box" style="border:3px solid '+col+'"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">'
     +'<div style="font-size:30px;font-weight:900;color:'+col+'">NOW PACKING: PALLET '+cur+'</div>'
     +'<div style="display:flex;gap:6px;flex-wrap:wrap">'+pn.map(n=>'<button class="action" onclick="prodPallet('+n+')" style="padding:6px 12px;font-size:13px;background:'+(n===cur?col:'#eef2f6')+';color:'+(n===cur?'#fff':'#1f2733')+'">Pallet '+n+'</button>').join('')
     +(done?'':'<button class="action" onclick="prodPallet('+(Math.max(...pn,cur)+1)+')" style="padding:6px 12px;font-size:13px;background:#0d4450">+ Start pallet '+(Math.max(...pn,cur)+1)+'</button>')+'</div></div>'
@@ -2453,10 +2472,11 @@ function prodRender(){
     +(done?'':'<div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap"><span class="hint">Measured height of pallet '+cur+' (optional, beats the estimate):</span><input id="prodMeasH" type="number" min="1" step="0.5" value="'+(st.measuredAt?st.measuredAt.h:'')+'" style="width:80px;padding:6px"> in <button class="action" onclick="prodMeasure()" style="padding:5px 10px;font-size:12px;background:#5a6472">Save</button></div>');
   if(v.recommend&&v.recommend.length&&!done) h+='<div style="margin-top:10px"><b>Fits next on pallet '+cur+':</b>'+v.recommend.slice(0,5).map(r=>'<div style="padding:5px 0;border-top:1px solid #eef2f6;cursor:pointer" onclick="prodPick(\''+esc(r.asin)+'\','+r.boxes+')">➜ <b>'+r.boxes+' box'+(r.boxes===1?'':'es')+'</b> of '+esc(String(r.name||r.asin).slice(0,60))+' <span class="hint">('+r.units+' units, '+f1(r.lb)+' lb)</span> '+(r.finishes?'<b style="color:#1e8449">finishes it ✓</b>':'<span class="hint">'+r.boxesLeft+' boxes still to make · limited by '+r.limitedBy+'</span>')+'</div>').join('')+'</div>';
   else if(!done&&v.plan.some(r=>r.left>0)) h+='<div class="hint" style="margin-top:8px">Suggestions show once products have a case qty, box size and weight on file (they\'re saved the first time you make boxes).</div>';
-  h+='</div>';
+  h+='</div>'; }
   // Produce
+  let build='';
   if(!done){
-    const P=_prod.sel;
+    const P=_prod.sel, h0=h; h='';
     h+='<div class="box" style="border:2px solid #008296"><div style="font-weight:900;font-size:20px">📦 BUILD BOXES</div>'
       +'<div style="display:flex;gap:8px;margin-top:8px"><input id="prodScan" placeholder="Scan or type FNSKU / UPC / ASIN → Enter" autocomplete="off" style="flex:1;font-size:18px;padding:12px" onkeydown="if(event.key===\'Enter\'){event.preventDefault();prodScan(this.value);}"></div>';
     if(P){
@@ -2474,8 +2494,8 @@ function prodRender(){
         +'<div style="flex:1;min-width:280px;display:flex;flex-direction:column;gap:10px">'
         +'<div style="font-size:20px;font-weight:800;line-height:1.3;color:#002f36">'+esc(P.name||P.asin)+'</div>'
         +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
-          +'<span style="background:#002f36;color:#fff;border-radius:8px;padding:6px 12px;font-size:13px;font-weight:800">FNSKU <span style="font-family:monospace;font-size:18px;margin-left:4px">'+esc(P.fnsku||'none on file')+'</span></span>'
-          +'<span style="background:#fff;color:#002f36;border:2px solid #002f36;border-radius:8px;padding:4px 12px;font-size:13px;font-weight:800">ASIN <span style="font-family:monospace;font-size:18px;margin-left:4px">'+esc(P.asin)+'</span></span></div>'
+          +'<span onclick="prodCopy(event,\''+jsq(P.fnsku||'')+'\',\'FNSKU\')" title="Tap to copy" style="cursor:copy;background:#002f36;color:#fff;border-radius:8px;padding:6px 12px;font-size:13px;font-weight:800">FNSKU <span style="font-family:monospace;font-size:18px;margin-left:4px">'+esc(P.fnsku||'none on file')+'</span></span>'
+          +'<span onclick="prodCopy(event,\''+jsq(P.asin)+'\',\'ASIN\')" title="Tap to copy" style="cursor:copy;background:#fff;color:#002f36;border:2px solid #002f36;border-radius:8px;padding:4px 12px;font-size:13px;font-weight:800">ASIN <span style="font-family:monospace;font-size:18px;margin-left:4px">'+esc(P.asin)+'</span></span></div>'
         +(row?'<div style="display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:10px">'
             +tile('SHIPMENT QTY',row.planned)+tile('✅ BUILT',row.produced,'#1e8449')+tile('QTY LEFT',row.left||'✓',row.left?'#c0392b':'#1e8449')
             +tile('BOXES LEFT',!row.left?'✓':per0?prodBoxSplit(row.left,per0).big:'—',row.left?'#c0392b':'#1e8449',!row.left?'done':per0?prodBoxSplit(row.left,per0).sub:'enter units per box','prodBxLeft')+'</div>'
@@ -2492,6 +2512,10 @@ function prodRender(){
         +'<button class="action" id="prodMakeBtn" onclick="prodMake()" style="width:100%;margin-top:8px;font-size:18px;padding:14px;background:#008296">Create boxes &amp; print labels</button>';
     }
     h+='</div>';
+    build=h; h=h0;
+    // Packed by hand (products mixed): the list and the mixed box do the work, this is the exception.
+    if(v.parcelMixed) build=P?build:'<details class="box"><summary style="cursor:pointer;font-weight:800">Build boxes of one product instead</summary>'+build+'</details>';
+    else h+=build;
   }
   // Plan
   if(v.plan.length){
@@ -2504,30 +2528,36 @@ function prodRender(){
     const selA=_prod.sel&&_prod.sel.asin;
     // The row picked for Build Boxes gets a heavy outline so it's obvious which product is up.
     const selTd=(i,last)=>'border-top:3px solid #008296;border-bottom:3px solid #008296;'+(i===0?'border-left:3px solid #008296;':'')+(last?'border-right:3px solid #008296;':'');
-    const cell=(r,i,html,al,extra)=>prodTd(html,al,(r.asin&&r.asin===selA?selTd(i,i===8):'')+(extra||''));
+    const lite=v.parcelMixed, addCol=mixing&&!done&&v.plan.some(r=>r.left>0);   // hand-packed boxes have no "units per box": those columns go
+    const lastI=8+(addCol?1:0);
+    const cell=(r,i,html,al,extra)=>prodTd(html,al,(r.asin&&r.asin===selA?selTd(i,i===lastI):'')+(extra||''));
+    const inOpen=a=>((openMix&&openMix.items.find(i=>i.asin===a))||{}).qty||0;
+    const cp=(t,what)=>t?'<span onclick="prodCopy(event,\''+jsq(t)+'\',\''+what+'\')" title="Tap to copy" style="cursor:copy;border-bottom:1px dashed #8a97a6">'+esc(t)+'</span>':'';
     const pctAll=totP?Math.min(100,Math.round(totB/totP*100)):0;
     h+='<div class="box" style="overflow-x:auto"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><b style="font-size:18px">Amazon shipment: '+totP.toLocaleString()+' units</b>'
       +'<div style="flex:1;min-width:220px;max-width:420px"><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:#5a6472;margin-bottom:4px"><span>✅ '+totB.toLocaleString()+' built</span><span>'+pctAll+'%</span></div><div style="height:12px;background:#dfe7ef;border-radius:6px;overflow:hidden"><div style="height:100%;width:'+pctAll+'%;background:linear-gradient(90deg,#1e8449,#27ae60)"></div></div></div></div>'
-      +'<table style="width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px;box-shadow:none;border-radius:0"><tr>'+prodTh('PRODUCT','left')+prodTh('FNSKU','left')+prodTh('SHIPMENT QTY')+prodTh('✅ BUILT')+prodTh('QTY LEFT')+prodTh('BOXES LEFT')+prodTh('UNITS PER BOX')+prodTh('BOX SIZE')+prodTh('UNIT LB')+'</tr>'
+      +'<table style="width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px;box-shadow:none;border-radius:0"><tr>'+prodTh('PRODUCT','left')+prodTh('FNSKU / ASIN','left')+prodTh('SHIPMENT QTY')+prodTh('✅ BUILT')+prodTh('QTY LEFT')+(lite?'':prodTh('BOXES LEFT')+prodTh('UNITS PER BOX')+prodTh('BOX SIZE'))+prodTh('UNIT LB')+(addCol?prodTh('ADD TO BOX '+mixN):'')+'</tr>'
       // Still to build on top, built at the bottom (a product packed but not in the shipment above all: it's a mistake).
-      +v.plan.map((r,i)=>[r,i]).sort((a,b)=>((a[0].notInShipment?0:a[0].left>0?1:2)-(b[0].notInShipment?0:b[0].left>0?1:2))||a[1]-b[1]).map(x=>x[0]).map(r=>'<tr style="'+(r.asin&&r.asin===selA?'background:#e3f4f4':r.notInShipment?'background:#f8d7d7':r.left===0?'background:#eaf7ee':'background:#fdeeee')+';cursor:pointer" onclick="'+(r.asin&&!done?'prodPick(\''+esc(r.asin)+'\')':'')+'">'
+      +v.plan.map((r,i)=>[r,i]).sort((a,b)=>((a[0].notInShipment?0:a[0].left>0?1:2)-(b[0].notInShipment?0:b[0].left>0?1:2))||a[1]-b[1]).map(x=>x[0]).map(r=>'<tr style="'+(r.asin&&r.asin===selA?'background:#e3f4f4':r.notInShipment?'background:#f8d7d7':r.left===0?'background:#eaf7ee':'background:#fdeeee')+';cursor:pointer" onclick="'+(r.asin&&!done?(addCol&&!r.notInShipment?'prodMixAdd(\''+esc(r.asin)+'\')':'prodPick(\''+esc(r.asin)+'\')'):'')+'">'
         +cell(r,0,(r.asin&&r.asin===selA?'<b style="color:#008296">▶ </b>':'')+esc(String(r.name||''))+(r.isDuo?' <span style="background:#e8b4b4;color:#8a1f1f;border-radius:5px;padding:1px 6px;font-size:10.5px;font-weight:900">DUO</span>':'')+(r.notInShipment?' <b style="color:#c0392b">NOT IN SHIPMENT</b>':'')+(!r.known?' <b style="color:#c0392b">not in the app\'s catalog</b>':''),'left','min-width:260px;line-height:1.3')
-        +cell(r,1,esc(r.fnsku||''),'left','font-family:monospace;font-weight:700;white-space:nowrap')
+        +cell(r,1,cp(r.fnsku,'FNSKU')+(r.asin?'<div style="margin-top:3px;font-weight:600;color:#5a6472">'+cp(r.asin,'ASIN')+'</div>':''),'left','font-family:monospace;font-weight:700;white-space:nowrap')
         +cell(r,2,r.planned)
         +cell(r,3,r.produced,'center','font-weight:800;color:'+(r.produced?'#1e8449':'#1f2733'))
         +cell(r,4,(r.left||'✓')+(r.over?' <span style="color:#c0392b">+'+r.over+' over</span>':''),'center','font-weight:800;color:'+(r.left?'#c0392b':'#1e8449'))
-        +cell(r,5,bxLeft(r),'center','font-weight:800;color:'+(r.left?'#c0392b':'#1e8449'))
-        +cell(r,6,r.caseQty>0?r.caseQty:'<span style="color:#8a97a6" title="Not saved yet: the usual '+(r.isDuo?'6 duos':'12 bottles')+' per case. Building its first box saves the real count.">'+prodPerBox(r)+'</span>')+cell(r,7,r.len?r.len+'×'+r.wid+'×'+r.hgt:'—','center','white-space:nowrap')+cell(r,8,r.unitWeight||'—')+'</tr>').join('')
+        +(lite?'':cell(r,5,bxLeft(r),'center','font-weight:800;color:'+(r.left?'#c0392b':'#1e8449'))
+        +cell(r,6,r.caseQty>0?r.caseQty:'<span style="color:#8a97a6" title="Not saved yet: the usual '+(r.isDuo?'6 duos':'12 bottles')+' per case. Building its first box saves the real count.">'+prodPerBox(r)+'</span>')+cell(r,7,r.len?r.len+'×'+r.wid+'×'+r.hgt:'—','center','white-space:nowrap'))+cell(r,8,r.unitWeight||'—')
+        +(addCol?cell(r,9,r.notInShipment||!r.asin?'—':(q=>(inOpen(r.asin)?'<div style="color:#1e8449;font-weight:900">✓ '+inOpen(r.asin)+' in box '+mixN+'</div>':'')+(q>0?'<span class="action" style="display:inline-block;background:#008296;padding:8px 14px;font-size:14px;white-space:nowrap">+ Add '+q+'</span>':inOpen(r.asin)?'':'<span style="color:#1e8449;font-weight:800">done</span>'))(r.left-inOpen(r.asin)),'center','white-space:nowrap'):'')+'</tr>').join('')
       +'<tr style="background:#f6f8fa">'+prodTd('<b style="font-size:15px">TOTAL</b>','left','border-top:2px solid #1f2733')+prodTd('','left','border-top:2px solid #1f2733')
         +prodTd('<b style="font-size:16px">'+totP.toLocaleString()+'</b>','center','border-top:2px solid #1f2733')
         +prodTd('<b style="font-size:16px;color:#1e8449">'+totB.toLocaleString()+'</b>','center','border-top:2px solid #1f2733')
         +prodTd('<b style="font-size:16px;color:'+(totL?'#c0392b':'#1e8449')+'">'+(totL?totL.toLocaleString():'✓')+'</b>','center','border-top:2px solid #1f2733')
-        +prodTd('<b style="font-size:16px;color:'+(totL?'#c0392b':'#1e8449')+'">'+(totL?totBx.toLocaleString()+' box'+(totBx===1?'':'es'):'✓')+'</b>','center','border-top:2px solid #1f2733')
-        +prodTd('','center','border-top:2px solid #1f2733')+prodTd('','center','border-top:2px solid #1f2733')+prodTd('','center','border-top:2px solid #1f2733')+'</tr>'
+        +(lite?'':prodTd('<b style="font-size:16px;color:'+(totL?'#c0392b':'#1e8449')+'">'+(totL?totBx.toLocaleString()+' box'+(totBx===1?'':'es'):'✓')+'</b>','center','border-top:2px solid #1f2733')
+        +prodTd('','center','border-top:2px solid #1f2733')+prodTd('','center','border-top:2px solid #1f2733'))+prodTd('','center','border-top:2px solid #1f2733')+(addCol?prodTd('','center','border-top:2px solid #1f2733'):'')+'</tr>'
       +'</table></div>';
   }
   // Mixed box (not for shipments created from the app: Amazon already has their box plan)
   if(!done&&!sh.amz_boxes) h+=prodMixedHtml();
+  if(!done&&v.parcelMixed) h+=build;
   if(sh.amz_boxes&&!done) h+='<div class="box hint" style="font-size:13px">📋 Created from the app: Amazon already has this shipment\'s box plan, so each "Create boxes" takes the box numbers Amazon gave that product (it refuses boxes that aren\'t in the plan).</div>';
   // Boxes by pallet
   const closed=v.boxes.filter(b=>b.status==='closed'&&b.items.length);
@@ -2535,25 +2565,25 @@ function prodRender(){
     // Only the pallet being packed starts open; the rest fold to one line
     // (8-12 pallets is a lot of scrolling). Tap a pallet to open or close it.
     if(_prod.openFor!==sid+'#'+cur){ _prod.openFor=sid+'#'+cur; _prod.openPallets=[cur]; }
-    const shown=pn.filter(n=>closed.some(b=>(b.pallet_no||1)===n));
+    const shown=v.parcel?[0]:pn.filter(n=>closed.some(b=>(b.pallet_no||1)===n));   // UPS boxes are one list
     h+='<div class="box" style="overflow-x:auto"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:18px">Boxes ('+closed.length+')</b>'
       +(shown.length>1?'<div style="display:flex;gap:6px"><button class="action" onclick="_prod.openPallets='+JSON.stringify(shown)+';prodRender()" style="padding:5px 10px;font-size:12px;background:#eef2f6;color:#1f2733">Open all</button><button class="action" onclick="_prod.openPallets=[];prodRender()" style="padding:5px 10px;font-size:12px;background:#eef2f6;color:#1f2733">Close all</button></div>':'')+'</div>';
     for(const n of shown){
-      const bx=closed.filter(b=>(b.pallet_no||1)===n), p=v.pallets[n], open=_prod.openPallets.includes(n), pc=p.status==='ok'?'#0d4450':'#c0392b';
-      h+='<div onclick="prodTogglePallet('+n+')" style="margin-top:12px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:10px;cursor:pointer;user-select:none;background:'+(open?'#002f36':'#f3f6f9')+';color:'+(open?'#fff':pc)+';border:2px solid '+(p.status==='ok'?(open?'#002f36':'#dfe7ef'):'#c0392b')+'">'
+      const bx=closed.filter(b=>v.parcel||(b.pallet_no||1)===n), p=v.pallets[n]||{status:'ok'}, open=v.parcel||_prod.openPallets.includes(n), pc=p.status==='ok'?'#0d4450':'#c0392b';
+      if(!v.parcel) h+='<div onclick="prodTogglePallet('+n+')" style="margin-top:12px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:10px;cursor:pointer;user-select:none;background:'+(open?'#002f36':'#f3f6f9')+';color:'+(open?'#fff':pc)+';border:2px solid '+(p.status==='ok'?(open?'#002f36':'#dfe7ef'):'#c0392b')+'">'
         +'<span style="font-size:14px;width:14px">'+(open?'▼':'▶')+'</span><span style="font-weight:900;font-size:17px">PALLET '+n+'</span>'
         +(n===cur?'<span style="background:#008296;color:#fff;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:900">PACKING NOW</span>':'')
         +(p.status!=='ok'?'<span style="background:#c0392b;color:#fff;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:900">'+(p.status==='full'?'⛔ FULL':'⚠️ NEAR LIMIT')+'</span>':'')
         +'<span style="margin-left:auto;font-weight:800;font-size:14px">'+bx.length+' boxes · '+bx.reduce((t,b)=>t+b.units,0)+' units · '+f1(p.weight)+' lb · ~'+f1(p.height)+' in</span></div>';
       if(!open) continue;
-      h+='<table style="width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px;box-shadow:none;border-radius:0"><tr>'+prodTh('BOX #')+prodTh('PRODUCT','left')+prodTh('FNSKU','left')+prodTh('UNITS')+prodTh('PRODUCT WEIGHT')+prodTh('BOX SIZE (IN)')+prodTh('REPRINT BOX')+'</tr>'
+      h+='<table style="width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px;box-shadow:none;border-radius:0"><tr>'+prodTh('BOX #')+prodTh('PRODUCT','left')+prodTh('FNSKU','left')+prodTh('UNITS')+prodTh(v.parcel?'WEIGHT':'PRODUCT WEIGHT')+prodTh('BOX SIZE (IN)')+prodTh('REPRINT BOX')+'</tr>'
         +bx.sort((x,y)=>x.box_no-y.box_no).map(b=>'<tr data-bx-asins="'+esc(b.items.map(i=>i.asin).join(' '))+'"'+(_prod.hilite&&b.items.some(i=>i.asin===_prod.hilite)?' style="background:#e9f7ec;outline:2px solid #1e8449"':'')+'>'+prodTd(b.box_no,'center','font-weight:900;font-size:16px')
           +prodTd(b.items.map(i=>esc(String(i.name||i.asin))).join('<br>'),'left','min-width:240px;line-height:1.3')
           +prodTd(b.items.map(i=>esc(i.fnsku||'')).join('<br>'),'left','font-family:monospace;font-weight:700;white-space:nowrap')
           +prodTd(b.items.map(i=>i.qty).join('<br>'),'center','font-weight:800')
           +prodTd(b.weight_lb!=null?b.weight_lb+' lb':'—','center','white-space:nowrap')+prodTd(b.len?b.len+'×'+b.wid+'×'+b.hgt:'','center','white-space:nowrap')
           +prodTd('<button class="action" onclick="prodPrint(['+b.box_no+'])" style="padding:5px 10px;font-size:12px;background:#0d4450">🖨 Reprint</button>'
-            +(done?'':' <button class="action" onclick="prodMove('+b.box_no+')" style="padding:5px 9px;font-size:12px;background:#eef2f6;color:#1f2733">Move</button> <button class="action" onclick="prodVoid('+b.box_no+')" style="padding:5px 9px;font-size:12px;background:#fdecea;color:#c0392b">Void</button>'),'center','white-space:nowrap')+'</tr>').join('')+'</table>';
+            +(done?'':(v.parcel?'':' <button class="action" onclick="prodMove('+b.box_no+')" style="padding:5px 9px;font-size:12px;background:#eef2f6;color:#1f2733">Move</button>')+' <button class="action" onclick="prodVoid('+b.box_no+')" style="padding:5px 9px;font-size:12px;background:#fdecea;color:#c0392b">Void</button>'),'center','white-space:nowrap')+'</tr>').join('')+'</table>';
     }
     h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="action" onclick="prodPrint(null)" style="background:#0d4450">🖨 Reprint all labels</button>'
       +'<button class="action" onclick="prodCopyBoxes()" style="background:#5a6472">📋 Copy box list</button>'
@@ -2562,7 +2592,7 @@ function prodRender(){
     // included, rounded up) and height (48 × 40 footprint).
     const pl=pn.filter(n=>closed.some(b=>(b.pallet_no||1)===n)).map(n=>{ const p=v.pallets[n];
       return {n, lb:Math.ceil(p.weight), h:Math.ceil(p.height*2)/2, measured:p.measured, boxes:closed.filter(b=>(b.pallet_no||1)===n).length}; });
-    _prod.palletLines=pl.map(x=>'PALLET #'+x.n+' - '+x.lb.toLocaleString()+' LBS - '+x.h+'"');
+    if(!v.parcel){ _prod.palletLines=pl.map(x=>'PALLET #'+x.n+' - '+x.lb.toLocaleString()+' LBS - '+x.h+'"');
     h+='<div class="box" style="border:2px solid #0d4450"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div style="font-weight:900;font-size:20px">🧾 PALLETS FOR AMAZON</div>'
       +'<button class="action" onclick="copyText(_prod.palletLines.join(\'\\n\'))" style="padding:6px 12px;font-size:12px;background:#5a6472">📋 Copy</button></div>'
       +'<div class="hint" style="margin-top:4px">What Send to Amazon asks for. Weight includes the pallet, cardboard and bags, rounded up. Every pallet is 48 × 40 in.</div>'
@@ -2571,11 +2601,11 @@ function prodRender(){
         +prodTd(x.h+'"','center','font-size:22px;font-weight:900')+prodTd(x.boxes,'center','font-size:20px;font-weight:800')
         +prodTd(x.measured?'✅ height measured':'⚠️ height ESTIMATED — tape-measure it and enter it above','left','font-size:13px;font-weight:700;color:'+(x.measured?'#1e8449':'#c0392b'))+'</tr>').join('')
       +'</table>'
-      +'</div>';
+      +'</div>'; }
   }
   el.innerHTML=h;
   if(_prod.sel) prodPreview();
-  const sc=document.getElementById('prodScan'); if(sc&&!_prod.sel) sc.focus();
+  const sc=document.getElementById(mixing?'mixScan':'prodScan'); if(sc&&!_prod.sel) sc.focus({preventScroll:mixing});
 }
 // [1,2,3,5,7,8] → "1–3, 5, 7–8"
 function prodRanges(nums){
@@ -2634,7 +2664,7 @@ function prodPreview(){
   if(full){
     const mine=v.boxes.filter(b=>b.status==='closed'&&b.items.some(i=>i.asin===P.asin)), byPal={};
     for(const b of mine) (byPal[b.pallet_no||1]=byPal[b.pallet_no||1]||[]).push(b.box_no);
-    const where=Object.keys(byPal).map(Number).sort((a,b)=>a-b).map(n=>'<b>Pallet '+n+'</b>: box'+(byPal[n].length===1?' ':'es ')+prodRanges(byPal[n])).join(' · ');
+    const where=Object.keys(byPal).map(Number).sort((a,b)=>a-b).map(n=>(v.parcel?'Box':'<b>Pallet '+n+'</b>: box')+(byPal[n].length===1?' ':'es ')+prodRanges(byPal[n])).join(' · ');
     el.innerHTML='<div style="margin-top:8px;padding:14px 16px;border-radius:10px;background:#e9f7ec;border:2px solid #1e8449;color:#14532d">'
       +'<div style="font-size:20px;font-weight:900">✅ FULLY PACKED · all '+row.planned.toLocaleString()+' built</div>'
       +(where?'<div style="margin-top:6px;font-size:14px">'+where+'</div>':'')
@@ -2645,13 +2675,16 @@ function prodPreview(){
   if(!(f.per>0&&f.count>0&&f.w>0&&f.L>0&&f.W>0&&f.H>0)){ el.innerHTML='<span class="hint">Fill in units per box, boxes, unit weight and box size — they\'re saved for next time.</span>'; return; }
   const bw=Math.round(f.w*f.per*100)/100, fit=prodFit(st,{weight_lb:bw,units:f.per,len:f.L,wid:f.W,hgt:f.H},S);
   const wAfter=(st.boxes?st.weight:S.palletLb)+fit.packed*f.count, hAfter=fit.hAfter(f.count);
-  let t='<b>'+f.count+' box'+(f.count===1?'':'es')+' × '+f.per+' = '+(f.count*f.per)+' units</b> · '+bw+' lb of product per box · pallet '+v.currentPallet+' after: <b>'+f1(wAfter)+' / '+S.limitLb+' lb</b>, ~<b>'+f1(hAfter)+' / '+S.maxHeightIn+' in</b>';
-  if(f.count>fit.n) t+=prodWarn('⛔ ONLY '+fit.n+' FIT ON PALLET '+v.currentPallet+' ('+fit.limitedBy+' limit). You\'ll be asked where the rest go.',true);
+  let t='<b>'+f.count+' box'+(f.count===1?'':'es')+' × '+f.per+' = '+(f.count*f.per)+' units</b> · '+bw+' lb of product per box'+(v.parcel?'':' · pallet '+v.currentPallet+' after: <b>'+f1(wAfter)+' / '+S.limitLb+' lb</b>, ~<b>'+f1(hAfter)+' / '+S.maxHeightIn+' in</b>');
+  const upsOver=v.parcel&&(fit.packed>50||Math.max(f.L,f.W,f.H)>25), many=!v.parcel&&f.count>fit.n;
+  if(upsOver) t+=prodWarn('⛔ OVER UPS\'S LIMITS: a box can be up to 50 lb and 25 in on a side.',true);
+  else if(v.parcel){}
+  else if(f.count>fit.n) t+=prodWarn('⛔ ONLY '+fit.n+' FIT ON PALLET '+v.currentPallet+' ('+fit.limitedBy+' limit). You\'ll be asked where the rest go.',true);
   else if(wAfter/S.limitLb*100>=S.warnPct||hAfter/S.maxHeightIn*100>=S.warnPct) t+=prodWarn('⚠️ PALLET '+v.currentPallet+' WILL BE NEAR ITS LIMIT after these.');
   if(row&&f.count*f.per>row.left) t+=prodWarn('⛔ THAT\'S '+(f.count*f.per-row.left)+' MORE THAN THE SHIPMENT NEEDS (only '+row.left+' remaining). You\'ll have to confirm.',true);
   if(f.exp&&!/^\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}$|^\d{4}-\d{1,2}-\d{1,2}$/.test(f.exp)) t+=prodWarn('⚠️ Expiration should look like 09/26/2029.');
   el.innerHTML=t;
-  const b=document.getElementById('prodMakeBtn'); if(b){ b.textContent=(f.count>fit.n?'⛔ Won\'t all fit — ':'')+'Create '+f.count+' box'+(f.count===1?'':'es')+' on pallet '+v.currentPallet+' & print '+f.count+' label'+(f.count===1?'':'s'); b.style.background=f.count>fit.n?'#c0392b':'#008296'; }
+  const b=document.getElementById('prodMakeBtn'); if(b){ b.textContent=(many?'⛔ Won\'t all fit — ':'')+'Create '+f.count+' box'+(f.count===1?'':'es')+(v.parcel?'':' on pallet '+v.currentPallet)+' & print '+f.count+' label'+(f.count===1?'':'s'); b.style.background=many||upsOver?'#c0392b':'#008296'; }
 }
 function prodMake(override, palletNo, countOverride){
   const f=prodForm(), v=_prod.v, P=_prod.sel, row=v.plan.find(r=>r.asin===P.asin);
@@ -2664,6 +2697,7 @@ function prodMake(override, palletNo, countOverride){
   api('/api/pack/boxes',{method:'POST',idem:newIdem(),body:JSON.stringify({shipmentId:prodSid(), asin:P.asin, qtyPerBox:f.per, count, pallet:pal, unitWeight:f.w, len:f.L, wid:f.W, hgt:f.H, exp:f.exp||null, override:!!override})}).then(d=>{
     if(btn) btn.disabled=false;
     if(d&&d.error==='pallet_full'){ return prodFull(d, count, pal); }
+    if(d&&d.error==='over_ups'){ if(confirm(d.message+'\n\nUPS can refuse it or charge extra. Make it anyway?')) prodMake(true, palletNo, countOverride); return; }
     if(!d||d.ok===false){ toast('NOT created: '+((d&&(d.message||d.error))||'error'),true); return; }
     toast('Boxes '+d.boxes.join(', ')+' created — printing '+d.boxes.length+' label'+(d.boxes.length===1?'':'s'));
     return prodLoad(prodSid()).then(()=>{ prodPrint(d.boxes); _prod.sel=null; prodRender(); prodFullPrompt(); });
@@ -2688,7 +2722,7 @@ function prodFull(d, count, pal){
 // Right after boxes are built: if that filled the pallet, offer the next
 // one in a single tap (instead of someone noticing the red banner later).
 function prodFullPrompt(){
-  const v=_prod&&_prod.v; if(!v||v.shipment.status!=='packing') return;
+  const v=_prod&&_prod.v; if(!v||v.parcel||v.shipment.status!=='packing') return;
   const cur=v.currentPallet, st=v.pallets[cur]; if(!st||st.status!=='full') return;
   const next=Math.max(...Object.keys(v.pallets).map(Number), cur)+1;
   const m=document.createElement('div'); m.id='prodNextModal';
@@ -2774,7 +2808,7 @@ function prodMove(n){
 // Stock is never changed; typing the ID guards against deleting the wrong one.
 function prodDelete(){
   const sid=prodSid(), done=_prod.v.shipment.status!=='packing', n=_prod.v.boxes.filter(b=>b.items.length).length;
-  const typed=prompt('Delete '+sid+' from Shipment Production?\n\nThis removes its '+n+' box'+(n===1?'':'es')+', pallets and labels here. It does NOT change any stock'
+  const typed=prompt('Delete '+sid+' from Shipment Production?\n\nThis removes its '+n+' box'+(n===1?'':'es')+(_prod.v.parcel?'':', pallets')+' and labels here. It does NOT change any stock'
     +(done?' — the units deducted when it was finished stay deducted, and the shipment stays on Ship to FBA':'')+'.\n\nType the shipment ID to confirm:');
   if(typed==null) return;
   if(typed.trim().toUpperCase()!==sid){ toast('ID didn\'t match — nothing deleted',true); return; }
@@ -2800,16 +2834,20 @@ function prodFinish(){
     [!extra.length,'Nothing packed that isn\'t in the shipment',extra.map(r=>esc(r.fnsku||r.asin||'')+' ×'+r.produced).join('<br>'),true],
     [!over.length,'No product built over the shipment qty',over.map(r=>esc(r.fnsku||'')+' +'+r.over).join('<br>'),false],
     [!openBox.length,'No mixed box left open','Box '+openBox.map(b=>b.box_no).join(', ')+' — its units are NOT counted',true],
+  ].concat(v.parcel?[
+    [!v.boxesExpected||closed.length===v.boxesExpected,'Same number of boxes Amazon has ('+(v.boxesExpected||closed.length)+')',closed.length+' packed here, Amazon expects '+v.boxesExpected+' — it refuses a different count',true],
+    [!closed.some(b=>b.weight_lb>50||Math.max(b.len,b.wid,b.hgt)>25),'Every box within UPS limits (50 lb, 25 in a side)','Box '+closed.filter(b=>b.weight_lb>50||Math.max(b.len,b.wid,b.hgt)>25).map(b=>b.box_no).join(', '),true],
+  ]:[
     [!heavy.length,'Every pallet under '+S.limitLb.toLocaleString()+' lb','Pallet '+heavy.join(', '),true],
     [!tall.length,'Every pallet under '+S.maxHeightIn+' in','Pallet '+tall.join(', '),true],
     [!est.length,'Every pallet height tape-measured','Pallet '+est.join(', ')+' still estimated — Amazon needs the real height',false],
-  ];
+  ]);
   const bad=items.filter(x=>!x[0]).length;
   const m=document.createElement('div'); m.id='prodFinModal';
   m.style.cssText='position:fixed;inset:0;background:rgba(15,27,45,0.6);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px;overflow:auto';
   m.innerHTML='<div style="background:#fff;border-radius:14px;padding:22px;max-width:560px;width:100%;border:4px solid '+(bad?'#c0392b':'#1e8449')+'">'
     +'<div style="font-size:24px;font-weight:900">🏁 Finish '+esc(prodSid())+'?</div>'
-    +'<div style="margin-top:4px;font-size:15px">'+closed.length+' boxes on '+used.length+' pallet'+(used.length===1?'':'s')+' · <b>'+units+' units</b> move from On Hand to In Transit (duos count as their bottles). This happens once.</div>'
+    +'<div style="margin-top:4px;font-size:15px">'+closed.length+' box'+(closed.length===1?'':'es')+(v.parcel?' by UPS':' on '+used.length+' pallet'+(used.length===1?'':'s'))+' · <b>'+units+' units</b> move from On Hand to In Transit (duos count as their bottles). This happens once.</div>'
     +items.map(x=>'<div style="display:flex;gap:10px;margin-top:10px;padding:10px 12px;border-radius:10px;background:'+(x[0]?'#f0faf4':x[3]?'#fdecea':'#fff7e6')+'"><div style="font-size:22px">'+(x[0]?'✅':x[3]?'⛔':'⚠️')+'</div><div><div style="font-weight:800;font-size:15px;color:'+(x[0]?'#1e8449':x[3]?'#c0392b':'#b45309')+'">'+x[1]+'</div>'+(x[0]?'':'<div style="font-size:13px;margin-top:2px">'+x[2]+'</div>')+'</div></div>').join('')
     +(bad?'<label style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:15px;font-weight:800;text-transform:none;letter-spacing:0;color:#c0392b"><input type="checkbox" id="prodFinOk" onchange="document.getElementById(\'prodFinBtn\').disabled=!this.checked" style="width:22px;height:22px"> I checked the '+bad+' item'+(bad===1?'':'s')+' above — finish anyway</label>':'')
     +'<div style="display:flex;gap:8px;margin-top:14px"><button class="action" onclick="document.getElementById(\'prodFinModal\').remove()" style="flex:1;background:#eef2f6;color:#1f2733">Cancel</button>'
@@ -2823,38 +2861,111 @@ function prodFinishGo(){
   }).catch(e=>toast('NOT finished — connection problem: '+e.message,true));
 }
 function prodCopyBoxes(){
-  const rows=_prod.v.boxes.filter(b=>b.status==='closed'&&b.items.length).sort((a,b)=>a.box_no-b.box_no).map(b=>['Box '+b.box_no, b.boxId, 'Pallet '+(b.pallet_no||1), (b.weight_lb||'')+' lb', b.len?b.len+' x '+b.wid+' x '+b.hgt+' in':'', b.items.map(i=>i.fnsku+' x'+i.qty).join(' ')].join('\t'));
+  const rows=_prod.v.boxes.filter(b=>b.status==='closed'&&b.items.length).sort((a,b)=>a.box_no-b.box_no).map(b=>['Box '+b.box_no, b.boxId, _prod.v.parcel?'UPS':'Pallet '+(b.pallet_no||1), (b.weight_lb||'')+' lb', b.len?b.len+' x '+b.wid+' x '+b.hgt+' in':'', b.items.map(i=>i.fnsku+' x'+i.qty).join(' ')].join('\t'));
   copyText(rows.join('\n'));
 }
-// ---- mixed box (several products in one box): scan units in, close it ----
+// Tap an ASIN or FNSKU to copy it (the row's own tap doesn't fire).
+function prodCopy(ev, t, what){ ev.stopPropagation(); if(!t) return; navigator.clipboard.writeText(t).then(()=>toast(what+' '+t+' copied'),()=>toast('Could not copy',true)); }
+// ---- small parcel (UPS): boxes, not pallets ----
+// The boxes Amazon was told, how many are packed, and when it's one box for
+// everything, a single tap that packs and labels it (owner 12/22: "this is
+// parcel and its asking about pallet weight and height").
+function prodBoxTxt(b){ return b.len+' × '+b.wid+' × '+b.hgt+' in · '+f1(b.weight)+' lb'; }
+function prodParcelHtml(done, closedN){
+  const v=_prod.v, exp=v.boxesExpected, pb=v.parcelBoxes||[], left=v.plan.reduce((n,r)=>n+r.left,0), all=exp&&closedN===exp&&!left, off=exp&&(closedN>exp||(closedN>=exp&&left>0)||(done&&closedN!==exp));
+  const col=off?'#c0392b':all||done?'#1e8449':'#008296', units=v.plan.reduce((n,r)=>n+(r.notInShipment?0:r.planned),0), planRow=v.shipment.amz&&v.shipment.amz.planRow;
+  let h='<div class="box" style="border:3px solid '+col+'"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div style="font-size:28px;font-weight:900;color:'+col+'">📦 SMALL PARCEL (UPS)</div>'
+    +'<div style="font-size:22px;font-weight:900;color:'+col+'">'+closedN+(exp?' of '+exp:'')+' box'+((exp||closedN)===1?'':'es')+' packed'+(all?' ✓':'')+'</div></div>'
+    +(pb.length&&pb.length<=12?'<div style="margin-top:10px;font-size:15px"><b>What Amazon has:</b> '+pb.map((b,i)=>(pb.length>1?'box '+(i+1)+': ':'')+'<b>'+prodBoxTxt(b)+'</b>').join(' &nbsp;·&nbsp; ')+'</div>':'')
+    +(off?prodWarn('⛔ AMAZON WAS TOLD '+exp+' BOX'+(exp===1?'':'ES')+'. '+(closedN>exp?'There are '+closedN+' here: void the extra.':left?left+' units aren\'t in a box yet. Void a box and pack them into it.':closedN+' packed here.'),true):'')
+    +(done?'':all?'<div style="margin-top:10px;font-size:16px;font-weight:800;color:#1e8449">'+(v.planStage==='booked'?'All packed. Put the box label and the 📦 UPS label on each box, then press Finish below.':'All packed. Next: get the UPS quote and book it, then put the UPS label on each box.')+'</div>':'<div class="hint" style="margin-top:8px">Each box gets two labels: ours (what\'s inside) and the UPS one. Boxes go up to 50 lb and 25 in on a side.</div>')
+    +(!done&&v.planStage!=='booked'&&planRow?'<button class="action" onclick="_prod=null;nsPlan('+Number(planRow)+')" style="margin-top:10px;background:#0d4450">UPS isn\'t booked yet — go to the quote →</button>':'')+'</div>';
+  if(!done&&exp===1&&pb.length===1&&!closedN&&!v.shipment.amz_boxes&&units&&!v.plan.some(r=>!r.known))
+    h+='<div class="box" style="border:3px solid #1e8449;background:#f0faf4;text-align:center;padding:20px"><div style="font-size:20px;font-weight:900">Everything goes in one box</div>'
+      +'<div style="margin-top:4px;font-size:15px">'+v.plan.filter(r=>!r.notInShipment).map(r=>'<b>'+r.planned+'</b> × '+esc(String(r.name||''))).join('<br>')+'</div>'
+      +'<button class="action gold" id="prodOneBtn" onclick="prodOneBox()" style="margin-top:14px;font-size:19px;padding:15px 30px">📦 All '+units+' units are in box 1 — print its label</button>'
+      +'<div class="hint" style="margin-top:8px">Uses the size and weight you already gave Amazon ('+prodBoxTxt(pb[0])+'). No stock moves until you press Finish.</div></div>';
+  return h;
+}
+function prodOneBox(){
+  if(!_prod.v.shipment.dest_confirmed_at){ toast('Confirm the destination first — it prints on the label',true); return; }
+  const b=document.getElementById('prodOneBtn'); if(b) b.disabled=true;
+  api('/api/pack/parcel-box',{method:'POST',idem:newIdem(),body:JSON.stringify({shipmentId:prodSid()})}).then(d=>{
+    if(!d||d.ok===false){ if(b) b.disabled=false; toast('NOT packed: '+((d&&d.error)||'error'),true); return; }
+    toast('Box 1 packed with '+d.units+' units'); _prod.sel=null; _prod.mixMeta=null;
+    return prodLoad(prodSid()).then(()=>prodPrint([1]));
+  }).catch(e=>{ if(b) b.disabled=false; toast('NOT packed: '+e.message,true); });
+}
+// ---- mixed box (several products in one box) ----
+// Tap a product in the shipment list above, or scan (owner 12/22: "let me
+// select from the amazon shipment above … it adds to the box, then if i need a
+// new box, i can click next box").
+function prodMixing(){ const v=_prod.v; return v.shipment.status==='packing'&&!v.shipment.amz_boxes&&!!(v.parcelMixed||_prod.mixOpen||v.boxes.some(b=>b.status==='open'&&b.items.length)); }
+function prodMixToggle(){ const v=_prod.v; if(v.parcelMixed||v.boxes.some(b=>b.status==='open'&&b.items.length)) return; _prod.mixOpen=!_prod.mixOpen; _prod.sel=null; prodRender(); }
+// Size and weight: typed here, else the next box Amazon was told that isn't packed yet.
+function prodMixSizes(){
+  const v=_prod.v, rest=(v.parcelBoxes||[]).slice();
+  for(const b of v.boxes.filter(b=>b.status==='closed'&&b.items.length)){ const i=rest.findIndex(x=>x.len===b.len&&x.wid===b.wid&&x.hgt===b.hgt&&x.weight===b.weight_lb); if(i>=0) rest.splice(i,1); }
+  return rest;
+}
 function prodMixedHtml(){
-  const v=_prod.v, open=v.boxes.find(b=>b.status==='open'&&b.items.length);
-  const n=open?open.box_no:v.nextBoxNo;
-  return '<details class="box"'+(open?' open':'')+'><summary style="cursor:pointer;font-weight:800">Mixed box — several products in one box'+(open?' (box '+n+' open)':'')+'</summary>'
-    +'<div class="hint" style="margin-top:6px">Scan each unit into box '+n+', then close it to print its label. Goes on pallet '+v.currentPallet+'.</div>'
-    +'<div style="display:flex;gap:8px;margin-top:8px"><input id="mixScan" placeholder="Scan unit → Enter" autocomplete="off" style="flex:1;font-size:16px;padding:10px" onkeydown="if(event.key===\'Enter\'){event.preventDefault();prodMixScan('+n+');}"><input id="mixQty" type="number" min="1" value="1" style="width:70px;font-size:16px;text-align:center"></div>'
-    +(open?'<div style="margin-top:6px;font-size:13px">'+open.items.map(i=>esc(String(i.name||i.asin).slice(0,50))+' <b>×'+i.qty+'</b> <a href="#" onclick="event.preventDefault();prodMixLine('+n+',\''+esc(i.asin)+'\')">remove</a>').join('<br>')+'</div>'
-      +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:flex-end"><label style="width:100px">Weight lb<input id="mixW" type="number" min="0" step="0.1"></label><label style="width:220px">Box L × W × H in<span style="display:flex;gap:4px"><input id="mixL" type="number"><input id="mixWd" type="number"><input id="mixH" type="number"></span></label>'
-      +'<button class="action" onclick="prodMixClose('+n+')" style="flex:1;background:#008296">Close box '+n+' &amp; print label</button></div>':'')
-    +'</details>';
+  const v=_prod.v, open=v.boxes.find(b=>b.status==='open'), n=open?open.box_no:v.nextBoxNo, items=open?open.items:[], on=prodMixing();
+  const head='<div onclick="prodMixToggle()" style="cursor:pointer;font-weight:900;font-size:'+(v.parcelMixed?20:16)+'px">'+(v.parcelMixed?'📦 BOX '+n+(v.boxesExpected?' of '+v.boxesExpected:''):(on?'▼':'▶')+' Mixed box — several products in one box'+(on?' (box '+n+')':''))+'</div>';
+  if(!on) return '<div class="box">'+head+'</div>';
+  const inBox=a=>(items.find(i=>i.asin===a)||{}).qty||0, left=v.plan.reduce((t,r)=>t+(r.notInShipment?0:Math.max(0,r.left-inBox(r.asin))),0);
+  if(v.plan.length&&!left&&!items.length) return v.parcelMixed?'':'<div class="box">'+head+'<div class="hint" style="margin-top:6px">Everything is in a box.</div></div>';
+  const sizes=prodMixSizes(), m=(_prod.mixMeta&&_prod.mixMeta.n===n&&_prod.mixMeta)||(sizes[0]?{w:sizes[0].weight,l:sizes[0].len,wd:sizes[0].wid,h:sizes[0].hgt}:{});
+  const inp=(id,k,w)=>'<input id="'+id+'" type="number" min="0" step="0.1" value="'+esc(m[k]!=null?String(m[k]):'')+'" oninput="prodMixMeta('+n+')" style="width:'+w+'px;height:48px;box-sizing:border-box;margin:0;padding:6px 4px;font-size:18px;font-weight:800;text-align:center">';
+  const lab=t=>'<div style="font-size:12px;font-weight:900;color:#1f2733;margin-bottom:6px">'+t+'</div>';
+  const go=' onkeydown="if(event.key===\'Enter\'){event.preventDefault();prodMixScan('+n+');}"';
+  return '<div class="box" style="border:2px solid #008296">'+head
+    +'<div class="hint" style="margin-top:6px"><b>Tap a product in the list above</b> to put all of it in box '+n+', or scan it here with a quantity.'+(v.parcel?'':' Goes on pallet '+v.currentPallet+'.')+'</div>'
+    +'<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><input id="mixScan" placeholder="Scan or type FNSKU / ASIN → Enter" autocomplete="off" style="flex:1;min-width:200px;font-size:16px;padding:10px"'+go+'><input id="mixQty" type="number" min="1" value="1" aria-label="Quantity" style="width:80px;font-size:16px;text-align:center"'+go+'><button class="action" onclick="prodMixScan('+n+')" style="background:#008296">Add</button></div>'
+    +(items.length?'<table style="width:100%;border-collapse:collapse;margin-top:10px;box-shadow:none;border-radius:0"><tr>'+prodTh('IN BOX '+n,'left')+prodTh('QTY')+prodTh('')+'</tr>'
+        +items.map(i=>'<tr>'+prodTd(esc(String(i.name||i.asin)),'left','line-height:1.3')
+          +prodTd('<input type="number" min="1" value="'+i.qty+'" onchange="prodMixLine('+n+',\''+esc(i.asin)+'\',this.value)" onkeydown="if(event.key===\'Enter\')this.blur()" style="width:84px;padding:7px;text-align:center;font-size:17px;font-weight:800">')
+          +prodTd('<button class="action" onclick="prodMixLine('+n+',\''+esc(i.asin)+'\',0)" style="padding:6px 12px;font-size:12px;background:#fdecea;color:#c0392b">Remove</button>')+'</tr>').join('')+'</table>'
+      +'<div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;align-items:flex-end"><div>'+lab('WEIGHT (LB)')+inp('mixW','w',90)+'</div><div>'+lab('BOX L × W × H (IN)')+'<div style="display:flex;gap:6px">'+inp('mixL','l',74)+inp('mixWd','wd',74)+inp('mixH','h',74)+'</div></div>'
+      +'<button class="action" id="mixCloseBtn" onclick="prodMixClose('+n+')" style="flex:1;min-width:240px;height:48px;font-size:17px;background:#008296">'+(left?'Next box → (prints box '+n+'\'s label)':'Close box '+n+' &amp; print label')+'</button></div>'
+      +(sizes.length?'<div class="hint" style="margin-top:8px">Filled in from what you gave Amazon.'+(sizes.length>1?' Packing a different one? '+sizes.map((b,i)=>'<button onclick="prodMixSize('+n+','+i+')" style="cursor:pointer;margin:4px 4px 0 0;padding:6px 12px;border-radius:999px;border:2px solid #008296;background:#fff;font-weight:800">'+prodBoxTxt(b)+'</button>').join(''):'')+'</div>':'')
+      +(left?'<div style="margin-top:8px;font-weight:800;color:#b45309">'+left+' unit'+(left===1?'':'s')+' still to pack'+(v.parcel&&v.boxesExpected&&n>=v.boxesExpected?' — Amazon was told '+v.boxesExpected+' box'+(v.boxesExpected===1?'':'es')+', so they go in this one':'')+'</div>':''):'')
+    +'</div>';
+}
+function prodMixMeta(n){ const g=id=>document.getElementById(id).value; _prod.mixMeta={n, w:g('mixW'), l:g('mixL'), wd:g('mixWd'), h:g('mixH')}; }
+function prodMixSize(n, i){ const b=prodMixSizes()[i]; if(!b) return; _prod.mixMeta={n, w:b.weight, l:b.len, wd:b.wid, h:b.hgt}; prodRender(); }
+// One add at a time: a double tap on a row would put it in twice.
+function prodMixPut(n, code, qty){
+  if(_prod.mixBusy) return; _prod.mixBusy=true;
+  const free=()=>{ if(_prod) _prod.mixBusy=false; };
+  return api('/api/pack/scan',{method:'POST',idem:newIdem(),body:JSON.stringify({shipmentId:prodSid(), boxNo:n, code, qty})}).then(d=>{
+    if(!d||d.ok===false){ free(); scanError(); toast('NOT added: '+((d&&d.error)||'error'),true); return; }
+    scanFeedback(); toast('+'+d.qty+' '+String(d.product.name||'').slice(0,40)+' in box '+n); return prodLoad(prodSid()).then(free);
+  }).catch(e=>{ free(); scanError(); toast('NOT added: '+e.message,true); });
+}
+function prodMixAdd(asin){
+  const v=_prod.v, r=v.plan.find(x=>x.asin===asin), open=v.boxes.find(b=>b.status==='open'), n=open?open.box_no:v.nextBoxNo;
+  const q=r?r.left-((((open||{}).items||[]).find(i=>i.asin===asin)||{}).qty||0):0;
+  if(!(q>0)){ toast('All of it is already in a box'); return; }
+  prodMixPut(n, asin, q);
 }
 function prodMixScan(n){
-  const el=document.getElementById('mixScan'), code=(el.value||'').trim(), qty=parseInt(document.getElementById('mixQty').value)||1; if(!code) return; el.value='';
-  api('/api/pack/scan',{method:'POST',idem:newIdem(),body:JSON.stringify({shipmentId:prodSid(), boxNo:n, code, qty})}).then(d=>{
-    if(!d||d.ok===false){ scanError(); toast('NOT added: '+((d&&d.error)||'error'),true); return; }
-    scanFeedback(); toast('+'+d.qty+' '+String(d.product.name||'').slice(0,40)); prodLoad(prodSid()).then(()=>{ const s=document.getElementById('mixScan'); if(s) s.focus(); });
-  }).catch(e=>{ scanError(); toast('NOT added: '+e.message,true); });
+  const el=document.getElementById('mixScan'), code=(el.value||'').trim(), qty=parseInt(document.getElementById('mixQty').value)||1;
+  if(!code){ toast('Scan or type the product first, or tap it in the list above',true); el.focus(); return; }
+  prodMixPut(n, code, qty);
 }
-function prodMixLine(n, asin){ api('/api/pack/box/line',{method:'POST',body:JSON.stringify({shipmentId:prodSid(), boxNo:n, asin, qty:0})}).then(()=>prodLoad(prodSid())); }
+function prodMixLine(n, asin, qty){ const q=parseInt(qty); if(!(q>=0)){ prodRender(); return; } api('/api/pack/box/line',{method:'POST',body:JSON.stringify({shipmentId:prodSid(), boxNo:n, asin, qty:q})}).then(d=>{ if(!d||d.ok===false) toast('Not changed: '+((d&&d.error)||'error'),true); return prodLoad(prodSid()); }).catch(e=>toast('Not changed: '+e.message,true)); }
 function prodMixClose(n){
-  const g=id=>document.getElementById(id).value;
-  const meta={shipmentId:prodSid(), boxNo:n, pallet:_prod.v.currentPallet, weight:g('mixW'), len:g('mixL'), wid:g('mixWd'), hgt:g('mixH')};
-  if(!(Number(meta.weight)>0&&Number(meta.len)>0&&Number(meta.wid)>0&&Number(meta.hgt)>0)){ toast('Weight and box size are needed for the label and pallet limits',true); return; }
+  const g=id=>document.getElementById(id).value, v=_prod.v;
+  const meta={shipmentId:prodSid(), boxNo:n, pallet:v.parcel?1:v.currentPallet, weight:g('mixW'), len:g('mixL'), wid:g('mixWd'), hgt:g('mixH')};
+  if(!(Number(meta.weight)>0&&Number(meta.len)>0&&Number(meta.wid)>0&&Number(meta.hgt)>0)){ toast('Enter the box\'s weight and size',true); return; }
+  if(v.parcel&&(meta.weight>50||Math.max(meta.len,meta.wid,meta.hgt)>25)&&!confirm('This box is over UPS\'s limits (50 lb, 25 in on a side). UPS can refuse it or charge extra. Close it anyway?')) return;
+  const b=document.getElementById('mixCloseBtn'); if(b) b.disabled=true;
   api('/api/pack/box/meta',{method:'POST',body:JSON.stringify(meta)}).then(d=>{ if(!d||d.ok===false) throw new Error((d&&d.error)||'error');
     return api('/api/pack/box/close',{method:'POST',body:JSON.stringify({shipmentId:prodSid(), boxNo:n})}); }).then(d=>{
-    if(!d||d.ok===false){ toast('Box NOT closed: '+((d&&d.error)||'error'),true); return; }
+    if(!d||d.ok===false) throw new Error((d&&d.error)||'error');
+    _prod.mixMeta=null; if(!v.parcelMixed) _prod.mixOpen=true;   // ready for the next box
     return prodLoad(prodSid()).then(()=>prodPrint([n]));
-  }).catch(e=>toast('Box NOT closed: '+e.message,true));
+  }).catch(e=>{ if(b) b.disabled=false; toast('Box NOT closed: '+e.message,true); });
 }
 // ---- the label: Source Correct's 4×6 layout ----
 // Every element sits where it does on the owner's real Source Correct label
@@ -2911,7 +3022,7 @@ function prodPrint(nums, pallets){
     const one=b.items.length===1?b.items[0]:null, exp=one&&(one.exp||b.exp);
     const from=A(sh.ship_from), to=A(sh.ship_to, sh.fc);
     let h=at(0,0.31,'PLEASE LEAVE THIS LABEL UNCOVERED','t10','width:4in;text-align:center')
-      +at(0.43,0.425,'FBA','t14')+at(2.9,0.47,'PALLET '+(b.pallet_no||1),'t10','width:0.9in;text-align:right')
+      +at(0.43,0.425,'FBA','t14')+at(2.9,0.47,v.parcel?'BOX '+b.box_no+(v.boxesExpected?'/'+v.boxesExpected:''):'PALLET '+(b.pallet_no||1),'t10','width:0.9in;text-align:right')
       +'<div class="rule" style="left:0.31in;top:0.685in;width:3.47in"></div>'
       +at(0.47,0.68,'SHIP FROM:','t8')+from.map((l,i)=>at(0.47,0.80+i*0.115,l,'t8')).join('')
       +at(2.24,0.68,'SHIP TO:','t8')+to.map((l,i)=>at(2.24,0.80+i*0.115,l,'t8')).join('')
