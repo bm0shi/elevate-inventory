@@ -97,8 +97,16 @@ Owner 12/11: "Looks like Amazon wants to shut down the duos … Paul Mitchell
 … they'd prefer singles … let's go with the duos Amazon said we can't sell.
 I'm sure more will come down the line." The four duos Account Health flagged
 on 12/2 (not an original manufacturer configuration, deadline Jan 1, 2027)
-are seeded once into `inv_stopped_listings` (marker `stopped_seed_1211` in
-`inv_cache`, so lifting one later doesn't bring it back on the next boot).
+were seeded into `inv_stopped_listings` on 12/11.
+
+**Released 12/21** (owner: "the 4-5 listings that were stopped because amazon
+required a LOA have been unrestricted so i need to remove the area where it
+says listings amazon stopped from the app"). The seed is gone and every mark
+was cleared once at startup (marker `stopped_cleared_1221` in `inv_cache`, so
+a listing marked later is not cleared again). With the table empty nothing
+below shows: no red box on Order Watch, no chips, no disabled prep choice, no
+refusal. The feature stays for the next time: the owner marks a listing in
+Invoices for Amazon and all of it comes back for that listing.
 
 - `POST /api/pending-prep/add` refuses a job for a stopped listing, live or
   next batch (`stopped: true` in the reply; the browser shows it as an alert).
