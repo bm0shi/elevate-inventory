@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'screens2-1237';
+const BUILD_ID = 'unstopped-1238';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -626,21 +626,22 @@ async function initDb() {
     -- Listings Amazon has stopped (owner 12/11: "Amazon wants to shut down the
     -- duos … let's go with the duos Amazon said we can't sell"): Pending Prep
     -- refuses new jobs for them, the screens mark them, Order Watch shows
-    -- whether what's left sells through by the deadline. Seeded once with the
-    -- four duos Account Health flagged on 12/2 (ASIN creation policy); the
-    -- owner adds or lifts others from Admin → Planning → Invoices for Amazon.
+    -- whether what's left sells through by the deadline. The owner marks or
+    -- lifts one from Admin → Planning → Invoices for Amazon.
     CREATE TABLE IF NOT EXISTS inv_stopped_listings (
       asin TEXT PRIMARY KEY,
       reason TEXT,
       deadline DATE,
       stopped_at TIMESTAMPTZ DEFAULT now()
     );
-    INSERT INTO inv_stopped_listings(asin, reason, deadline)
-      SELECT a, 'Amazon listing policy violation (12/2): not an original manufacturer configuration', DATE '2027-01-01'
-      FROM unnest(ARRAY['B07N63LGXJ','B07Q9H8NHP','B07T3N1KVS','B08HZW772P']) a
-      WHERE NOT EXISTS (SELECT 1 FROM inv_cache WHERE cache_key='stopped_seed_1211')
-      ON CONFLICT (asin) DO NOTHING;
-    INSERT INTO inv_cache(cache_key, data) VALUES ('stopped_seed_1211', '{"done": true}'::jsonb) ON CONFLICT (cache_key) DO NOTHING;
+    -- The four duos seeded on 12/11 (and anything marked since) were released
+    -- (owner 12/21: "the 4-5 listings that were stopped because amazon required
+    -- a LOA have been unrestricted so i need to remove the area where it says
+    -- listings amazon stopped"). Cleared once; the seed is gone, so a new
+    -- database starts with none. With the table empty nothing in the app says
+    -- "Amazon stopped" and their prep choices work again.
+    DELETE FROM inv_stopped_listings WHERE NOT EXISTS (SELECT 1 FROM inv_cache WHERE cache_key='stopped_cleared_1221');
+    INSERT INTO inv_cache(cache_key, data) VALUES ('stopped_cleared_1221', '{"done": true}'::jsonb) ON CONFLICT (cache_key) DO NOTHING;
     -- Pending/received Cosmoprof invoices
     CREATE TABLE IF NOT EXISTS inv_invoices (
       order_number TEXT PRIMARY KEY,
