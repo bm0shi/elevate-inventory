@@ -104,11 +104,11 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
   header h1 { font-size: 18px; font-weight: 700; }
   header .sub { font-size: 12px; color: #9db0c9; margin-top: 2px; }
   .tabs { display: flex; flex-wrap: wrap; background: #0d4450; }
-  /* Prepped & Ready's capacity box, folded (renderPrepCap) */
-  #prepCapBar summary::-webkit-details-marker { display:none; }
-  #prepCapBar .capcar { display:inline-block; transition:transform .15s; margin-right:2px; }
-  #prepCapBar details[open] .capcar { transform:rotate(90deg); }
-  #prepCapBar details[open] .capopen { display:none; }
+  /* The capacity boxes on Pending Prep and Prepped & Ready, folded (renderCapBar, renderPrepCap) */
+  details.capfold > summary::-webkit-details-marker { display:none; }
+  details.capfold > summary .capcar { display:inline-block; transition:transform .15s; margin-right:2px; }
+  details.capfold[open] > summary .capcar { transform:rotate(90deg); }
+  details.capfold[open] > summary .capopen { display:none; }
   .tab { flex: 1; padding: 14px; text-align: center; color: #9db0c9; font-weight: 600; font-size: 13px; cursor: pointer; border: none; background: none; }
   .tab.active { color: #fff; background: #008296; }
   .panel { padding: 20px; display: none; }
@@ -5419,7 +5419,7 @@ function renderPrepCap(){
   const brief=[];
   const h=line('Standard','standard',L.standard)+line('Flammable','hazmat',L.hazmat)+line('Aerosol','aerosol',L.aerosol);
   const was=el.querySelector('details'); if(was) renderPrepCap._open=was.open;
-  el.innerHTML=h?'<details class="box" style="margin-bottom:12px"'+(renderPrepCap._open?' open':'')+' ontoggle="renderPrepCap._open=this.open"><summary style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px 14px;flex-wrap:wrap;list-style:none"><b><span class="capcar">▸</span> 📦 FBA capacity <span class="hint capopen" style="font-weight:600">· tap to open</span></b>'
+  el.innerHTML=h?'<details class="box capfold" style="margin-bottom:12px"'+(renderPrepCap._open?' open':'')+' ontoggle="renderPrepCap._open=this.open"><summary style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px 14px;flex-wrap:wrap;list-style:none"><b><span class="capcar">▸</span> 📦 FBA capacity <span class="hint capopen" style="font-weight:600">· tap to open</span></b>'
     +'<span style="display:flex;gap:4px 14px;flex-wrap:wrap;font-size:13px">'+(brief.length?brief.join(''):'<span style="color:#5a6472">no limit set</span>')+'</span></summary>'
     +'<div class="hint" style="margin-top:8px">How much you can send · '+(L.setAt?'room left entered '+new Date(L.setAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})+', less what\'s gone to Amazon since':'set room left on Pending Prep')+'</div>'+h+'</details>':'';
 }
@@ -5435,6 +5435,7 @@ function renderCapBar(){
     // already at Amazon in blue, it read "3/4 full" with 928 units to send.
     const room=limit?Math.max(0,limit-now):0, add=prep+pend;
     const pct=limit?(room>0?add/room*100:(add>0?999:0)):null, col=pct==null?'#5a6472':pct>100?'#c0392b':pct>90?'#b7791f':'#1e8449';
+    if(pct!=null){ if(pct>fullest) fullest=pct; brief.push('<span style="white-space:nowrap">'+label+' <b style="color:'+col+'">'+(add>room?'OVER by '+f(add-room)+' cu ft':Math.round(pct)+'% used · '+f(room-add)+' cu ft spare')+'</b></span>'); }
     const w=v=>room>0?Math.min(100, v/room*100):(v>0?100:0);
     const bar=limit?'<div style="position:relative;height:16px;background:#eef2f6;border-radius:8px;overflow:hidden;margin-top:6px" title="Room left at Amazon: '+f(room)+' cu ft">'
       +'<div style="position:absolute;left:0;top:0;bottom:0;width:'+w(prep)+'%;background:#b7791f" title="Prepped, not shipped: '+f(prep)+' cu ft"></div>'
@@ -5444,8 +5445,9 @@ function renderCapBar(){
       +(limit?'<b style="color:'+col+'">'+f(add)+' of '+f(room)+' cu ft room left'+(add>room?' — OVER by '+f(add-room):' · '+f(room-add)+' spare')+'</b>':'<b style="color:#5a6472">'+f(tot)+' cu ft · no limit set</b>')+'</div>'+bar+'</div>';
   };
   const L=c.limit||{};
-  let h='<div class="box" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
-    +'<div><b>📦 FBA capacity</b> <span class="hint">'+(L.setAt?'room left entered '+new Date(L.setAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'enter Maximum shipment from Seller Central → Capacity Monitor')+(c.cal!==1?' · calibrated ×'+c.cal.toFixed(2)+' to Seller Central':'')+'</span></div>'
+  let fullest=0; const brief=[];
+  let h='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">'
+    +'<div><span class="hint">'+(L.setAt?'room left entered '+new Date(L.setAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'enter Maximum shipment from Seller Central → Capacity Monitor')+(c.cal!==1?' · calibrated ×'+c.cal.toFixed(2)+' to Seller Central':'')+'</span></div>'
     +'<div style="display:flex;gap:6px"><button class="action" onclick="capLimitModal()" style="padding:6px 12px;font-size:12px;background:#0d4450">Set room left</button>'
     +'<button class="action" onclick="capSizes()" style="padding:6px 12px;font-size:12px;background:#5a6472" title="Look up each listing\'s package size on Amazon">'+(c.sizeJob&&c.sizeJob.running?'Getting sizes… '+esc(c.sizeJob.step||''):'Get sizes from Amazon')+'</button></div></div>'
     +line('Standard', 'standard', L.standard)
@@ -5467,8 +5469,23 @@ function renderCapBar(){
       +'<span style="font-family:monospace">'+esc(m.asin)+'</span><span style="flex:1;min-width:160px">'+(m.name&&m.name!==m.asin?amzLinkSized(m.asin,m.name):'')+'</span>'
       +'<span class="hint">'+esc(m.why||'not looked up yet')+'</span>'
       +'<button class="mini" onclick="capSizeManual(\''+esc(m.asin)+'\')">✎ size</button></div>').join('')+'</details>';
-  h+='<div class="hint" style="margin-top:4px">Each bar is the room left = Seller Central\'s <b>Maximum shipment</b>'+(L.setAt?' (entered '+new Date(L.setAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})+(L.standardRoom!=null?': '+f(L.standardRoom)+' cu ft':'')+')':'')+', less anything sent to Amazon since; Amazon already took what\'s there and on the way off that number. The fill is what you\'re about to send: prepped and pending prep.</div></div>';
-  el.innerHTML=h;
+  h+='<div class="hint" style="margin-top:4px">Each bar is the room left = Seller Central\'s <b>Maximum shipment</b>'+(L.setAt?' (entered '+new Date(L.setAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})+(L.standardRoom!=null?': '+f(L.standardRoom)+' cu ft':'')+')':'')+', less anything sent to Amazon since; Amazon already took what\'s there and on the way off that number. The fill is what you\'re about to send: prepped and pending prep.</div>';
+  // Folded to one line (owner 12/21, after the same on Prepped & Ready: "do the
+  // same for pending prep but.. if we are within 60% of capacity, have it
+  // automatically open up. otherwise leave it minimized until we click"). It
+  // opens by itself once what's about to go (prepped + pending prep) fills 60%
+  // of the room left for any storage type, or when Amazon refused a plan. A
+  // tap wins over that until the 60% line is crossed again, so a redraw every
+  // 30 seconds doesn't undo the tap. The folded line keeps each type's figure
+  // (OVER in red) and a mark when the room left is stale.
+  const auto=fullest>=60||!!L.refused, R=renderCapBar;
+  if(R._auto!==auto){ R._auto=auto; R._user=null; }
+  const open=R._user!=null?R._user:auto;
+  const stale=L.setAt&&(()=>{ const at=new Date(L.setAt), now=new Date(); return at.getFullYear()!==now.getFullYear()||at.getMonth()!==now.getMonth()||(now-at)/86400000>21; })();
+  el.innerHTML='<details class="box capfold" style="margin-bottom:12px"'+(open?' open':'')+'><summary onclick="renderCapBar._user=!this.parentNode.open" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px 14px;flex-wrap:wrap;list-style:none"><b><span class="capcar">▸</span> 📦 FBA capacity <span class="hint capopen" style="font-weight:600">· tap to open</span></b>'
+    +'<span style="display:flex;gap:4px 14px;flex-wrap:wrap;font-size:13px">'+(brief.length?brief.join(''):'<span style="color:#5a6472">no limit set</span>')
+    +(L.refused?'<b style="color:#c0392b;white-space:nowrap">⛔ Amazon refused a plan</b>':'')+(stale?'<b style="color:#b45309;white-space:nowrap">⏰ check room left</b>':'')+'</span></summary>'
+    +h+'</details>';
 }
 function capSizeManual(asin){
   const v=prompt('Package size for '+asin+' in inches: length × width × height (e.g. 9.5 x 3 x 3)');
