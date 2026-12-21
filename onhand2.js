@@ -305,7 +305,7 @@
   `;
   function injectCss() { if (document.getElementById('oh2css')) return; const s = document.createElement('style'); s.id = 'oh2css'; s.textContent = CSS; document.head.appendChild(s); }
 
-  const FILTERS = [['all', 'All'], ['instock', 'In stock'], ['lowstock', 'Low (1–20)'], ['outstock', 'Out of stock'], ['duoonly', 'Duo items'], ['duobuildable', 'Duos I can build'], ['sspicks', '⭐ Smart Scout picks'], ['hidden', '🙈 Hidden']];
+  const FILTERS = [['all', 'All'], ['instock', 'In stock'], ['lowstock', 'Low (1–20)'], ['outstock', 'Out of stock'], ['pending', 'Pending prep'], ['duoonly', 'Duo items'], ['duobuildable', 'Duos I can build'], ['sspicks', '⭐ Smart Scout picks'], ['hidden', '🙈 Hidden']];
   const searchIco = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 
   // ---------- chrome: header, tiles, sticky toolbar ----------
@@ -650,6 +650,7 @@
     const M = {
       lowstock: ['✓', 'Nothing low on stock', 'Every product has more than 20 on the shelf.'],
       outstock: ['✓', 'Nothing out of stock', 'Every product has at least one unit on the shelf.'],
+      pending: ['✓', 'Nothing in Pending Prep', 'Tap Prep on a card and pick a quantity: the product shows here until the job is done or sent back.'],
       sspicks: ['⭐', 'No Smart Scout picks yet', 'Tick products on Admin → Smart Scout Orders and they line up here.'],
       duoonly: ['🧴', 'No duo items', 'Products that pair into duos show here.'],
       hidden: ['🙈', 'No hidden cards', 'Tap 🙈 Hide on a card to keep it off On Hand; it shows here.']
@@ -759,6 +760,9 @@
     const filter = ctx.filter || 'all', q = ctx.q || '';
     paintTiles(filter);
     document.querySelectorAll('#oh2Chips .oh2-chip').forEach(b => b.classList.toggle('on', b.dataset.f === filter));
+    // the Pending prep chip says how many products have a quantity picked for prep
+    const pc = document.querySelector('#oh2Chips .oh2-chip[data-f="pending"]');
+    if (pc) { const n = (products || []).filter(x => (x.pending_prep || 0) > 0 && !x.hidden_onhand && !x.pack_of).length; pc.textContent = 'Pending prep' + (n ? ' (' + n + ')' : ''); }
     const s = document.getElementById('oh2Sort'), ss = document.getElementById('sortOnhand'); if (s && ss && s.value !== ss.value) s.value = ss.value;
     const lay = ['table', 'restock'].includes(store.get('ohLayout')) ? store.get('ohLayout') : 'cards';
     document.querySelectorAll('#oh2Lay button').forEach(b => b.classList.toggle('on', b.dataset.lay === lay));

@@ -553,6 +553,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
         <option value="instock">In stock only</option>
         <option value="outstock">Out of stock only</option>
         <option value="lowstock">Low stock only (1–20)</option>
+        <option value="pending">Pending prep (qty picked for prep)</option>
         <option value="duoonly">Duo items only</option>
         <option value="duobuildable">🧴 Duos &amp; packs I can build now (one-tap prep)</option>
         <option value="sspicks">⭐ Smart Scout selections</option>
@@ -10038,6 +10039,8 @@ function renderOnhand(){
     if(stockFilter==='outstock' && (p.onhand||0)>0) return false;
     // same rule as the dashboard's Low stock count: 1 to 20 on the shelf
     if(stockFilter==='lowstock' && !((p.onhand||0)>0 && (p.onhand||0)<=20)) return false;
+    // what's already picked for prep (owner 12/21: "a filter … (Pending Prep) - and show the items I already selected qty for prep"): bottles in Pending Prep jobs, a duo's bottles and the next batch included
+    if(stockFilter==='pending' && !((p.pending_prep||0)>0)) return false;
     if(stockFilter==='duoonly' && !(p.is_component||p.is_bundle)) return false;
     if(stockFilter==='duobuildable' && duosBuildable(p)<=0) return false;
     if(stockFilter==='sspicks' && !ssPicks.has(p.asin)) return false;
