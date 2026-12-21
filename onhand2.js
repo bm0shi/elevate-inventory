@@ -180,6 +180,9 @@
   .oh2-st .v{font-size:18px;font-weight:800;margin-top:3px;white-space:nowrap}
   .oh2-st .v.dim{color:#a8b4be;font-weight:700}
   .oh2-st .x{font-size:13px;color:${K.muted};margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .oh2-lines{display:flex;flex-direction:column;gap:10px}
+  .oh2-lh{display:flex;align-items:center;gap:8px;min-width:0;font-size:13.5px;font-weight:700;margin:0 2px 5px}
+  .oh2-lh .sa-kind{margin:0;flex:none}.oh2-lh .nm{min-width:0}.oh2-lh .u{flex:none;margin-left:auto;font-size:12px;color:${K.muted}}
   .oh2-badge{display:inline-flex;align-items:center;gap:4px;font-size:14px;font-weight:800;border-radius:999px;padding:2px 8px}
   .oh2-badge.good{background:${K.goodBg};color:${K.good}}.oh2-badge.warn{background:${K.warnBg};color:${K.warn}}.oh2-badge.crit{background:${K.critBg};color:${K.crit}}
   .oh2-alert{display:flex;gap:10px;align-items:flex-start;font-size:15px;border-radius:10px;padding:9px 11px;line-height:1.45}
@@ -439,33 +442,56 @@
     return '<span class="oh2-badge ' + cls + '">' + (cls === 'crit' ? '▼ ' : '') + d + 'd</span>';
   }
   function stats(p, t) {
-    const lt = typeof listingTotals === 'function' ? listingTotals(p) : { at: 0, way: 0, rate: 0 };
-    const cover = lt.rate > 0 ? (lt.at + lt.way + (lt.prep || 0)) / (lt.rate / 30) : null;
+    const lt = typeof listingTotals === 'function' ? listingTotals(p) : { rows: [], at: 0, way: 0, rate: 0 };
     const split = (s, d) => (typeof sdSplit === 'function' && d != null) ? sdSplit(s, d) : '';
     const x = p.transit_split;
-    const waySub = x ? [x.single ? x.single + ' single' : '', x.duo ? x.duo + ' in duos' : '', x.other ? x.other + ' other' : ''].filter(Boolean).join(' · ') : '';
+    // ONE LINE PER LISTING (owner 12/21: "the line that shows pending / prepped
+    // / on the way, for duos it needs a second line .. make the top one for
+    // single bottle, second line for the duo. do that for all duos"). The top
+    // line is the bottle on its own, then each duo (or pack) in ITS units, all
+    // from the figures the Sells as table uses, so the two always agree.
+    const rows = (lt.rows || []).filter(r => !(p.pack_cards && r.pack && r.asin !== p.asin));
+    if (!p.is_bundle && !p.is_part && rows.length > 1) {
+      return '<div class="oh2-lines">' + rows.map(r => {
+        const d = r.label === 'Duo' ? (products || []).find(q => q.asin === r.asin) || {} : null, ts = d && d.transit_split;
+        const R = typeof coverRate === 'function' ? coverRate(r.asin, r.sold) : { mo: 0 }, unit = r.pack ? 'packs' : 'duos';
+        // bottles known to be inside duos are on the duo's line; what can't be told apart stays here, said as "other"
+        const way = d ? (ts && ts.asDuo) || 0 : Math.max(0, t - ((x && x.duo) || 0));
+        const head = d
+          ? '<span class="sa-kind duo">' + (r.pack ? 'PACK OF ' + r.pack : 'DUO') + '</span><span class="nm">' + (typeof amzLinkSized === 'function' ? amzLinkSized(r.asin, r.name || d.name || r.asin) : E(r.name || r.asin)) + '</span><span class="u">in ' + unit + '</span>'
+          : '<span class="sa-kind single">SINGLE</span><span class="nm">This bottle on its own</span>';
+        return '<div class="oh2-ln' + (d ? ' duo' : '') + '"><div class="oh2-lh">' + head + '</div>' +
+          strip(p, { pend: d ? d.pending_as_duo || 0 : p.pending_single || 0, prep: r.prep || 0, way, waySub: !d && x && x.other ? x.other + ' other' : '', at: r.at, amzWay: r.way, allWay: lt.way, rate: R.mo,
+            atTitle: d ? 'This listing at Amazon, in ' + unit : 'Single bottles at Amazon (not the ones inside duos)' }) + '</div>';
+      }).join('') + '</div>';
+    }
+    return strip(p, { pend: p.pending_prep || 0, prep: p.prepped || 0, fbaPrep: lt.prep || 0, pendSub: split(p.pending_single, p.pending_duo), prepSub: split(p.prepped_single, p.prepped_duo), way: t,
+      waySub: x ? [x.single ? x.single + ' single' : '', x.duo ? x.duo + ' in duos' : '', x.other ? x.other + ' other' : ''].filter(Boolean).join(' · ') : '',
+      at: lt.at, amzWay: lt.way || 0, allWay: lt.way || 0, rate: lt.rate, atTitle: 'Bottles at Amazon across this product’s listings (single + duos)' });
+  }
+  // The seven tiles for one set of figures: L = { pend, prep, way, at, amzWay (Amazon's inbound), rate (a month) }
+  function strip(p, L) {
+    const fba = L.at + L.amzWay + (L.fbaPrep != null ? L.fbaPrep : L.prep), days = n => L.rate > 0 ? n / (L.rate / 30) : null;
     const cell = (k, c, v, sub, title) => '<div class="oh2-st"' + (title ? ' title="' + E(title) + '"' : '') + '><div class="k">' + (c ? '<i style="background:' + c + '"></i>' : '') + k + '</div><div class="v' + (v === 0 || v === '0' ? ' dim' : '') + '">' + v + '</div>' + (sub ? '<div class="x">' + E(sub) + '</div>' : '') + '</div>';
     // COVER WITH PENDING (owner 12/21, the empty seventh slot circled on a
     // screenshot: "id like that area to calculate, with pending prep + on the
     // way to amazon + at amazon = day of cover … if pending prep = present,
     // then do the calculation"): what FBA cover becomes once the jobs in
     // Pending Prep are sent. FBA cover's own count (prepped + on the way + at
-    // Amazon) plus Pending Prep, at the same pace. Only on a card that has
+    // Amazon) plus Pending Prep, at the same pace. Only where there is
     // pending prep; the slot stays empty otherwise.
-    const pend = p.pending_prep || 0;
-    const coverPend = pend > 0 && lt.rate > 0 ? (pend + lt.at + lt.way + (lt.prep || 0)) / (lt.rate / 30) : null;
-    const withPending = pend > 0 ? '<div class="oh2-st" title="Days the stock lasts once Pending Prep is sent: pending prep + prepped + on the way + at Amazon (' + n0(pend + fbaTotal(p)) + ' in all), at the same pace as FBA cover."><div class="k"><i style="background:' + K.pend + '"></i>With pending</div><div class="v">' + coverBadge(coverPend) + '</div><div class="x" style="font-size:10px;font-weight:700;overflow:visible;text-overflow:clip">(PENDING + FBA)</div></div>' : '';
+    const withPending = L.pend > 0 ? '<div class="oh2-st" title="Days the stock lasts once Pending Prep is sent: pending prep + prepped + on the way + at Amazon (' + n0(L.pend + fba) + ' in all), at the same pace as FBA cover."><div class="k"><i style="background:' + K.pend + '"></i>With pending</div><div class="v">' + coverBadge(days(L.pend + fba)) + '</div><div class="x" style="font-size:10px;font-weight:700;overflow:visible;text-overflow:clip">(PENDING + FBA)</div></div>' : '';
     return '<div class="oh2-stats">' +
-      cell('Pending', K.pend, n0(p.pending_prep), split(p.pending_single, p.pending_duo)) +
-      cell('Prepped', K.prep, n0(p.prepped), split(p.prepped_single, p.prepped_duo)) +
+      cell('Pending', K.pend, n0(L.pend), L.pendSub) +
+      cell('Prepped', K.prep, n0(L.prep), L.prepSub) +
       // tap: the shipments behind it, with Amazon's status (owner 11/30). When
       // the app says more is on the way than Amazon's own inbound count, say
       // so on the tile: a shipment Amazon received may not be cleared yet.
-      '<div class="oh2-st" style="cursor:pointer" onclick="ohTransit(\'' + q1(p.asin) + '\',' + (lt.way || 0) + ')" title="Left the warehouse, not checked in at Amazon yet. Tap for the shipments."><div class="k"><i style="background:' + K.way + '"></i>On the way</div><div class="v' + (t ? '' : ' dim') + '">' + n0(t) + '</div>' +
-        (t > (lt.way || 0) ? '<div class="x" style="color:#b7791f;font-weight:700" title="Amazon\'s own inbound count is lower. Tap to see which shipments.">⚠ Amz ' + n0(lt.way || 0) + '</div>' : (waySub ? '<div class="x">' + E(waySub) + '</div>' : '')) + '</div>' +
-      cell('At Amazon', K.fba, n0(lt.at), lt.way ? lt.way + ' inbound' : '', 'Bottles at Amazon across this product’s listings (single + duos)') +
-      '<div class="oh2-st oh2-gt" title="What FBA cover counts: prepped + on the way + at Amazon. The shelf (Available) is not in it."><div class="k">FBA total</div><div class="v">' + n0(fbaTotal(p)) + '</div><div class="x">(PREP + WAY + AMZ)</div></div>' +
-      '<div class="oh2-st" title="Days the stock lasts: prepped (labelled, ready to ship) + on the way + at Amazon, ÷ the 3P avg a month (the best estimate when there is no 3P avg). Loose stock and Pending Prep are not counted."><div class="k">FBA cover</div><div class="v">' + coverBadge(cover) + '</div></div>' +
+      '<div class="oh2-st" style="cursor:pointer" onclick="ohTransit(\'' + q1(p.asin) + '\',' + (L.allWay || 0) + ')" title="Left the warehouse, not checked in at Amazon yet. Tap for the shipments."><div class="k"><i style="background:' + K.way + '"></i>On the way</div><div class="v' + (L.way ? '' : ' dim') + '">' + n0(L.way) + '</div>' +
+        (L.way > L.amzWay ? '<div class="x" style="color:#b7791f;font-weight:700" title="Amazon\'s own inbound count is lower. Tap to see which shipments.">⚠ Amz ' + n0(L.amzWay) + '</div>' : (L.waySub ? '<div class="x">' + E(L.waySub) + '</div>' : '')) + '</div>' +
+      cell('At Amazon', K.fba, n0(L.at), L.amzWay ? L.amzWay + ' inbound' : '', L.atTitle) +
+      '<div class="oh2-st oh2-gt" title="What FBA cover counts: prepped + on the way + at Amazon. The shelf (Available) is not in it."><div class="k">FBA total</div><div class="v">' + n0(fba) + '</div><div class="x">(PREP + WAY + AMZ)</div></div>' +
+      '<div class="oh2-st" title="Days the stock lasts: prepped (labelled, ready to ship) + on the way + at Amazon, ÷ the 3P avg a month (the best estimate when there is no 3P avg). Loose stock and Pending Prep are not counted."><div class="k">FBA cover</div><div class="v">' + coverBadge(days(fba)) + '</div></div>' +
       withPending +
       '</div>';
   }
