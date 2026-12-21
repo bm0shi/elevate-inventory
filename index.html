@@ -1791,8 +1791,16 @@ function nsPlan(id){
     const sug=(needCat[0]&&needCat[0].prepSuggest)||null;
     const catSel=i=>'<select class="nsCat" data-msku="'+esc(i.msku)+'" style="display:block;margin-top:3px;padding:8px;font-size:15px;border:2px solid #c0392b;border-radius:8px;min-width:260px">'
       +NS_PREP_CATS.map(c=>{ const n=sug&&sug.byCategory&&sug.byCategory[c.id]?sug.byCategory[c.id].count:0; return '<option value="'+c.id+'"'+(sug&&sug.category===c.id?' selected':'')+'>'+esc(c.label)+' — '+esc(c.floor)+(n?' ('+n+' of your SKUs)':'')+'</option>'; }).join('')+'</select>';
+    // Small parcel: products with no box on file yet (owner 12/21, nail glue packs)
+    const needSize=p.status==='error'&&p.packing&&!p.packing.sentAt?(p.packing.needSize||[]):[];
+    const szIn=(cls,i,v,ph,w)=>'<input class="'+cls+'" data-asin="'+esc(i.asin||'')+'" type="number" min="0" step="any" value="'+(v!=null?esc(String(v)):'')+'" placeholder="'+ph+'" style="width:'+(w||64)+'px;padding:8px;font-size:15px;text-align:center;border:2px solid '+(v?'#d5d9d9':'#c0392b')+';border-radius:8px">';
     if(p.status==='error') h+='<div class="box" style="border:3px solid #c0392b;background:#fdecea"><b style="color:#c0392b;font-size:16px">⚠️ Amazon stopped at this step</b><div style="margin-top:6px;font-size:14px;white-space:pre-wrap">'+esc(p.error||'')+'</div>'
-      +(needCat.length?'<div class="hint" style="margin-top:8px">Amazon has never been told what prep these SKUs need (Send to Amazon asks this on the spot). Pick the category, as in Seller Central\'s "Choose prep category"'+(sug&&sug.category?'; '+sug.count+' of your '+sug.total+' SKUs at Amazon are '+esc((NS_PREP_CATS.find(c=>c.id===sug.category)||{label:sug.category}).label)+', so that\'s pre-filled':'')+'. The app sets it at Amazon and sends the plan again.</div>'
+      +(needSize.length?'<div class="hint" style="margin-top:8px">For each product: how many units go in one box, the box size, and what one unit weighs. They\'re saved on the product (Shipment Production uses the same numbers), and the boxes are planned from them.</div>'
+          +'<table style="width:100%;border-collapse:collapse;margin-top:8px;box-shadow:none;background:transparent"><tr>'+prodTh('PRODUCT','left')+prodTh('UNITS')+prodTh('PER BOX')+prodTh('BOX L × W × H (IN)')+prodTh('1 UNIT (LB)')+'</tr>'
+          +needSize.map(i=>'<tr>'+prodTd('<b>'+(i.asin&&typeof amzLinkSized==='function'?amzLinkSized(i.asin,i.name||i.msku):esc(String(i.name||i.msku)))+'</b><div class="hint" style="font-family:monospace">'+esc(i.msku)+'</div>','left')+prodTd(String(i.units||''))
+            +prodTd(szIn('nsSzQ',i,i.caseQty,'12',70))+prodTd(szIn('nsSzL',i,i.len,'L')+' × '+szIn('nsSzW',i,i.wid,'W')+' × '+szIn('nsSzH',i,i.hgt,'H'))+prodTd(szIn('nsSzU',i,i.unitLb,'0.2',76))+'</tr>').join('')+'</table>'
+          +'<button class="action" onclick="nsSaveSizes('+p.id+')" style="margin-top:12px;background:#c0392b">Save sizes &amp; retry →</button>'
+      :needCat.length?'<div class="hint" style="margin-top:8px">Amazon has never been told what prep these SKUs need (Send to Amazon asks this on the spot). Pick the category, as in Seller Central\'s "Choose prep category"'+(sug&&sug.category?'; '+sug.count+' of your '+sug.total+' SKUs at Amazon are '+esc((NS_PREP_CATS.find(c=>c.id===sug.category)||{label:sug.category}).label)+', so that\'s pre-filled':'')+'. The app sets it at Amazon and sends the plan again.</div>'
           +needCat.map(i=>'<div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap"><b style="flex:1;min-width:220px">'+esc(String(i.name||i.msku).slice(0,70))+' <span class="hint" style="font-family:monospace">'+esc(i.msku)+'</span></b>'
           +'<label style="font-size:11px;font-weight:900;color:#5a6472">PREP CATEGORY'+catSel(i)+'</label></div>').join('')
         +'<button class="action" onclick="nsSavePrepCat('+p.id+')" style="margin-top:12px;background:#c0392b">Save prep category &amp; retry →</button>'
@@ -2181,6 +2189,19 @@ function nsSaveExp(id){
 function nsRemove(id){
   if(!confirm('Remove this plan from the app?\n\nUse this when it was cancelled or deleted in Seller Central. Nothing is sent to Amazon and no stock changes. Its FBA shipments stay in Shipment Production — delete them there too if you want them gone.')) return;
   ownerApi('/api/inbound/plans/'+id+'/remove',{method:'POST',body:'{}'}).then(d=>{ if(!d||d.ok===false){ toast((d&&d.error)||'Not removed',true); return; } toast('Removed from the app'); clearTimeout(_nsPoll); _ns=null; prodOpen(); });
+}
+// Small parcel's missing boxes: each product's units per box, box size and
+// unit weight, saved like Shipment Production saves them, then Retry.
+function nsSaveSizes(id){
+  const v=(cls,a)=>{ const e=document.querySelector('.'+cls+'[data-asin="'+a+'"]'); return e?Number(e.value):NaN; };
+  const asins=[...new Set([...document.querySelectorAll('.nsSzQ')].map(e=>e.dataset.asin))];
+  const bad=[], rows=asins.map(a=>({asin:a, caseQty:v('nsSzQ',a), len:v('nsSzL',a), wid:v('nsSzW',a), hgt:v('nsSzH',a), unitWeight:v('nsSzU',a)}));
+  rows.forEach(r=>{ if(!r.asin||!(r.caseQty>=1&&Number.isInteger(r.caseQty))||!(r.len>0&&r.wid>0&&r.hgt>0)||!(r.unitWeight>0)) bad.push(r.asin||'?'); });
+  if(bad.length){ toast('Fill in every box: whole units per box, the three box sides and the unit weight',true); return; }
+  Promise.all(rows.map(r=>api('/api/pack/product',{method:'POST',body:JSON.stringify(r)}))).then(rs=>{
+    const no=rs.find(d=>!d||d.ok===false); if(no){ toast((no&&no.error)||'Not saved',true); return; }
+    toast('Saved. Sending the boxes to Amazon…'); nsRetry(id);
+  }).catch(e=>toast(e.message||'Not saved',true));
 }
 function nsRetry(id){ ownerApi('/api/inbound/plans/'+id+'/retry',{method:'POST',body:'{}'}).then(d=>{ if(!d||d.ok===false) toast((d&&d.error)||'error',true); nsPlan(id); }); }
 function nsCancel(id){

@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'spdfirst-1243';
+const BUILD_ID = 'spdsize-1244';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -2945,6 +2945,20 @@ async function planPackFirst(id, p, S, step) {
     if (!x || !(x.case_len > 0 && x.case_wid > 0 && x.case_hgt > 0 && x.unit_weight_lb > 0)) continue;
     lines[it.msku] = { perBox: x.case_qty > 0 ? Number(x.case_qty) : (duos.has(a) ? 6 : 12), len: Number(x.case_len), wid: Number(x.case_wid), hgt: Number(x.case_hgt), unitLb: Number(x.unit_weight_lb) };
   }
+  // A product with no case size / box / unit weight yet (owner 12/21: the
+  // nail glue packs and kits, never built in Shipment Production, so there
+  // was nowhere to set them): the plan page asks for them right there
+  // (packing.needSize → "Save sizes & retry"), then Retry carries on.
+  const need = [];
+  for (const g of groups) for (const it of g.items) if (!lines[it.msku] && !need.some(n => n.msku === it.msku)) {
+    const a = it.asin || asinOf[it.msku], x = P[a] || {}, i = p.items.find(y => y.msku === it.msku) || {};
+    need.push({ msku: it.msku, asin: a || null, name: i.name || it.msku, units: Number(it.quantity) || 0,
+      caseQty: x.case_qty || null, len: x.case_len || null, wid: x.case_wid || null, hgt: x.case_hgt || null, unitLb: x.unit_weight_lb || null });
+  }
+  if (need.length) {
+    await pool.query('UPDATE inv_inbound_plans SET packing=$2 WHERE id=$1', [id, JSON.stringify({ ...pk, needSize: need })]);
+    throw new Error('Small parcel needs each product\'s box before Amazon picks the warehouses, and ' + need.length + ' product' + (need.length === 1 ? ' has' : 's have') + ' none on file yet: ' + need.map(n => String(n.name).slice(0, 60)).join(', ') + '. Enter them below and press Save sizes & retry.');
+  }
   const plan = inboundLib.packFirstBoxes(groups, lines, S);
   if (plan.problems.length) throw new Error('Small parcel needs the boxes before Amazon picks the warehouses. ' + plan.problems.join(' '));
   const big = inboundLib.spdProblems(plan.body.packageGroupings.flatMap(g => g.boxes).map((b, k) => ({ ...b, box_no: k + 1 })));
@@ -2964,6 +2978,7 @@ async function planPackFirst(id, p, S, step) {
     r = await amzInbound.setPackingInformation(p.plan_id, body.body); how = 'BOX_CONTENT_PROVIDED';
   }
   if (r && r.operationId) await amzInbound.waitOperation(r.operationId, { onProgress: step });
+  delete pk.needSize;
   pk = { ...pk, sentAt: new Date().toISOString(), how, boxes: n,
     groupBoxes: groups.map(g => ({ packingGroupId: g.packingGroupId, boxes: plan.boxes.filter(b => b.packingGroupId === g.packingGroupId).length,
       lines: g.items.map(i => ({ msku: i.msku, units: Number(i.quantity) || 0, perBox: (lines[i.msku] || {}).perBox })) })) };
