@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'capfold2-1242';
+const BUILD_ID = 'spdfirst-1243';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -1322,6 +1322,7 @@ async function initDb() {
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS stage TEXT;              -- which job Retry reruns
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS stage_args JSONB;
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS placement_id TEXT;
+      ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS packing JSONB;         -- small parcel: the packing option and boxes sent BEFORE placement (planPackFirst)
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS ship_mode TEXT;        -- 'spd' = small parcel (UPS), else freight; picked on the plan page (owner 12/18)
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS shipments JSONB;         -- [{shipmentId, fc, boxes, units, pallets}]
       ALTER TABLE inv_inbound_plans ADD COLUMN IF NOT EXISTS freight JSONB;           -- {readyDate, stackable, quotes:{shipmentId:[..]}}
@@ -2868,6 +2869,11 @@ async function planPart1(id, step) {
       }
     }
   }
+  // Small parcel: the boxes go to Amazon BEFORE the destinations (owner
+  // 12/21: a UPS plan sent pack-later reached Seller Central as "Skip packing
+  // and continue", freight only). Done once; recorded as each part is accepted.
+  p = (await pool.query('SELECT * FROM inv_inbound_plans WHERE id=$1', [id])).rows[0];
+  if (p.ship_mode === 'spd' && !(p.packing && p.packing.sentAt)) await planPackFirst(id, p, S, step);
   if (!p.placement) {
     await step('Getting destination options and fees from Amazon…');
     const gp = await amzInbound.generatePlacementOptions(p.plan_id);
@@ -2904,6 +2910,67 @@ async function planPart1(id, step) {
 // own math only (inboundLib.estimatePallets: each product's saved case or
 // Amazon package size + unit weight, the floor's pallet limits); nothing is
 // sent to Amazon. The real pallets come from the floor at the end.
+// Small parcel's "Pack individual units" step of Send to Amazon, from the
+// app (lib/inbound.js pickPackingOption, packFirstBoxes): confirm a packing
+// option that allows small parcel, plan each packing group's boxes from the
+// products' case size, case box and unit weight, check them against UPS's
+// limits (50 lb, 25 in a side), send them. Then the destinations Amazon offers
+// are pack-first ones, and UPS is allowed. Resumable: the packing option is
+// recorded once confirmed, the boxes once Amazon accepts them.
+async function planPackFirst(id, p, S, step) {
+  let pk = p.packing || {};
+  if (!pk.optionId) {
+    await step('Asking Amazon how the boxes can be packed for small parcel…');
+    const g = await amzInbound.generatePackingOptions(p.plan_id);
+    if (g && g.operationId) await amzInbound.waitOperation(g.operationId, { onProgress: step });
+    const opt = inboundLib.pickPackingOption(await amzInbound.listPackingOptions(p.plan_id), 'spd');
+    if (!opt) throw new Error('Amazon offered no way to pack this plan for small parcel (UPS). Switch it to Freight, or cancel it and start a new one.');
+    await step('Confirming the packing option with Amazon…');
+    const c = await amzInbound.confirmPackingOption(p.plan_id, opt.packingOptionId);
+    if (c && c.operationId) await amzInbound.waitOperation(c.operationId, { onProgress: step });
+    pk = { optionId: opt.packingOptionId, groups: opt.packingGroups || [], confirmedAt: new Date().toISOString() };
+    await pool.query('UPDATE inv_inbound_plans SET packing=$2 WHERE id=$1', [id, JSON.stringify(pk)]);
+  }
+  const groups = [];
+  for (const gid of pk.groups) groups.push({ packingGroupId: gid, items: await amzInbound.listPackingGroupItems(p.plan_id, gid) });
+  // Case size, case box and unit weight per seller SKU, as Shipment Production
+  // has them (a duo's usual case is 6, a single's 12, when none is saved).
+  const asinOf = {}; for (const i of p.items) asinOf[i.msku] = i.asin;
+  const asins = [...new Set(groups.flatMap(g => g.items.map(i => i.asin || asinOf[i.msku])).filter(Boolean))];
+  const P = {}; for (const r of (await pool.query('SELECT asin, case_qty, case_len, case_wid, case_hgt, unit_weight_lb FROM inv_products WHERE asin = ANY($1)', [asins])).rows) P[r.asin] = r;
+  const duos = new Set((await pool.query('SELECT DISTINCT bundle_asin FROM inv_bundles WHERE bundle_asin = ANY($1)', [asins])).rows.map(r => r.bundle_asin));
+  const lines = {};
+  for (const g of groups) for (const it of g.items) {
+    const a = it.asin || asinOf[it.msku], x = P[a];
+    if (!x || !(x.case_len > 0 && x.case_wid > 0 && x.case_hgt > 0 && x.unit_weight_lb > 0)) continue;
+    lines[it.msku] = { perBox: x.case_qty > 0 ? Number(x.case_qty) : (duos.has(a) ? 6 : 12), len: Number(x.case_len), wid: Number(x.case_wid), hgt: Number(x.case_hgt), unitLb: Number(x.unit_weight_lb) };
+  }
+  const plan = inboundLib.packFirstBoxes(groups, lines, S);
+  if (plan.problems.length) throw new Error('Small parcel needs the boxes before Amazon picks the warehouses. ' + plan.problems.join(' '));
+  const big = inboundLib.spdProblems(plan.body.packageGroupings.flatMap(g => g.boxes).map((b, k) => ({ ...b, box_no: k + 1 })));
+  if (big.length) throw new Error('These boxes are over UPS\'s limits (50 lb, 25 in a side): ' + big.join('; ') + '. Lower the case size in Shipment Production, or switch the plan to Freight.');
+  const n = plan.boxes.length;
+  await step(`Sending ${n} box${n === 1 ? '' : 'es'} to Amazon (packed first, for UPS)…`);
+  let r, how = 'BARCODE_2D';
+  try { r = await amzInbound.setPackingInformation(p.plan_id, plan.body); }
+  catch (e) {
+    // Amazon refusing 2D barcode boxes here: send the same boxes with their
+    // contents listed instead (each planned box holds one product).
+    console.error(`[Inbound] plan ${id} 2D barcode packing refused, sending contents:`, e.message);
+    const owners = {}; for (const i of p.items) owners[i.msku] = { prepOwner: i.prepOwner, labelOwner: i.labelOwner };
+    const body = inboundLib.packingBody(groups.map(g => ({ packingGroupId: g.packingGroupId, mskus: g.items.map(i => i.msku) })),
+      plan.boxes.map(b => ({ ...b, weight_lb: b.weight_lb })), { prepOwner: p.prep_owner, owners });
+    if (body.problems.length) throw e;
+    r = await amzInbound.setPackingInformation(p.plan_id, body.body); how = 'BOX_CONTENT_PROVIDED';
+  }
+  if (r && r.operationId) await amzInbound.waitOperation(r.operationId, { onProgress: step });
+  pk = { ...pk, sentAt: new Date().toISOString(), how, boxes: n,
+    groupBoxes: groups.map(g => ({ packingGroupId: g.packingGroupId, boxes: plan.boxes.filter(b => b.packingGroupId === g.packingGroupId).length,
+      lines: g.items.map(i => ({ msku: i.msku, units: Number(i.quantity) || 0, perBox: (lines[i.msku] || {}).perBox })) })) };
+  // The destinations offered before this were pack-later ones (freight only).
+  await pool.query('UPDATE inv_inbound_plans SET packing=$2, placement=NULL WHERE id=$1', [id, JSON.stringify(pk)]);
+  p.packing = pk; p.placement = null;
+}
 async function guessPallets(id, step) {
   const p = (await pool.query('SELECT * FROM inv_inbound_plans WHERE id=$1', [id])).rows[0];
   const S = await packSettings();
@@ -3149,7 +3216,10 @@ app.post('/api/inbound/plans', auth, async (req, res) => {
   }
   // Prep owner is worked out per product (Amazon's prep data, planPart1); NONE is only the default.
   const prep = b.prepOwner === 'SELLER' ? 'SELLER' : 'NONE';
-  const r = await pool.query('INSERT INTO inv_inbound_plans(name, items, prep_owner, ship_from) VALUES($1,$2,$3,$4) RETURNING id', [String(b.name || '').trim().slice(0, 40) || await defaultPlanName(), JSON.stringify(items), prep, JSON.stringify(from)]);
+  // Freight or small parcel is chosen HERE (owner 12/21): small parcel changes
+  // what Amazon is sent before it offers destinations (planPackFirst).
+  const shipMode = b.mode === 'spd' ? 'spd' : 'ltl';
+  const r = await pool.query('INSERT INTO inv_inbound_plans(name, items, prep_owner, ship_from, ship_mode) VALUES($1,$2,$3,$4,$5) RETURNING id', [String(b.name || '').trim().slice(0, 40) || await defaultPlanName(), JSON.stringify(items), prep, JSON.stringify(from), shipMode]);
   const id = r.rows[0].id;
   runPlanJob(id, 'Starting…', (step) => planPart1(id, step));
   res.json({ ok: true, id });
@@ -3375,9 +3445,19 @@ async function planPlace(id, args, step) {
       ON CONFLICT (shipment_id) DO UPDATE SET amz=$6, fc=$3, ship_to=$4`,
       [fba, name, dst.warehouseId || null, shipTo ? JSON.stringify(shipTo) : null, JSON.stringify(p.ship_from ? packAddr(p.ship_from) : (S.shipFrom || null)),
        JSON.stringify({ source: 'app', inboundPlanId: p.plan_id, shipmentId: shId, fc: dst.warehouseId || null, items, planRow: id })]);
-    ships.push({ shipmentId: shId, fba, fc: dst.warehouseId || null, units: items.reduce((t, i) => t + i.qty, 0) });
+    const sh = { shipmentId: shId, fba, fc: dst.warehouseId || null, units: items.reduce((t, i) => t + i.qty, 0) };
+    // Packed first (small parcel): Amazon already has this shipment's boxes,
+    // so there is no box info to send later; the pallets are only a guess in
+    // case the owner switches to freight.
+    if (p.packing && p.packing.sentAt) {
+      const amzBoxes = await amzInbound.listShipmentBoxes(p.plan_id, shId);
+      const shapes = amzBoxes.map(inboundLib.boxShape);
+      Object.assign(sh, { boxesSentAt: p.packing.sentAt, packedFirst: true, boxes: shapes.reduce((t, b) => t + (b.quantity || 1), 0), pallets: inboundLib.palletize(shapes, S) });
+    }
+    ships.push(sh);
   }
-  await pool.query("UPDATE inv_inbound_plans SET shipments=$2, status='building', step=NULL, updated_at=now() WHERE id=$1", [id, JSON.stringify(ships)]);
+  const packedFirst = ships.length && ships.every(s => s.packedFirst);
+  await pool.query("UPDATE inv_inbound_plans SET shipments=$2, status=$3, step=NULL, updated_at=now() WHERE id=$1", [id, JSON.stringify(ships), packedFirst ? 'pallets' : 'building']);
   await saveBookedCost(ships, 'placement', splitByUnits(ships, opt.fee || 0), 'Placement fee confirmed in the app');
 }
 // The fees the app itself confirmed with Amazon, saved on the shipment's
@@ -3619,13 +3699,28 @@ async function planConfirm(id, args, step) {
     await saveBookedCost(wave, 'freight', Object.keys(by).length ? by : splitByUnits(wave, args.freight || 0), 'Freight booked in the app');
   }
 }
-// Freight or small parcel (UPS), picked on the plan page from the destination
-// step on (owner 12/18: "when I send ticked to production it gives me options
-// for freight only"). Only a preference: the quotes step sends the mode again.
+// Freight or small parcel (UPS). Picked when the plan is created (owner
+// 12/21); this switches it later. Small parcel needs the boxes sent BEFORE the
+// destination is confirmed (planPackFirst), so on a plan made for freight:
+//  - destination not confirmed yet: the packing step runs now and Amazon is
+//    asked for new destinations (free);
+//  - destination confirmed: refused. Amazon took it as "Skip packing and
+//    continue" and allows only freight for it; cancel it in Seller Central and
+//    make a new plan with Small parcel picked.
+// A plan packed first can still go by freight.
 app.post('/api/inbound/plans/:id/mode', auth, async (req, res) => {
-  const mode = req.body && req.body.mode === 'spd' ? 'spd' : 'ltl';
-  const r = await pool.query('UPDATE inv_inbound_plans SET ship_mode=$2 WHERE id=$1 RETURNING id', [parseInt(req.params.id, 10) || 0, mode]);
-  if (!r.rows.length) return res.status(404).json({ ok: false, error: 'Not found' });
+  const id = parseInt(req.params.id, 10) || 0, mode = req.body && req.body.mode === 'spd' ? 'spd' : 'ltl';
+  const p = (await pool.query('SELECT status, plan_id, ship_mode, packing, placement_confirmed_at FROM inv_inbound_plans WHERE id=$1', [id])).rows[0];
+  if (!p) return res.status(404).json({ ok: false, error: 'Not found' });
+  if (planJobs.has(id)) return res.status(409).json({ ok: false, error: 'Amazon is still working on this plan.' });
+  const packed = !!(p.packing && p.packing.sentAt);
+  if (mode === 'spd' && !packed && p.placement_confirmed_at)
+    return res.status(409).json({ ok: false, error: 'freight_only', message: 'This plan\'s destination was confirmed as a freight plan (boxes sent after the destination), and Amazon allows only freight for it now. To send it by UPS, cancel this shipment in Seller Central and create a new plan here with 📦 Small parcel picked.' });
+  await pool.query('UPDATE inv_inbound_plans SET ship_mode=$2 WHERE id=$1', [id, mode]);
+  if (mode === 'spd' && !packed && p.plan_id && !p.placement_confirmed_at && ['placement', 'error'].includes(p.status)) {
+    runPlanJob(id, 'Packing first for small parcel…', (step) => planPart1(id, step));
+    return res.json({ ok: true, mode, repacking: true });
+  }
   res.json({ ok: true, mode });
 });
 // Confirm a destination. The owner saw its fee; it must still be the fee on file.
@@ -3708,7 +3803,7 @@ app.post('/api/inbound/plans/:id/quote', auth, async (req, res) => {
     // the same boxes that were sent to Amazon; `force` when the owner knows better.
     const S = await packSettings(), problems = [];
     for (const sh of inFlight(p)) {
-      if (sh.estimated) continue;   // its boxes aren't all built yet
+      if (sh.estimated || sh.packedFirst) continue;   // its boxes aren't all built yet / were checked when packed first
       const ps = (await pool.query('SELECT amz FROM inv_pack_shipments WHERE shipment_id=$1', [sh.fba])).rows[0];
       const body = inboundLib.shipmentBoxesBody(sh.shipmentId, await floorBoxes(sh.fba, (ps && ps.amz && ps.amz.items) || []), S);
       const boxes = body.body ? body.body.packageGroupings[0].boxes.map((x, k) => ({ ...x, box_no: k + 1 })) : [];

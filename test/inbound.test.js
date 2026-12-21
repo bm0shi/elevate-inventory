@@ -305,3 +305,36 @@ test('spdProblems names boxes over the small-parcel weight or size', () => {
   assert.ok(ib.isSmallParcel({ shippingMode: 'GROUND_SMALL_PARCEL' }));
   assert.ok(!ib.isSmallParcel({ mode: 'FREIGHT_LTL' }));
 });
+
+// Small parcel packs first (owner 12/21: a UPS plan reached Amazon as "Skip
+// packing and continue", which Amazon only allows by freight).
+test('pickPackingOption: an option that allows small parcel, fewest packing groups', () => {
+  const { pickPackingOption } = require('../lib/inbound');
+  const opts = [
+    { packingOptionId: 'ltl-only', status: 'OFFERED', packingGroups: ['g1'], supportedShippingConfigurations: [{ shippingMode: 'FREIGHT_LTL', shippingSolution: 'AMAZON_PARTNERED_CARRIER' }] },
+    { packingOptionId: 'spd-two', status: 'OFFERED', packingGroups: ['g1', 'g2'], supportedShippingConfigurations: [{ shippingMode: 'GROUND_SMALL_PARCEL' }] },
+    { packingOptionId: 'spd-one', status: 'OFFERED', packingGroups: ['g1'], supportedShippingConfigurations: [{ shippingMode: 'GROUND_SMALL_PARCEL' }, { shippingMode: 'FREIGHT_LTL' }] },
+    { packingOptionId: 'gone', status: 'EXPIRED', packingGroups: [], supportedShippingConfigurations: [{ shippingMode: 'GROUND_SMALL_PARCEL' }] },
+  ];
+  assert.strictEqual(pickPackingOption(opts, 'spd').packingOptionId, 'spd-one');
+  assert.strictEqual(pickPackingOption(opts.slice(0, 1), 'spd'), null);
+  // Amazon not saying which modes: taken as allowed
+  assert.strictEqual(pickPackingOption([{ packingOptionId: 'x', status: 'OFFERED', packingGroups: ['g'] }], 'spd').packingOptionId, 'x');
+});
+
+test('packFirstBoxes: each packing group in case-size boxes, 2D barcode, weight with packaging', () => {
+  const { packFirstBoxes, spdProblems } = require('../lib/inbound');
+  const lines = { A: { perBox: 12, len: 12, wid: 9, hgt: 10, unitLb: 1.2 }, B: { perBox: 6, len: 10, wid: 8, hgt: 8, unitLb: 2 } };
+  const r = packFirstBoxes([{ packingGroupId: 'pg1', items: [{ msku: 'A', quantity: 30 }] }, { packingGroupId: 'pg2', items: [{ msku: 'B', quantity: 6 }] }], lines, {});
+  assert.deepStrictEqual(r.problems, []);
+  assert.deepStrictEqual(r.body.packageGroupings.map(g => [g.packingGroupId, g.boxes.length]), [['pg1', 3], ['pg2', 1]]);
+  const b = r.body.packageGroupings[0].boxes[0];
+  assert.strictEqual(b.contentInformationSource, 'BARCODE_2D');
+  assert.ok(!b.items, '2D barcode boxes carry no item list');
+  assert.strictEqual(b.weight.value, Math.round((12 * 1.2 + 1.5 + 12 * 0.05) * 100) / 100);
+  assert.deepStrictEqual(r.boxes.filter(x => x.packingGroupId === 'pg1').map(x => x.items[0].qty), [12, 12, 6]);
+  assert.deepStrictEqual(spdProblems(r.body.packageGroupings.flatMap(g => g.boxes)), []);
+  // a product with no case size is named, not guessed
+  const miss = packFirstBoxes([{ packingGroupId: 'pg1', items: [{ msku: 'C', quantity: 5 }] }], lines, {});
+  assert.match(miss.problems[0], /^C: no case size/);
+});
