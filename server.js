@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'spdgroups-1246';
+const BUILD_ID = 'spdweight-1247';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -2902,7 +2902,7 @@ async function planPart1(id, step) {
     await pool.query('UPDATE inv_inbound_plans SET placement=$2 WHERE id=$1', [id, JSON.stringify(opts)]);
     p.placement = opts;
   }
-  if (p.placement.some(o => !o.guess || o.guess.freight === undefined)) await guessPallets(id, step);
+  if (p.placement.some(o => !o.guess || o.guess.freight === undefined || (packedPerUnit(p.packing) && !o.guess.parcel))) await guessPallets(id, step);
   await pool.query("UPDATE inv_inbound_plans SET status='placement', step=NULL, updated_at=now() WHERE id=$1", [id]);
 }
 // Pallet GUESS for each destination option, so a 5-warehouse split can be
@@ -3012,12 +3012,38 @@ async function planPackFirst(id, p, S, step) {
   }
   if (r && r.operationId) await amzInbound.waitOperation(r.operationId, { onProgress: step });
   delete pk.needSize;
-  pk = { ...pk, sentAt: new Date().toISOString(), how, boxes: n,
+  const perUnit = {};
+  for (const g of groups) for (const it of g.items) {
+    const bx = plan.boxes.filter(b => b.items.some(x => x.msku === it.msku)), u = Number(it.quantity) || 0;
+    if (u && bx.length) perUnit[it.msku] = { lb: bx.reduce((t, b) => t + b.weight_lb, 0) / u, boxes: bx.length / u };
+  }
+  pk = { ...pk, perUnit, sentAt: new Date().toISOString(), how, boxes: n,
     groupBoxes: groups.map(g => ({ packingGroupId: g.packingGroupId, boxes: plan.boxes.filter(b => b.packingGroupId === g.packingGroupId).length,
       lines: g.items.map(i => ({ msku: i.msku, units: Number(i.quantity) || 0, perBox: (lines[i.msku] || {}).perBox })) })) };
   // The destinations offered before this were pack-later ones (freight only).
   await pool.query('UPDATE inv_inbound_plans SET packing=$2, placement=NULL WHERE id=$1', [id, JSON.stringify(pk)]);
   p.packing = pk; p.placement = null;
+}
+// Weight per unit of each seller SKU, as packed, from the boxes a small
+// parcel plan sent first (owner 12/22: "i put in 10 lbs and 4lbs - where is
+// 84lb and 72lb coming from?": the destination table showed the pallet guess,
+// a 70 lb pallet included, not the boxes). Hand-packed boxes: each group's
+// packed weight spread over its units; planned boxes: each SKU's boxes.
+// → { msku: lb per unit, plus boxes per unit } or null.
+function packedPerUnit(pk) {
+  if (!pk || !pk.sentAt) return null;
+  if (pk.perUnit) return pk.perUnit;
+  const out = {};
+  if (pk.ownBoxes && pk.ownBoxes.length && pk.groupList && pk.groupList.length) {
+    const ids = pk.groupList.map(g => g.packingGroupId);
+    for (const g of pk.groupList) {
+      const bx = pk.ownBoxes.filter(b => (b.group || (ids.length === 1 ? ids[0] : null)) === g.packingGroupId);
+      const units = g.items.reduce((t, i) => t + (Number(i.units) || 0), 0); if (!units || !bx.length) continue;
+      const lb = bx.reduce((t, b) => t + (Number(b.weight) || 0), 0) / units, boxes = bx.length / units;
+      for (const i of g.items) out[i.msku] = { lb, boxes };
+    }
+  }
+  return Object.keys(out).length ? out : null;
 }
 async function guessPallets(id, step) {
   const p = (await pool.query('SELECT * FROM inv_inbound_plans WHERE id=$1', [id])).rows[0];
@@ -3053,10 +3079,21 @@ async function guessPallets(id, step) {
         const lines = items.map(it => { const r = bySku[it.msku] || {}; return { msku: it.msku, units: Number(it.quantity) || 0, unitLb: r.unit_lb, cuft: r.cuft, perBox: r.case_qty, len: r.len, wid: r.wid, hgt: r.hgt }; });
         const est = inboundLib.estimatePallets(lines, S);
         const fr = freightEst.estimate(est.pallets, from, (o.places || [])[j] || {}, cal.k);
-        ships.push({ units: lines.reduce((t, l) => t + l.units, 0), pallets: est.pallets.length, weight: est.pallets.reduce((t, x) => t + x.weight, 0), missing: est.missing,
-          freight: fr ? fr.cost : null, miles: fr ? fr.miles : null });
+        const sh = { units: lines.reduce((t, l) => t + l.units, 0), pallets: est.pallets.length, weight: est.pallets.reduce((t, x) => t + x.weight, 0), missing: est.missing,
+          freight: fr ? fr.cost : null, miles: fr ? fr.miles : null };
+        // Small parcel packed first: the weight and boxes are the ones sent
+        // to Amazon, shared out by units (no pallet in it).
+        const pu = packedPerUnit(p.packing);
+        if (pu && lines.every(l => pu[l.msku])) {
+          sh.weight = Math.round(lines.reduce((t, l) => t + l.units * pu[l.msku].lb, 0) * 10) / 10;
+          sh.boxes = Math.max(1, Math.round(lines.reduce((t, l) => t + l.units * pu[l.msku].boxes, 0)));
+          sh.parcel = true; sh.missing = [];
+          if (sh.miles == null) sh.miles = freightEst.miles(from, (o.places || [])[j] || {});   // no pallet estimate without product sizes
+        }
+        ships.push(sh);
       }
-      o.guess = { ships, pallets: ships.reduce((t, x) => t + x.pallets, 0), weight: ships.reduce((t, x) => t + x.weight, 0), missing: [...new Set(ships.flatMap(x => x.missing))],
+      o.guess = { ships, pallets: ships.reduce((t, x) => t + x.pallets, 0), weight: Math.round(ships.reduce((t, x) => t + x.weight, 0) * 10) / 10, missing: [...new Set(ships.flatMap(x => x.missing))],
+        parcel: ships.length > 0 && ships.every(x => x.parcel), boxes: ships.reduce((t, x) => t + (x.boxes || 0), 0),
         freight: ships.every(x => x.freight != null) ? ships.reduce((t, x) => t + x.freight, 0) : null, calibratedOn: cal.n };
     } catch (e) { o.guess = { error: String(e.message).slice(0, 200) }; }
     await pool.query('UPDATE inv_inbound_plans SET placement=$2 WHERE id=$1', [id, JSON.stringify(opts)]);

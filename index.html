@@ -1793,7 +1793,7 @@ function nsPlan(id){
       +NS_PREP_CATS.map(c=>{ const n=sug&&sug.byCategory&&sug.byCategory[c.id]?sug.byCategory[c.id].count:0; return '<option value="'+c.id+'"'+(sug&&sug.category===c.id?' selected':'')+'>'+esc(c.label)+' — '+esc(c.floor)+(n?' ('+n+' of your SKUs)':'')+'</option>'; }).join('')+'</select>';
     // Small parcel: products with no box on file yet (owner 12/21, nail glue packs)
     const needSize=p.status==='error'&&p.packing&&!p.packing.sentAt?(p.packing.needSize||[]):[];
-    const szIn=(cls,i,v,ph,w)=>'<input class="'+cls+'" data-asin="'+esc(i.asin||'')+'" type="number" min="0" step="any" value="'+(v!=null?esc(String(v)):'')+'" placeholder="'+ph+'" style="width:'+(w||64)+'px;padding:8px;font-size:15px;text-align:center;border:2px solid '+(v?'#d5d9d9':'#c0392b')+';border-radius:8px">';
+    const szIn=(cls,i,v,ph,w)=>'<input class="'+cls+'" data-asin="'+esc(i.asin||'')+'" type="number" min="0" step="any" value="'+(v!=null?esc(String(v)):'')+'" placeholder="'+ph+'" style="width:'+(w||72)+'px;box-sizing:border-box;padding:8px 4px;font-size:15px;text-align:center;border:2px solid '+(v?'#d5d9d9':'#c0392b')+';border-radius:8px">';
     if(p.status==='error') h+='<div class="box" style="border:3px solid #c0392b;background:#fdecea"><b style="color:#c0392b;font-size:16px">⚠️ Amazon stopped at this step</b><div style="margin-top:6px;font-size:14px;white-space:pre-wrap">'+esc(p.error||'')+'</div>'
       +(needSize.length?'<div class="hint" style="margin-top:8px">For each product: how many units go in one box, the box size, and what one unit weighs. They\'re saved on the product (Shipment Production uses the same numbers), and the boxes are planned from them.</div>'
           +'<table style="width:100%;border-collapse:collapse;margin-top:8px;box-shadow:none;background:transparent"><tr>'+prodTh('PRODUCT','left')+prodTh('UNITS')+prodTh('PER BOX')+prodTh('BOX L × W × H (IN)')+prodTh('1 UNIT (LB)')+'</tr>'
@@ -1824,8 +1824,8 @@ function nsPlan(id){
     h+='<div class="box"><b style="font-size:16px">Steps</b>'+stepRow(done('plan'),'1. Plan created at Amazon')
       +stepRow(done('place'),'2. Destination confirmed → FBA ID',chosen&&p.placement_confirmed_at?(SH.map(x=>esc(x.fba)+(x.fc?' → '+nsWhere(x):'')).join(' · ')+' · placement fee '+(chosen.fee>0?$$(chosen.fee):'none')):'')
       +stepRow(done('floor'),'3. Boxes built & labelled, Finish pressed in Shipment Production')
-      +stepRow(done('boxes'),p.packing&&p.packing.sentAt?'4. Box info sent to Amazon first (small parcel, '+p.packing.boxes+' boxes planned from the case sizes)':'4. Box info sent to Amazon',sent?SH.map(x=>x.boxes+' boxes'+(x.boxCheck&&!x.boxCheck.ok?' · ⚠️ box count differs':'')).join(' · '):'')
-      +stepRow(done('freight'),(p.freight&&p.freight.mode==='spd')||(p.confirmed&&p.confirmed.mode==='spd')?'5. UPS quote for the boxes':'5. Freight quotes from the floor\'s pallets')+stepRow(done('conf'),(p.confirmed&&p.confirmed.mode==='spd')||(p.freight&&p.freight.mode==='spd')?'6. UPS booked → a UPS label for every box':'6. Freight booked → bill of lading & pallet labels',p.confirmed?esc((p.confirmed.shipments||[]).join(' · '))+' · freight '+$$(p.confirmed.freight)+' + placement '+$$(p.confirmed.placementFee)+' = <b>'+$$((Number(p.confirmed.freight)||0)+(Number(p.confirmed.placementFee)||0))+'</b>':'')+'</div>';
+      +stepRow(done('boxes')||!!(p.packing&&p.packing.sentAt),p.packing&&p.packing.sentAt?'4. Box info sent to Amazon first (small parcel, '+p.packing.boxes+(p.packing.mixed?' boxes you entered)':' boxes planned from the case sizes)'):'4. Box info sent to Amazon',sent?SH.map(x=>x.boxes+' boxes'+(x.boxCheck&&!x.boxCheck.ok?' · ⚠️ box count differs':'')).join(' · '):'')
+      +stepRow(done('freight'),p.ship_mode==='spd'||(p.freight&&p.freight.mode==='spd')||(p.confirmed&&p.confirmed.mode==='spd')?'5. UPS quote for the boxes':'5. Freight quotes from the floor\'s pallets')+stepRow(done('conf'),p.ship_mode==='spd'||(p.confirmed&&p.confirmed.mode==='spd')||(p.freight&&p.freight.mode==='spd')?'6. UPS booked → a UPS label for every box':'6. Freight booked → bill of lading & pallet labels',p.confirmed?esc((p.confirmed.shipments||[]).join(' · '))+' · freight '+$$(p.confirmed.freight)+' + placement '+$$(p.confirmed.placementFee)+' = <b>'+$$((Number(p.confirmed.freight)||0)+(Number(p.confirmed.placementFee)||0))+'</b>':'')+'</div>';
     const M=window._nsMode=window._nsMode||{};
     if(!M[p.id]) M[p.id]=(p.freight&&p.freight.mode)||p.ship_mode||'ltl';
     const spd=M[p.id]==='spd';
@@ -1836,7 +1836,9 @@ function nsPlan(id){
       // distance (partnered ground runs about 25¢/lb nearby to 65¢/lb coast
       // to coast), only to rank the options; the real quote comes after the
       // boxes are built.
-      const upsOf=o=>{ const sh=(o.guess&&o.guess.ships)||[]; if(!sh.length||sh.some(x=>!(x.weight>0)||x.miles==null)) return null; return sh.reduce((n,x)=>n+x.weight*(0.22+0.00018*x.miles),0); };
+      // Plus about $6 a box: by weight alone a 4 lb box came out near $1.
+      const upsShip=x=>x.weight>0&&x.miles!=null?6*(x.boxes||Math.max(1,Math.ceil(x.weight/40)))+x.weight*(0.22+0.00018*x.miles):null;
+      const upsOf=o=>{ const sh=(o.guess&&o.guess.ships)||[]; if(!sh.length||sh.some(x=>upsShip(x)==null)) return null; return sh.reduce((n,x)=>n+upsShip(x),0); };
       if(spd) p.placement.forEach(o=>{ o._ups=upsOf(o); });
       const shipOf=o=>spd?o._ups:(o.guess&&o.guess.freight!=null?o.guess.freight:null);
       const tots=p.placement.map(o=>shipOf(o)!=null?(o.fee||0)+shipOf(o):null), lo=Math.min(...tots.filter(x=>x!=null));
@@ -1853,20 +1855,20 @@ function nsPlan(id){
       const sub=(t)=>'<div class="hint" style="font-size:11px;margin-top:2px">'+t+'</div>';
       // Fixed column widths so every option's warehouse list lines up with the next.
       const whTable=o=>'<table style="width:100%;min-width:560px;table-layout:fixed;border-collapse:collapse;box-shadow:none;border-radius:0;font-size:13px"><colgroup><col style="width:12%"><col style="width:26%"><col style="width:11%"><col style="width:11%"><col style="width:14%"><col style="width:11%"><col style="width:15%"></colgroup>'
-        +'<tr style="color:#8a97a6;font-size:10.5px;font-weight:800;letter-spacing:0.3px"><td style="padding:2px 6px;text-align:left">FC</td><td style="padding:2px 6px;text-align:left">CITY</td><td style="padding:2px 6px;text-align:center">UNITS</td><td style="padding:2px 6px;text-align:center">PALLETS</td><td style="padding:2px 6px;text-align:center">WEIGHT</td><td style="padding:2px 6px;text-align:center">MILES</td><td style="padding:2px 6px;text-align:center">FREIGHT</td></tr>'
+        +'<tr style="color:#8a97a6;font-size:10.5px;font-weight:800;letter-spacing:0.3px"><td style="padding:2px 6px;text-align:left">FC</td><td style="padding:2px 6px;text-align:left">CITY</td><td style="padding:2px 6px;text-align:center">UNITS</td><td style="padding:2px 6px;text-align:center">'+(spd?'BOXES':'PALLETS')+'</td><td style="padding:2px 6px;text-align:center">WEIGHT</td><td style="padding:2px 6px;text-align:center">MILES</td><td style="padding:2px 6px;text-align:center">'+(spd?'EST. UPS':'FREIGHT')+'</td></tr>'
         +nsPlaces(o).map((x,k)=>{ const g=(o.guess&&o.guess.ships&&o.guess.ships[k])||{}, sid=(o.shipmentIds||[])[k];
           // tap a warehouse to see what goes there (owner 12/2: "one of the shipments is for 9 units")
           return '<tr style="border-top:1px solid #f0f3f6'+(sid?';cursor:pointer':'')+'"'+(sid?' onclick="nsShipItems('+p.id+',\''+esc(sid)+'\',this)" title="Tap to see the products going to '+esc(x.fc)+'"':'')+'><td style="padding:3px 6px;text-align:left"><b style="color:#2563a8;font-family:monospace">'+esc(x.fc)+'</b></td><td style="padding:3px 6px;text-align:left;font-weight:700;white-space:nowrap">'+esc(x.city?x.city+', '+x.state:'—')+'</td>'
-            +'<td style="padding:3px 6px;text-align:center">'+(g.units!=null?g.units.toLocaleString():'—')+(sid?' <span style="color:#2563a8;font-size:11px">▾</span>':'')+'</td><td style="padding:3px 6px;text-align:center">'+(g.pallets?'~'+g.pallets:'—')+'</td>'
+            +'<td style="padding:3px 6px;text-align:center">'+(g.units!=null?g.units.toLocaleString():'—')+(sid?' <span style="color:#2563a8;font-size:11px">▾</span>':'')+'</td><td style="padding:3px 6px;text-align:center">'+(spd?(g.boxes?'~'+g.boxes:'—'):(g.pallets?'~'+g.pallets:'—'))+'</td>'
             +'<td style="padding:3px 6px;text-align:center">'+(g.weight?'~'+Number(g.weight).toLocaleString()+' lb':'—')+'</td><td style="padding:3px 6px;text-align:center">'+(g.miles!=null?'~'+g.miles.toLocaleString():'—')+'</td>'
-            +'<td style="padding:3px 6px;text-align:center;font-weight:800">'+(spd?(g.weight>0&&g.miles!=null?money(g.weight*(0.22+0.00018*g.miles)):'—'):(g.freight!=null?money(g.freight):'—'))+'</td></tr>'; }).join('')+'</table>'
+            +'<td style="padding:3px 6px;text-align:center;font-weight:800">'+(spd?(upsShip(g)!=null?money(upsShip(g)):'—'):(g.freight!=null?money(g.freight):'—'))+'</td></tr>'; }).join('')+'</table>'
         +(o.guess&&o.guess.missing&&o.guess.missing.length?'<div style="font-size:12px;color:#b45309;font-weight:700;margin-top:4px">No weight/size on file for '+esc(o.guess.missing.join(', '))+' — left out of the estimate</div>':'')
         +(o.guess&&o.guess.error?'<div style="font-size:12px;color:#b45309;font-weight:700;margin-top:4px">No estimate: '+esc(o.guess.error)+'</div>':'');
       const col='text-align:center;vertical-align:middle;padding:12px 10px;white-space:nowrap';
-      h+='<div class="box"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><div><b style="font-size:16px">Destination options from Amazon</b><div class="hint">'+(spd?'Cheapest estimated total (placement fee + UPS) first. The UPS figure is a rough guess from weight and distance, only to compare the options. The real UPS quote comes after the boxes are built.':'Cheapest estimated total (placement fee + freight) first. Est. pallets and est. freight are our own estimates (weight, size and distance; nothing sent to Amazon), ±25–35%. The real freight quote comes at the end from the floor\'s pallets.')+'</div></div>'
-        +(p.status==='placement'&&p.placement.some(o=>!o.guess||o.guess.freight===undefined)?'<button class="action" onclick="nsGuess('+p.id+')" style="background:#eef2f6;color:#1f2733;font-size:13px;padding:8px 12px">Work out pallets &amp; freight</button>':'')+'</div>'
+      h+='<div class="box"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><div><b style="font-size:16px">Destination options from Amazon</b><div class="hint">'+(spd?'Cheapest estimated total (placement fee + UPS) first. The UPS figure is a rough guess from weight and distance, only to compare the options. The real UPS quote comes after you confirm a destination.':'Cheapest estimated total (placement fee + freight) first. Est. pallets and est. freight are our own estimates (weight, size and distance; nothing sent to Amazon), ±25–35%. The real freight quote comes at the end from the floor\'s pallets.')+'</div></div>'
+        +(p.status==='placement'&&(p.placement.some(o=>!o.guess||o.guess.freight===undefined)||nsWantBoxWeights(p))?'<button class="action" onclick="nsGuess('+p.id+')" style="background:#eef2f6;color:#1f2733;font-size:13px;padding:8px 12px">Work out pallets &amp; freight</button>':'')+'</div>'
         +'<div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse;box-shadow:none;border-radius:0"><tr>'
-          +prodTh('OPTION','left')+prodTh(spd?'EST. WEIGHT':'EST. PALLETS')+prodTh('PLACEMENT FEE')+prodTh(spd?'EST. UPS<br><span style="font-weight:600;color:#8a97a6">rough, by weight and distance</span>':'EST. FREIGHT<br><span style="font-weight:600;color:#8a97a6">±25–35%'+((p.placement[0]||{}).guess&&(p.placement[0].guess.calibratedOn||0)>0?' · learned from '+p.placement[0].guess.calibratedOn+' of your shipments':' · rate table, no freight bills yet')+'</span>')+prodTh('EST. TOTAL<br><span style="font-weight:600;color:#8a97a6">fee + freight</span>')+prodTh('')+'</tr>'
+          +prodTh('OPTION','left')+prodTh(spd?'EST. WEIGHT':'EST. PALLETS')+prodTh('PLACEMENT FEE')+prodTh(spd?'EST. UPS<br><span style="font-weight:600;color:#8a97a6">rough, by weight and distance</span>':'EST. FREIGHT<br><span style="font-weight:600;color:#8a97a6">±25–35%'+((p.placement[0]||{}).guess&&(p.placement[0].guess.calibratedOn||0)>0?' · learned from '+p.placement[0].guess.calibratedOn+' of your shipments':' · rate table, no freight bills yet')+'</span>')+prodTh('EST. TOTAL<br><span style="font-weight:600;color:#8a97a6">'+(spd?'fee + postage':'fee + freight')+'</span>')+prodTh('')+'</tr>'
         +opts.map((o,i)=>{ const g=o.guess||{}, bg=o._best?'background:#f0faf4;':'';
           const bl=o._best?'border-top:3px solid #1e8449;border-bottom:3px solid #1e8449;':'border-top:2px solid #e2e8f0;';
           return '<tr>'
@@ -2018,6 +2020,7 @@ function nsPlan(id){
       +p.items.map(i=>'<tr>'+prodTd(esc(String(i.name||i.asin).slice(0,80)),'left')+prodTd(esc(i.msku),'left','font-family:monospace')+prodTd('<b>'+i.qty+'</b>')+prodTd(i.exp?expText(i.exp):'—')+'</tr>').join('')+'</table></div>';
     el.innerHTML=h;
     if(window._nsScrollSend){ window._nsScrollSend=false; const b=document.getElementById('nsSendBoxesBtn'); if(b) setTimeout(()=>b.scrollIntoView({behavior:'smooth',block:'center'}),100); }
+    if(p.status==='placement'&&nsWantBoxWeights(p)&&!(window._nsReguess=window._nsReguess||{})[id]){ window._nsReguess[id]=1; nsGuess(id); }
     if(p.status==='working'||p.status==='new'||d.plan.running) _nsPoll=setTimeout(()=>nsPlan(id),3000);
     else if(p.status==='building') _nsPoll=setTimeout(()=>nsPlan(id),15000);   // floor progress
     // After the destination is confirmed, Cancel would need Amazon; offer an
@@ -2116,7 +2119,7 @@ function nsModeBox(p){
     +mb('ltl','🚚 Freight (pallets)','A truck picks up pallets. Best for big shipments.')
     +mb('spd','📦 Small parcel (UPS)','UPS picks up the boxes. Amazon\'s partnered rate, charged to your Amazon account. Each box up to 50 lb, 25 in a side.')
     +'</div>'+(p.placement_confirmed_at&&!(p.packing&&p.packing.sentAt)?'<div class="hint" style="margin-top:6px">This plan was made for freight (boxes sent after the destination), so Amazon allows only freight for it. For UPS, cancel it in Seller Central and create a new plan with 📦 Small parcel picked.</div>':'')
-    +(p.packing&&p.packing.sentAt?'<div class="hint" style="margin-top:6px">Packed first for small parcel: '+p.packing.boxes+' boxes planned from the case sizes and sent to Amazon. Build exactly those boxes in Shipment Production.</div>':'')
+    +(p.packing&&p.packing.sentAt?'<div class="hint" style="margin-top:6px">Packed first for small parcel: '+p.packing.boxes+(p.packing.mixed?' boxes, the ones you entered,':' boxes planned from the case sizes')+' sent to Amazon. Build exactly those boxes in Shipment Production.</div>':'')
     +(p.freight&&p.freight.mode&&p.freight.mode!==cur?'<div class="hint" style="margin-top:6px">The quotes below are for '+(p.freight.mode==='spd'?'small parcel':'freight')+'. Get new quotes to switch.</div>':'')+'</div>';
 }
 function nsSetMode(id, k){
@@ -2219,10 +2222,21 @@ function nsOwnRowsHtml(){
     const B=O[g.packingGroupId]=O[g.packingGroupId]||(G.length>1?[{}]:[{},{}]), gid=jsq(g.packingGroupId);
     const f=(k,i,ph,w)=>'<input type="number" min="0" step="any" value="'+(B[i][k]!=null?esc(String(B[i][k])):'')+'" placeholder="'+ph+'" oninput="window._nsOwn[\''+gid+'\']['+i+'].'+k+'=this.value" style="width:'+(w||76)+'px;box-sizing:border-box;padding:8px 4px;font-size:15px;text-align:center">';
     return '<div style="margin-top:10px;'+(G.length>1?'padding:10px 12px;border:2px solid #f3c1c1;border-radius:10px;background:#fff':'')+'">'
-      +(G.length>1?'<b>Group '+(gi+1)+'</b><div class="hint">'+g.items.map(it=>(it.asin&&typeof amzLinkSized==='function'?amzLinkSized(it.asin,it.name):esc(String(it.name||it.msku)))+' × '+it.units).join(' · ')+'</div>':'')
+      +(G.length>1?'<b>Group '+(gi+1)+'</b> <span class="hint">'+g.items.reduce((t,it)=>t+(Number(it.units)||0),0)+' units</span>'+nsGroupItems(g.items):'')
       +'<div style="margin-top:6px">Boxes <input type="number" min="1" max="50" value="'+B.length+'" onchange="nsOwnRows(\''+gid+'\',this.value)" style="width:70px;padding:8px;font-size:15px;text-align:center"></div>'
       +B.map((b,i)=>'<div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap"><b style="width:56px">Box '+(i+1)+'</b>'+f('len',i,'L')+' × '+f('wid',i,'W')+' × '+f('hgt',i,'H')+' <span class="hint">in</span> '+f('weight',i,'lb',90)+' <span class="hint">lb packed</span></div>').join('')+'</div>';
   }).join('');
+}
+// One product per line inside a packing group (owner 12/22: "list them
+// instead of lining them up next to each other … show the asin and fn sku
+// also for each sku line and qty").
+function nsGroupItems(items){
+  const P=window._nsPlanRow||{}, by={}; (P.items||[]).forEach(i=>{ by[i.msku]=i; });
+  return '<table style="width:100%;table-layout:fixed;border-collapse:collapse;box-shadow:none;border-radius:0;background:transparent;margin-top:6px;font-size:13px"><colgroup><col><col style="width:120px"><col style="width:130px"><col style="width:70px"></colgroup>'
+    +'<tr style="color:#8a97a6;font-size:10.5px;font-weight:800;letter-spacing:.3px"><td style="padding:2px 6px">PRODUCT</td><td style="padding:2px 6px;text-align:center">ASIN</td><td style="padding:2px 6px;text-align:center">FNSKU</td><td style="padding:2px 6px;text-align:center">UNITS</td></tr>'
+    +items.map(it=>{ const x=by[it.msku]||{}, asin=it.asin||x.asin||'', fn=it.fnsku||x.fnsku||'';
+      return '<tr style="border-top:1px solid #f3e1e1"><td style="padding:5px 6px">'+(asin&&typeof amzLinkSized==='function'?amzLinkSized(asin,it.name||x.name||it.msku):esc(String(it.name||it.msku)))+'<div class="hint" style="font-family:monospace;font-size:11px">'+esc(it.msku)+'</div></td>'
+        +'<td style="padding:5px 6px;text-align:center;font-family:monospace">'+esc(asin||'—')+'</td><td style="padding:5px 6px;text-align:center;font-family:monospace">'+esc(fn||'—')+'</td><td style="padding:5px 6px;text-align:center;font-weight:800;font-size:15px">'+(Number(it.units)||0)+'</td></tr>'; }).join('')+'</table>';
 }
 function nsOwnRows(gid, n){
   n=Math.max(1,Math.min(50,parseInt(n,10)||1)); const O=window._nsOwn=window._nsOwn||{}, B=O[gid]=O[gid]||[];
@@ -2239,6 +2253,9 @@ function nsSendOwn(id){
     window._nsOwn=null; toast('Sending your boxes to Amazon…'); nsPlan(id);
   }).catch(e=>toast(e.message||'Not sent',true));
 }
+// A small parcel plan whose estimates still come from the pallet guess
+// (packed before 12/22): worked out again from the boxes sent, once.
+function nsWantBoxWeights(p){ return !!(p&&p.ship_mode==='spd'&&p.packing&&p.packing.sentAt&&(p.packing.perUnit||(p.packing.ownBoxes&&p.packing.groupList))&&(p.placement||[]).some(o=>!(o.guess&&o.guess.parcel))); }
 function nsRetry(id){ ownerApi('/api/inbound/plans/'+id+'/retry',{method:'POST',body:'{}'}).then(d=>{ if(!d||d.ok===false) toast((d&&d.error)||'error',true); nsPlan(id); }); }
 function nsCancel(id){
   if(!confirm('Cancel this shipment plan? Amazon\'s copy is cancelled too. Nothing has been confirmed or charged yet.')) return;
