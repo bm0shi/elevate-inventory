@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'spdmixed-1245';
+const BUILD_ID = 'spdgroups-1246';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -2933,25 +2933,35 @@ async function planPackFirst(id, p, S, step) {
   }
   const groups = [];
   for (const gid of pk.groups) groups.push({ packingGroupId: gid, items: await amzInbound.listPackingGroupItems(p.plan_id, gid) });
+  // What's in each packing group, for the plan page (hand-packed boxes are
+  // entered per group: a box can't mix groups).
+  const nameOf = {}; for (const i of p.items) nameOf[i.msku] = { name: i.name, asin: i.asin };
+  pk.groupList = groups.map(g => ({ packingGroupId: g.packingGroupId, items: g.items.map(i => ({ msku: i.msku, asin: (nameOf[i.msku] || {}).asin || i.asin || null, name: (nameOf[i.msku] || {}).name || i.msku, units: Number(i.quantity) || 0 })) }));
   // Boxes packed by hand, products mixed (owner 12/21: "its asking for box
   // size for each sku, i can fit everything in 2 boxes"): the owner gives each
   // box's size and packed weight, and they go as 2D barcode boxes, which carry
   // no item list (Amazon reads the contents off each box's 2D label at the
   // warehouse). Boxes can only mix products of one packing group.
   if (pk.ownBoxes && pk.ownBoxes.length) {
-    if (groups.length !== 1) {
+    // Each box belongs to one packing group (b.group); a plan with one group
+    // takes boxes without one. Every group needs at least one box (owner
+    // 12/21: "Amazon split these products into 2 packing groups").
+    const ids = groups.map(g => g.packingGroupId);
+    const groupOf = b => b.group || (ids.length === 1 ? ids[0] : null);
+    const missing = ids.filter(gid => !pk.ownBoxes.some(b => groupOf(b) === gid));
+    if (pk.ownBoxes.some(b => !ids.includes(groupOf(b))) || missing.length) {
       await pool.query('UPDATE inv_inbound_plans SET packing=$2 WHERE id=$1', [id, JSON.stringify({ ...pk, ownBoxes: null, groupsCount: groups.length })]);
-      throw new Error(`Amazon put these products in ${groups.length} packing groups, and a box can't mix products from different groups. Enter the sizes per product instead (below), or make one plan per group.`);
+      throw new Error(`Amazon put these products in ${groups.length} packing groups, and a box can't mix products from different groups. Enter the boxes for each group below.`);
     }
-    const boxes = pk.ownBoxes.map(b => ({ contentInformationSource: 'BARCODE_2D', quantity: 1,
-      dimensions: { length: +b.len, width: +b.wid, height: +b.hgt, unitOfMeasurement: 'IN' }, weight: { value: Math.round(b.weight * 100) / 100, unit: 'LB' } }));
-    const n = boxes.length;
+    const packageGroupings = ids.map(gid => ({ packingGroupId: gid, boxes: pk.ownBoxes.filter(b => groupOf(b) === gid).map(b => ({ contentInformationSource: 'BARCODE_2D', quantity: 1,
+      dimensions: { length: +b.len, width: +b.wid, height: +b.hgt, unitOfMeasurement: 'IN' }, weight: { value: Math.round(b.weight * 100) / 100, unit: 'LB' } })) }));
+    const n = pk.ownBoxes.length;
     await step(`Sending your ${n} box${n === 1 ? '' : 'es'} to Amazon (packed first, for UPS)…`);
-    const r = await amzInbound.setPackingInformation(p.plan_id, { packageGroupings: [{ packingGroupId: groups[0].packingGroupId, boxes }] });
+    const r = await amzInbound.setPackingInformation(p.plan_id, { packageGroupings });
     if (r && r.operationId) await amzInbound.waitOperation(r.operationId, { onProgress: step });
     delete pk.needSize;
     pk = { ...pk, sentAt: new Date().toISOString(), how: 'BARCODE_2D', boxes: n, mixed: true,
-      groupBoxes: [{ packingGroupId: groups[0].packingGroupId, boxes: n, lines: groups[0].items.map(i => ({ msku: i.msku, units: Number(i.quantity) || 0 })) }] };
+      groupBoxes: groups.map(g => ({ packingGroupId: g.packingGroupId, boxes: packageGroupings.find(x => x.packingGroupId === g.packingGroupId).boxes.length, lines: g.items.map(i => ({ msku: i.msku, units: Number(i.quantity) || 0 })) })) };
     await pool.query('UPDATE inv_inbound_plans SET packing=$2, placement=NULL WHERE id=$1', [id, JSON.stringify(pk)]);
     p.packing = pk; p.placement = null;
     return;
@@ -3752,11 +3762,14 @@ app.post('/api/inbound/plans/:id/own-boxes', auth, async (req, res) => {
   const list = Array.isArray(req.body && req.body.boxes) ? req.body.boxes : [];
   if (!(list.length >= 1 && list.length <= 50)) return res.status(400).json({ ok: false, error: 'Enter 1 to 50 boxes.' });
   const boxes = [], problems = [];
+  const gids = ((p.packing && p.packing.groupList) || []).map(g => g.packingGroupId);
   list.forEach((b, k) => {
     const x = { len: Number(b.len), wid: Number(b.wid), hgt: Number(b.hgt), weight: Number(b.weight) };
+    if (b.group != null) { if (!gids.includes(String(b.group))) problems.push(`Box ${k + 1}: that packing group isn't in this plan any more. Reload.`); else x.group = String(b.group); }
     if (![x.len, x.wid, x.hgt].every(v => v > 0 && v <= 72) || !(x.weight > 0 && x.weight <= 150)) problems.push(`Box ${k + 1}: enter the three sides (in) and the packed weight (lb).`);
     boxes.push(x);
   });
+  if (gids.length > 1) { const empty = gids.filter(g => !boxes.some(b => b.group === g)); if (empty.length) problems.push(`Every packing group needs at least one box (${empty.length} has none).`); }
   if (problems.length) return res.status(400).json({ ok: false, error: problems.join(' ') });
   const big = inboundLib.spdProblems(boxes.map((b, k) => ({ box_no: k + 1, dimensions: { length: b.len, width: b.wid, height: b.hgt }, weight: { value: b.weight } })));
   if (big.length) return res.status(400).json({ ok: false, error: 'Over UPS\'s limits (50 lb, 25 in a side): ' + big.join('; ') + '.' });
