@@ -1557,7 +1557,15 @@ function nsRender(){
       +'<button class="action" onclick="nsFillExp()" style="background:#b45309;font-size:14px;padding:10px 14px" title="Fills every BLANK expiration with a random date 30–36 months from today (a different one per line). Dates already typed stay. Use a printed date instead when a bottle has one that is sooner.">🗓️ Fill blank expirations (30–36 months out)</button></div>';
   }
   h+='<div id="nsCapBox"></div>';
-  h+='<button class="action" id="nsGo" onclick="nsCreate()" style="width:100%;margin-top:14px;font-size:19px;padding:15px;background:#008296"'+(rows.length?'':' disabled')+'>Create plan with Amazon &amp; get destinations →</button></div>';
+  // Freight or small parcel, chosen BEFORE the plan goes to Amazon (owner
+  // 12/21: picked later, the plan reached Amazon as freight-only). No default:
+  // the Create button waits for a pick.
+  const nm=_ns.mode, mb=(k,label,sub)=>'<button onclick="_ns.mode=\''+k+'\';_ns.name=(document.getElementById(\'nsName\')||{}).value||_ns.name;nsRender()" style="flex:1;min-width:220px;cursor:pointer;text-align:left;padding:12px 14px;border-radius:12px;border:3px solid '+(nm===k?'#008296':'#e2e8f0')+';background:'+(nm===k?'#eaf6f8':'#fff')+'"><div style="font-size:17px;font-weight:900">'+(nm===k?'✓ ':'')+label+'</div><div class="hint" style="margin-top:2px">'+sub+'</div></button>';
+  h+='<div style="margin-top:14px"><b style="font-size:16px">How is it going to Amazon?</b> <span class="hint">pick one before creating the plan: Amazon sets this up differently</span><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">'
+    +mb('ltl','🚚 Freight (pallets)','A truck picks up pallets. The floor builds the boxes after the destination is confirmed.')
+    +mb('spd','📦 Small parcel (UPS)','UPS picks up the boxes (each up to 50 lb, 25 in a side). The boxes are planned from each product\'s case size and sent to Amazon first, then Amazon picks the warehouses.')
+    +'</div></div>';
+  h+='<button class="action" id="nsGo" onclick="nsCreate()" style="width:100%;margin-top:14px;font-size:19px;padding:15px;background:#008296"'+(rows.length&&nm?'':' disabled')+'>'+(nm?'Create '+(nm==='spd'?'small parcel (UPS)':'freight')+' plan with Amazon &amp; get destinations →':'Pick Freight or Small parcel above')+'</button></div>';
   el.innerHTML=h; nsTotals(); nsCapPaint();
 }
 // Which capacity bucket a line counts in (owner 11/5, the aerosol refusal):
@@ -1728,9 +1736,11 @@ function nsCreate(force, skipStranded){
   const items=_ns.items.map(r=>({asin:r.asin, qty:parseInt(r.qty)||0, exp:r.exp||null}));
   if(items.some(i=>!(i.qty>0))){ toast('Every product needs a quantity',true); return; }
   const noExp=_ns.items.filter(r=>r.needsExp&&!r.exp); if(noExp.length){ toast('Amazon requires an expiration date for: '+noExp.map(r=>r.name||r.asin).join(', '),true); return; }
-  if(!skipStranded && !confirm('Create this shipment plan at Amazon?\n\n'+items.length+' products · '+items.reduce((t,i)=>t+i.qty,0)+' units\n\nThis is free and can be cancelled. Amazon then shows the destination options and their fees.')) return;
+  if(_ns.mode!=='ltl'&&_ns.mode!=='spd'){ toast('Pick Freight or Small parcel first',true); return; }
+  const spd=_ns.mode==='spd';
+  if(!skipStranded && !confirm('Create this '+(spd?'SMALL PARCEL (UPS)':'FREIGHT')+' shipment plan at Amazon?\n\n'+items.length+' products · '+items.reduce((t,i)=>t+i.qty,0)+' units\n\n'+(spd?'The boxes are planned from each product\'s case size and sent to Amazon first, so Amazon allows UPS. ':'')+'This is free and can be cancelled. Amazon then shows the destination options and their fees.')) return;
   const b=document.getElementById('nsGo'); if(b){ b.disabled=true; b.textContent='Sending to Amazon…'; }
-  ownerApi('/api/inbound/plans',{method:'POST',body:JSON.stringify({name, items, addressId:_ns.addressId, force:!!force, skipStranded:!!skipStranded})}).then(d=>{
+  ownerApi('/api/inbound/plans',{method:'POST',body:JSON.stringify({name, items, addressId:_ns.addressId, mode:_ns.mode, force:!!force, skipStranded:!!skipStranded})}).then(d=>{
     if(!d||d.ok===false){
       // The pre-checks name each product Amazon would refuse (stranded, no listing): list them, one per line.
       if(d&&d.capacity&&d.problems&&d.problems.length){ _ns.capProblems=d.problems; _ns.capFit=d.fit||null; nsCapPaint(); const x=document.getElementById('nsCapBox'); if(x) x.scrollIntoView({behavior:'smooth',block:'center'}); }
@@ -1753,6 +1763,7 @@ function nsPlan(id){
   nsOwner().then(ok=>{ if(!ok) return; ownerApi('/api/inbound/plans/'+id).then(d=>{
     if(!d||!d.ok){ toast((d&&d.error)||'Not found',true); return; }
     const p=d.plan, el=document.getElementById('prodArea');
+    window._nsPlanRow=p;   // nsSetMode reads how this plan was sent to Amazon
     if(!el||(_prod&&_prod.v)) return;
     // Each shipment of a plan goes on its own (owner 11/5): SHf = the ones
     // between "boxes sent" and "freight booked" (the pallets / quotes / booking
@@ -1796,7 +1807,7 @@ function nsPlan(id){
     h+='<div class="box"><b style="font-size:16px">Steps</b>'+stepRow(done('plan'),'1. Plan created at Amazon')
       +stepRow(done('place'),'2. Destination confirmed → FBA ID',chosen&&p.placement_confirmed_at?(SH.map(x=>esc(x.fba)+(x.fc?' → '+nsWhere(x):'')).join(' · ')+' · placement fee '+(chosen.fee>0?$$(chosen.fee):'none')):'')
       +stepRow(done('floor'),'3. Boxes built & labelled, Finish pressed in Shipment Production')
-      +stepRow(done('boxes'),'4. Box info sent to Amazon',sent?SH.map(x=>x.boxes+' boxes'+(x.boxCheck&&!x.boxCheck.ok?' · ⚠️ box count differs':'')).join(' · '):'')
+      +stepRow(done('boxes'),p.packing&&p.packing.sentAt?'4. Box info sent to Amazon first (small parcel, '+p.packing.boxes+' boxes planned from the case sizes)':'4. Box info sent to Amazon',sent?SH.map(x=>x.boxes+' boxes'+(x.boxCheck&&!x.boxCheck.ok?' · ⚠️ box count differs':'')).join(' · '):'')
       +stepRow(done('freight'),(p.freight&&p.freight.mode==='spd')||(p.confirmed&&p.confirmed.mode==='spd')?'5. UPS quote for the boxes':'5. Freight quotes from the floor\'s pallets')+stepRow(done('conf'),(p.confirmed&&p.confirmed.mode==='spd')||(p.freight&&p.freight.mode==='spd')?'6. UPS booked → a UPS label for every box':'6. Freight booked → bill of lading & pallet labels',p.confirmed?esc((p.confirmed.shipments||[]).join(' · '))+' · freight '+$$(p.confirmed.freight)+' + placement '+$$(p.confirmed.placementFee)+' = <b>'+$$((Number(p.confirmed.freight)||0)+(Number(p.confirmed.placementFee)||0))+'</b>':'')+'</div>';
     const M=window._nsMode=window._nsMode||{};
     if(!M[p.id]) M[p.id]=(p.freight&&p.freight.mode)||p.ship_mode||'ltl';
@@ -2087,12 +2098,24 @@ function nsModeBox(p){
   return '<div class="box"><b style="font-size:16px">How is it going to Amazon?</b><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">'
     +mb('ltl','🚚 Freight (pallets)','A truck picks up pallets. Best for big shipments.')
     +mb('spd','📦 Small parcel (UPS)','UPS picks up the boxes. Amazon\'s partnered rate, charged to your Amazon account. Each box up to 50 lb, 25 in a side.')
-    +'</div>'+(p.freight&&p.freight.mode&&p.freight.mode!==cur?'<div class="hint" style="margin-top:6px">The quotes below are for '+(p.freight.mode==='spd'?'small parcel':'freight')+'. Get new quotes to switch.</div>':'')+'</div>';
+    +'</div>'+(p.placement_confirmed_at&&!(p.packing&&p.packing.sentAt)?'<div class="hint" style="margin-top:6px">This plan was made for freight (boxes sent after the destination), so Amazon allows only freight for it. For UPS, cancel it in Seller Central and create a new plan with 📦 Small parcel picked.</div>':'')
+    +(p.packing&&p.packing.sentAt?'<div class="hint" style="margin-top:6px">Packed first for small parcel: '+p.packing.boxes+' boxes planned from the case sizes and sent to Amazon. Build exactly those boxes in Shipment Production.</div>':'')
+    +(p.freight&&p.freight.mode&&p.freight.mode!==cur?'<div class="hint" style="margin-top:6px">The quotes below are for '+(p.freight.mode==='spd'?'small parcel':'freight')+'. Get new quotes to switch.</div>':'')+'</div>';
 }
 function nsSetMode(id, k){
-  (window._nsMode=window._nsMode||{})[id]=k; window._nsSel=null;
-  api('/api/inbound/plans/'+id+'/mode',{method:'POST',body:JSON.stringify({mode:k})}).catch(()=>{});
-  nsPlan(id);
+  const p=window._nsPlanRow&&window._nsPlanRow.id===id?window._nsPlanRow:null;
+  const packed=!!(p&&p.packing&&p.packing.sentAt);
+  // Small parcel on a plan made for freight: the boxes must go to Amazon before the destination (planPackFirst)
+  if(k==='spd'&&p&&!packed){
+    if(p.placement_confirmed_at){ alert('This plan\'s destination was confirmed as a freight plan, and Amazon allows only freight for it now.\n\nTo send it by UPS: cancel this shipment in Seller Central, then create a new plan here with 📦 Small parcel picked.'); return; }
+    if(!confirm('Switch to small parcel (UPS)?\n\nAmazon needs the boxes before it picks the warehouses for UPS. The app plans them from each product\'s case size, sends them, and asks Amazon for new destinations (free). The destinations shown now will change.')) return;
+  }
+  ownerApi('/api/inbound/plans/'+id+'/mode',{method:'POST',body:JSON.stringify({mode:k})}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&(d.message||d.error))||'Not changed',true); nsPlan(id); return; }
+    (window._nsMode=window._nsMode||{})[id]=k; window._nsSel=null;
+    if(d.repacking) toast('Packing first for UPS, then new destinations from Amazon…');
+    nsPlan(id);
+  }).catch(e=>{ toast(e.message||'Not changed',true); });
 }
 function nsQuote(id, force){
   const readyDate=(document.getElementById('nsReady')||{}).value, stackable=!!(document.getElementById('nsStack')||{}).checked;
