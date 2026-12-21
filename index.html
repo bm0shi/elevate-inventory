@@ -104,6 +104,11 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
   header h1 { font-size: 18px; font-weight: 700; }
   header .sub { font-size: 12px; color: #9db0c9; margin-top: 2px; }
   .tabs { display: flex; flex-wrap: wrap; background: #0d4450; }
+  /* Prepped & Ready's capacity box, folded (renderPrepCap) */
+  #prepCapBar summary::-webkit-details-marker { display:none; }
+  #prepCapBar .capcar { display:inline-block; transition:transform .15s; margin-right:2px; }
+  #prepCapBar details[open] .capcar { transform:rotate(90deg); }
+  #prepCapBar details[open] .capopen { display:none; }
   .tab { flex: 1; padding: 14px; text-align: center; color: #9db0c9; font-weight: 600; font-size: 13px; cursor: pointer; border: none; background: none; }
   .tab.active { color: #fff; background: #008296; }
   .panel { padding: 20px; display: none; }
@@ -5389,6 +5394,7 @@ function renderPrepCap(){
     // against the whole limit it read nearly full before anything was sent).
     const w=v=>room>0?Math.max(0,Math.min(100, v/room*100)):(v>0?100:0);
     const col=free<0?'#c0392b':free<room*0.1?'#b7791f':'#1e8449';
+    brief.push('<span style="white-space:nowrap">'+label+' <b style="color:'+col+'">'+(free<0?'OVER by '+f(-free)+' cu ft':f(free)+' cu ft free')+'</b></span>');
     const bar='<div style="position:relative;height:18px;background:#eef2f6;border-radius:9px;overflow:hidden;margin-top:6px" title="Room left at Amazon: '+f(room)+' cu ft">'
       +'<div style="position:absolute;left:0;top:0;bottom:0;width:'+w(out)+'%;background:#1e8449" title="Prepped & Ready + Pending Prep: '+f(out)+' cu ft"></div>'
       +'<div style="position:absolute;left:'+w(out)+'%;top:0;bottom:0;width:'+(w(out+pre.cf)-w(out))+'%;background:repeating-linear-gradient(45deg,#7a4fb5,#7a4fb5 5px,#9b78cc 5px,#9b78cc 10px)" title="Pre-labeled: '+f(pre.cf)+' cu ft"></div></div>';
@@ -5405,9 +5411,17 @@ function renderPrepCap(){
       +'<span class="hint">'+f(now)+' cu ft at Amazon + on the way is already counted in the room left</span>'
       +'</div></div>';
   };
+  // Folded to one line until opened (owner 12/21: "make the fba capacity a drop
+  // down that automatically minimized unless we open it"). The line still says
+  // what's free per storage type, and OVER in red, so a full warehouse is never
+  // hidden by the fold. Opened, it stays open through redraws; a new visit
+  // starts folded again.
+  const brief=[];
   const h=line('Standard','standard',L.standard)+line('Flammable','hazmat',L.hazmat)+line('Aerosol','aerosol',L.aerosol);
-  el.innerHTML=h?'<div class="box" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>📦 FBA capacity — how much you can send</b>'
-    +'<span class="hint">'+(L.setAt?'room left entered '+new Date(L.setAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})+', less what\'s gone to Amazon since':'set room left on Pending Prep')+'</span></div>'+h+'</div>':'';
+  const was=el.querySelector('details'); if(was) renderPrepCap._open=was.open;
+  el.innerHTML=h?'<details class="box" style="margin-bottom:12px"'+(renderPrepCap._open?' open':'')+' ontoggle="renderPrepCap._open=this.open"><summary style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px 14px;flex-wrap:wrap;list-style:none"><b><span class="capcar">▸</span> 📦 FBA capacity <span class="hint capopen" style="font-weight:600">· tap to open</span></b>'
+    +'<span style="display:flex;gap:4px 14px;flex-wrap:wrap;font-size:13px">'+(brief.length?brief.join(''):'<span style="color:#5a6472">no limit set</span>')+'</span></summary>'
+    +'<div class="hint" style="margin-top:8px">How much you can send · '+(L.setAt?'room left entered '+new Date(L.setAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})+', less what\'s gone to Amazon since':'set room left on Pending Prep')+'</div>'+h+'</details>':'';
 }
 function renderCapBar(){
   const el=document.getElementById('capBar'), c=_cap; if(!el||!c) return;
