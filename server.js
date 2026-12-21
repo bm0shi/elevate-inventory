@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'spdsize-1244';
+const BUILD_ID = 'spdmixed-1245';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -2933,6 +2933,29 @@ async function planPackFirst(id, p, S, step) {
   }
   const groups = [];
   for (const gid of pk.groups) groups.push({ packingGroupId: gid, items: await amzInbound.listPackingGroupItems(p.plan_id, gid) });
+  // Boxes packed by hand, products mixed (owner 12/21: "its asking for box
+  // size for each sku, i can fit everything in 2 boxes"): the owner gives each
+  // box's size and packed weight, and they go as 2D barcode boxes, which carry
+  // no item list (Amazon reads the contents off each box's 2D label at the
+  // warehouse). Boxes can only mix products of one packing group.
+  if (pk.ownBoxes && pk.ownBoxes.length) {
+    if (groups.length !== 1) {
+      await pool.query('UPDATE inv_inbound_plans SET packing=$2 WHERE id=$1', [id, JSON.stringify({ ...pk, ownBoxes: null, groupsCount: groups.length })]);
+      throw new Error(`Amazon put these products in ${groups.length} packing groups, and a box can't mix products from different groups. Enter the sizes per product instead (below), or make one plan per group.`);
+    }
+    const boxes = pk.ownBoxes.map(b => ({ contentInformationSource: 'BARCODE_2D', quantity: 1,
+      dimensions: { length: +b.len, width: +b.wid, height: +b.hgt, unitOfMeasurement: 'IN' }, weight: { value: Math.round(b.weight * 100) / 100, unit: 'LB' } }));
+    const n = boxes.length;
+    await step(`Sending your ${n} box${n === 1 ? '' : 'es'} to Amazon (packed first, for UPS)…`);
+    const r = await amzInbound.setPackingInformation(p.plan_id, { packageGroupings: [{ packingGroupId: groups[0].packingGroupId, boxes }] });
+    if (r && r.operationId) await amzInbound.waitOperation(r.operationId, { onProgress: step });
+    delete pk.needSize;
+    pk = { ...pk, sentAt: new Date().toISOString(), how: 'BARCODE_2D', boxes: n, mixed: true,
+      groupBoxes: [{ packingGroupId: groups[0].packingGroupId, boxes: n, lines: groups[0].items.map(i => ({ msku: i.msku, units: Number(i.quantity) || 0 })) }] };
+    await pool.query('UPDATE inv_inbound_plans SET packing=$2, placement=NULL WHERE id=$1', [id, JSON.stringify(pk)]);
+    p.packing = pk; p.placement = null;
+    return;
+  }
   // Case size, case box and unit weight per seller SKU, as Shipment Production
   // has them (a duo's usual case is 6, a single's 12, when none is saved).
   const asinOf = {}; for (const i of p.items) asinOf[i.msku] = i.asin;
@@ -3714,6 +3737,33 @@ async function planConfirm(id, args, step) {
     await saveBookedCost(wave, 'freight', Object.keys(by).length ? by : splitByUnits(wave, args.freight || 0), 'Freight booked in the app');
   }
 }
+// Small parcel boxes packed by hand (owner 12/21: "i can fit everything in 2
+// boxes"): each box's size (in) and packed weight (lb), within UPS's limits,
+// then the plan carries on from where it stopped. Only before Amazon has the
+// boxes (packing.sentAt).
+app.post('/api/inbound/plans/:id/own-boxes', auth, async (req, res) => {
+  const id = parseInt(req.params.id, 10) || 0;
+  const p = (await pool.query('SELECT status, ship_mode, packing, plan_id FROM inv_inbound_plans WHERE id=$1', [id])).rows[0];
+  if (!p) return res.status(404).json({ ok: false, error: 'Not found' });
+  if (planJobs.has(id)) return res.status(409).json({ ok: false, error: 'Amazon is still working on this plan.' });
+  if (p.ship_mode !== 'spd') return res.status(409).json({ ok: false, error: 'Only a small parcel plan takes boxes this way.' });
+  if (p.packing && p.packing.sentAt) return res.status(409).json({ ok: false, error: 'Amazon already has this plan\'s boxes.' });
+  if (p.status !== 'error') return res.status(409).json({ ok: false, error: 'Wait for the plan to stop at the box step.' });
+  const list = Array.isArray(req.body && req.body.boxes) ? req.body.boxes : [];
+  if (!(list.length >= 1 && list.length <= 50)) return res.status(400).json({ ok: false, error: 'Enter 1 to 50 boxes.' });
+  const boxes = [], problems = [];
+  list.forEach((b, k) => {
+    const x = { len: Number(b.len), wid: Number(b.wid), hgt: Number(b.hgt), weight: Number(b.weight) };
+    if (![x.len, x.wid, x.hgt].every(v => v > 0 && v <= 72) || !(x.weight > 0 && x.weight <= 150)) problems.push(`Box ${k + 1}: enter the three sides (in) and the packed weight (lb).`);
+    boxes.push(x);
+  });
+  if (problems.length) return res.status(400).json({ ok: false, error: problems.join(' ') });
+  const big = inboundLib.spdProblems(boxes.map((b, k) => ({ box_no: k + 1, dimensions: { length: b.len, width: b.wid, height: b.hgt }, weight: { value: b.weight } })));
+  if (big.length) return res.status(400).json({ ok: false, error: 'Over UPS\'s limits (50 lb, 25 in a side): ' + big.join('; ') + '.' });
+  await pool.query('UPDATE inv_inbound_plans SET packing=$2 WHERE id=$1', [id, JSON.stringify({ ...(p.packing || {}), ownBoxes: boxes })]);
+  runPlanJob(id, 'Sending your boxes to Amazon…', (step) => planPart1(id, step), 'part1');
+  res.json({ ok: true, boxes: boxes.length });
+});
 // Freight or small parcel (UPS). Picked when the plan is created (owner
 // 12/21); this switches it later. Small parcel needs the boxes sent BEFORE the
 // destination is confirmed (planPackFirst), so on a plan made for freight:

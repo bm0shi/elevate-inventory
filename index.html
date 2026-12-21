@@ -1800,6 +1800,13 @@ function nsPlan(id){
           +needSize.map(i=>'<tr>'+prodTd('<b>'+(i.asin&&typeof amzLinkSized==='function'?amzLinkSized(i.asin,i.name||i.msku):esc(String(i.name||i.msku)))+'</b><div class="hint" style="font-family:monospace">'+esc(i.msku)+'</div>','left')+prodTd(String(i.units||''))
             +prodTd(szIn('nsSzQ',i,i.caseQty,'12',70))+prodTd(szIn('nsSzL',i,i.len,'L')+' × '+szIn('nsSzW',i,i.wid,'W')+' × '+szIn('nsSzH',i,i.hgt,'H'))+prodTd(szIn('nsSzU',i,i.unitLb,'0.2',76))+'</tr>').join('')+'</table>'
           +'<button class="action" onclick="nsSaveSizes('+p.id+')" style="margin-top:12px;background:#c0392b">Save sizes &amp; retry →</button>'
+          // Or pack it by hand, products mixed (owner 12/21: "i can fit everything in 2 boxes")
+          +'<div style="margin-top:16px;padding-top:12px;border-top:2px dashed #f3c1c1"><b style="font-size:15px">Or: I\'m packing it myself, products mixed</b>'
+          +(p.packing.groupsCount>1?'<div class="hint" style="color:#c0392b;margin-top:4px">Amazon split these products into '+p.packing.groupsCount+' packing groups, so boxes can\'t mix them all. Use the sizes per product above.</div>'
+            :'<div class="hint" style="margin-top:4px">How many boxes, and each one\'s size and weight once packed. Amazon reads what\'s inside from each box\'s 2D label, so the contents aren\'t typed here.</div>'
+            +'<div style="margin-top:8px">Boxes <input id="nsOwnN" type="number" min="1" max="50" value="'+((window._nsOwn&&window._nsOwn.length)||2)+'" onchange="nsOwnRows(this.value)" style="width:70px;padding:8px;font-size:15px;text-align:center"></div>'
+            +'<div id="nsOwnRows" style="margin-top:6px">'+nsOwnRowsHtml()+'</div>'
+            +'<button class="action" onclick="nsSendOwn('+p.id+')" style="margin-top:10px;background:#008296">Send my boxes &amp; retry →</button>')+'</div>'
       :needCat.length?'<div class="hint" style="margin-top:8px">Amazon has never been told what prep these SKUs need (Send to Amazon asks this on the spot). Pick the category, as in Seller Central\'s "Choose prep category"'+(sug&&sug.category?'; '+sug.count+' of your '+sug.total+' SKUs at Amazon are '+esc((NS_PREP_CATS.find(c=>c.id===sug.category)||{label:sug.category}).label)+', so that\'s pre-filled':'')+'. The app sets it at Amazon and sends the plan again.</div>'
           +needCat.map(i=>'<div style="display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap"><b style="flex:1;min-width:220px">'+esc(String(i.name||i.msku).slice(0,70))+' <span class="hint" style="font-family:monospace">'+esc(i.msku)+'</span></b>'
           +'<label style="font-size:11px;font-weight:900;color:#5a6472">PREP CATEGORY'+catSel(i)+'</label></div>').join('')
@@ -2202,6 +2209,26 @@ function nsSaveSizes(id){
     const no=rs.find(d=>!d||d.ok===false); if(no){ toast((no&&no.error)||'Not saved',true); return; }
     toast('Saved. Sending the boxes to Amazon…'); nsRetry(id);
   }).catch(e=>toast(e.message||'Not saved',true));
+}
+// Hand-packed boxes for a small parcel plan: L × W × H (in) and packed weight (lb) per box.
+function nsOwnRowsHtml(){
+  const B=window._nsOwn=window._nsOwn||[{},{}];
+  const f=(k,i,ph,w)=>'<input type="number" min="0" step="any" value="'+(B[i][k]!=null?esc(String(B[i][k])):'')+'" placeholder="'+ph+'" oninput="window._nsOwn['+i+'].'+k+'=this.value" style="width:'+(w||76)+'px;box-sizing:border-box;padding:8px 4px;font-size:15px;text-align:center">';
+  return B.map((b,i)=>'<div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap"><b style="width:56px">Box '+(i+1)+'</b>'+f('len',i,'L')+' × '+f('wid',i,'W')+' × '+f('hgt',i,'H')+' <span class="hint">in</span> '+f('weight',i,'lb',90)+' <span class="hint">lb packed</span></div>').join('');
+}
+function nsOwnRows(n){
+  n=Math.max(1,Math.min(50,parseInt(n,10)||1)); const B=window._nsOwn=window._nsOwn||[];
+  while(B.length<n) B.push({}); B.length=n;
+  const el=document.getElementById('nsOwnRows'); if(el) el.innerHTML=nsOwnRowsHtml();
+}
+function nsSendOwn(id){
+  const B=(window._nsOwn||[]).map(b=>({len:Number(b.len), wid:Number(b.wid), hgt:Number(b.hgt), weight:Number(b.weight)}));
+  if(!B.length||B.some(b=>!(b.len>0&&b.wid>0&&b.hgt>0&&b.weight>0))){ toast('Fill in every box: the three sides and the packed weight',true); return; }
+  if(!confirm('Send these '+B.length+' box'+(B.length===1?'':'es')+' to Amazon for this small parcel plan?\n\n'+B.map((b,i)=>'Box '+(i+1)+': '+b.len+' × '+b.wid+' × '+b.hgt+' in, '+b.weight+' lb').join('\n')+'\n\nPack exactly these boxes. Amazon then picks the warehouses (free until you confirm one).')) return;
+  ownerApi('/api/inbound/plans/'+id+'/own-boxes',{method:'POST',body:JSON.stringify({boxes:B})}).then(d=>{
+    if(!d||d.ok===false){ toast((d&&d.error)||'Not sent',true); return; }
+    window._nsOwn=null; toast('Sending your boxes to Amazon…'); nsPlan(id);
+  }).catch(e=>toast(e.message||'Not sent',true));
 }
 function nsRetry(id){ ownerApi('/api/inbound/plans/'+id+'/retry',{method:'POST',body:'{}'}).then(d=>{ if(!d||d.ok===false) toast((d&&d.error)||'error',true); nsPlan(id); }); }
 function nsCancel(id){
