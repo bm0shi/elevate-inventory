@@ -294,7 +294,7 @@
     .oh2-av{grid-column:1/-1;display:flex;align-items:baseline;gap:10px;text-align:left}
     .oh2-av .l{margin:0}.oh2-av .c{margin:0 0 0 auto;text-align:right}
     .oh2-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
-    .oh2-st:nth-child(4){border-left:0}.oh2-st:nth-child(n+4){border-top:1px solid ${K.line2}}
+    .oh2-st:nth-child(4),.oh2-st:nth-child(7){border-left:0}.oh2-st:nth-child(n+4){border-top:1px solid ${K.line2}}
     .oh2-bar{position:static}
     .oh2-search kbd{display:none}
     .oh2-chips{flex-wrap:nowrap;overflow-x:auto;width:100%;padding-bottom:2px;scrollbar-width:none}
@@ -445,6 +445,16 @@
     const x = p.transit_split;
     const waySub = x ? [x.single ? x.single + ' single' : '', x.duo ? x.duo + ' in duos' : '', x.other ? x.other + ' other' : ''].filter(Boolean).join(' · ') : '';
     const cell = (k, c, v, sub, title) => '<div class="oh2-st"' + (title ? ' title="' + E(title) + '"' : '') + '><div class="k">' + (c ? '<i style="background:' + c + '"></i>' : '') + k + '</div><div class="v' + (v === 0 || v === '0' ? ' dim' : '') + '">' + v + '</div>' + (sub ? '<div class="x">' + E(sub) + '</div>' : '') + '</div>';
+    // COVER WITH PENDING (owner 12/21, the empty seventh slot circled on a
+    // screenshot: "id like that area to calculate, with pending prep + on the
+    // way to amazon + at amazon = day of cover … if pending prep = present,
+    // then do the calculation"): what FBA cover becomes once the jobs in
+    // Pending Prep are sent. FBA cover's own count (prepped + on the way + at
+    // Amazon) plus Pending Prep, at the same pace. Only on a card that has
+    // pending prep; the slot stays empty otherwise.
+    const pend = p.pending_prep || 0;
+    const coverPend = pend > 0 && lt.rate > 0 ? (pend + lt.at + lt.way + (lt.prep || 0)) / (lt.rate / 30) : null;
+    const withPending = pend > 0 ? '<div class="oh2-st" title="Days the stock lasts once Pending Prep is sent: pending prep + prepped + on the way + at Amazon (' + n0(pend + fbaTotal(p)) + ' in all), at the same pace as FBA cover."><div class="k"><i style="background:' + K.pend + '"></i>With pending</div><div class="v">' + coverBadge(coverPend) + '</div><div class="x" style="font-size:10px;font-weight:700;overflow:visible;text-overflow:clip">(PENDING + FBA)</div></div>' : '';
     return '<div class="oh2-stats">' +
       cell('Pending', K.pend, n0(p.pending_prep), split(p.pending_single, p.pending_duo)) +
       cell('Prepped', K.prep, n0(p.prepped), split(p.prepped_single, p.prepped_duo)) +
@@ -456,6 +466,7 @@
       cell('At Amazon', K.fba, n0(lt.at), lt.way ? lt.way + ' inbound' : '', 'Bottles at Amazon across this product’s listings (single + duos)') +
       '<div class="oh2-st oh2-gt" title="What FBA cover counts: prepped + on the way + at Amazon. The shelf (Available) is not in it."><div class="k">FBA total</div><div class="v">' + n0(fbaTotal(p)) + '</div><div class="x">(PREP + WAY + AMZ)</div></div>' +
       '<div class="oh2-st" title="Days the stock lasts: prepped (labelled, ready to ship) + on the way + at Amazon, ÷ the 3P avg a month (the best estimate when there is no 3P avg). Loose stock and Pending Prep are not counted."><div class="k">FBA cover</div><div class="v">' + coverBadge(cover) + '</div></div>' +
+      withPending +
       '</div>';
   }
   // SELLS AS (owner 11/5: "it's getting hard to read what items I can make
