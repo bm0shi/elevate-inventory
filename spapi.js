@@ -1241,8 +1241,11 @@ async function inbWrite(method, path, body) {
     } catch (e) {
       const st = e.response?.status;
       if (st === 429 && attempt < 4) { await sleep(2000 * (attempt + 1)); continue; }
-      const body = e.response?.data ? JSON.stringify(e.response.data).slice(0, 600) : e.message;
-      throw new Error(`Amazon ${st || ''} on ${method} ${path}: ${body}`);
+      // message is short enough to show; full is the whole refusal, for the code
+      // that reads which SKUs it names (owner 12/22, a 54-product plan: the 600
+      // characters named two SKUs, so only those two were corrected).
+      const body = e.response?.data ? JSON.stringify(e.response.data) : e.message, head = `Amazon ${st || ''} on ${method} ${path}: `;
+      throw Object.assign(new Error(head + body.slice(0, 600)), { full: head + body });
     }
   }
 }

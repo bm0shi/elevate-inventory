@@ -351,3 +351,10 @@ test('parcelBoxes: the boxes of the packing groups that went whole to this shipm
   assert.strictEqual(isParcelShipment({ ship_mode: 'spd' }, { packedFirst: true, booked: { mode: 'ltl' } }), false);
   assert.strictEqual(isParcelShipment({ ship_mode: 'ltl' }, { boxes: 3 }), false);
 });
+
+// owner 12/22, the 54-product "End of 2026" plan: every no-prep SKU was sent with our other SKUs' ITEM_LABELING
+test('no prep is always sent as ITEM_NO_PREP, whatever our other SKUs show; other categories still follow them', () => {
+  const sug = ib.prepCategorySuggest([{ prepCategory: 'NONE', prepTypes: ['ITEM_LABELING'] }, { prepCategory: 'LIQUID', prepTypes: ['ITEM_CAP_SEALING'] }]);
+  const d = ib.prepDetailsBody('M', { 'PM Color Depo Treatment, Cinnamon- 5.1oz': 'NONE', Y: 'LIQUID' }, sug).body.mskuPrepDetails;
+  assert.deepStrictEqual(d.map(x => x.prepTypes), [['ITEM_NO_PREP'], ['ITEM_CAP_SEALING']]);
+});
