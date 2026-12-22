@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.js",
-    "test:routes": "node --test test/routes/*.test.js"
+    "test:routes": "node --test --test-concurrency=1 test/routes/*.test.js",
+    "test:browser": "node --test --test-concurrency=1 test/browser/*.test.js",
+    "check": "node scripts/check.js",
+    "map": "node scripts/repo-map.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0",
