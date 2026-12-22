@@ -7,7 +7,7 @@
 //
 //   TEST_DATABASE_URL=postgres://.../elevate_test npm run test:routes
 //
-// The database is WIPED first, so the name must contain "test". Skipped
+// The database is WIPED once _db-guard.js accepts it. Skipped
 // when TEST_DATABASE_URL isn't set (plain `npm test` stays database-free).
 // No Amazon or Keepa keys are passed, so nothing leaves the machine.
 // ============================================================
@@ -16,9 +16,10 @@ const assert = require('node:assert');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { Pool } = require('pg');
+const { wipe } = require('./_db-guard');
 
 const URL = process.env.TEST_DATABASE_URL;
-const skip = !URL ? 'TEST_DATABASE_URL not set' : (!/test/i.test(URL.split('/').pop() || '') ? 'database name must contain "test" (it gets wiped)' : false);
+const skip = !URL && !process.env.REQUIRE_ALL_TESTS ? 'TEST_DATABASE_URL not set' : false;
 const PORT = 3900 + Math.floor(Math.random() * 90);
 const APP = 'app-pw', OWNER = 'owner-pw';
 let server, pool;
@@ -36,8 +37,8 @@ const pending = async (asin) => ((await one('SELECT COALESCE(SUM(qty),0)::int AS
 
 test.before(async () => {
   if (skip) return;
+  await wipe(URL);
   pool = new Pool({ connectionString: URL });
-  await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   server = spawn(process.execPath, [path.join(__dirname, '..', '..', 'server.js')], {
     env: { PATH: process.env.PATH, DATABASE_URL: URL, PORT: String(PORT), APP_PASSWORD: APP, OWNER_PASSWORD: OWNER },
     stdio: ['ignore', 'pipe', 'pipe'],
