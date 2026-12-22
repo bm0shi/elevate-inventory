@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'duolines-1249';
+const BUILD_ID = 'noprep-1250';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -2847,15 +2847,19 @@ async function planPart1(id, step) {
       if (pd.error) throw new Error(pd.error);
       await step('Setting the prep category at Amazon…');
       // Amazon refusing the steps names the lists it takes (owner 12/1, SET
-      // with the sticker only): send its list once, for the SKUs it named.
-      let r;
-      try { r = await amzInbound.setPrepDetails(pd.body); }
-      catch (e) {
-        const fix = inboundLib.prepTypesFromRefusal(e.message);
-        const fixed = pd.body.mskuPrepDetails.map(d => fix[d.msku] ? { ...d, prepTypes: fix[d.msku] } : d);
-        if (!Object.keys(fix).length || !fixed.some(d => fix[d.msku])) throw e;
-        console.log(`[Inbound] plan ${id}: prep steps refused, sending Amazon's own: ${JSON.stringify(fix)}`);
-        r = await amzInbound.setPrepDetails({ ...pd.body, mskuPrepDetails: fixed });
+      // with the sticker only): send its list for the SKUs it named, again as
+      // long as each round corrects a SKU not corrected yet.
+      let r = null, list = pd.body.mskuPrepDetails; const corrected = new Set();
+      while (!r) {
+        try { r = await amzInbound.setPrepDetails({ ...pd.body, mskuPrepDetails: list }) || {}; }
+        catch (e) {
+          const fix = inboundLib.prepTypesFromRefusal(e.full || e.message);
+          const hit = list.filter(d => fix[d.msku] && !corrected.has(d.msku));
+          if (!hit.length) throw e;
+          hit.forEach(d => corrected.add(d.msku));
+          console.log(`[Inbound] plan ${id}: prep steps refused for ${hit.length} SKUs, sending Amazon's own`);
+          list = list.map(d => fix[d.msku] ? { ...d, prepTypes: fix[d.msku] } : d);
+        }
       }
       if (r && r.operationId) await amzInbound.waitOperation(r.operationId, { onProgress: step });
       for (const i of p.items) if (picks[i.msku]) {
@@ -2888,9 +2892,10 @@ async function planPart1(id, step) {
         p.plan_id = r.inboundPlanId;
         break;
       } catch (e) {
+        const refusal = e.full || e.message;   // all of it: a long plan's names run past the shown message
         // Expiration dates only the owner can give: mark the products (here and
         // on the product, so the New shipment screen asks next time) and stop.
-        const needExp = inboundLib.expiryNeeded(e.message, p.items.map(i => i.msku));
+        const needExp = inboundLib.expiryNeeded(refusal, p.items.map(i => i.msku));
         if (needExp.length) {
           const miss = p.items.filter(i => needExp.includes(i.msku));
           for (const i of miss) { i.needsExp = true; await pool.query('UPDATE inv_products SET amz_needs_exp=true WHERE asin=$1', [i.asin]); }
@@ -2908,16 +2913,16 @@ async function planPart1(id, step) {
         // settings so the bar says so until the room is re-entered; the plan
         // stops with its lines editable (quantities & retry) and the bucket's
         // numbers (/api/inbound/plans/:id/fit).
-        const overKind = inboundLib.capacityRefused(e.message);
+        const overKind = inboundLib.capacityRefused(refusal);
         if (overKind) {
           try {
             const prev = ((await pool.query("SELECT data FROM inv_cache WHERE cache_key='fba_capacity'")).rows[0] || {}).data || {};
             await saveCache('fba_capacity', Object.assign({}, prev, { refused: { kind: overKind, at: new Date().toISOString(), plan: id } }));
           } catch (e2) { console.error('[Inbound] capacity refusal not saved:', e2.message); }
-          const said = (e.message.match(/exceeds the allowed volume for [A-Z _-]+ storage\.?/i) || [''])[0];
+          const said = (refusal.match(/exceeds the allowed volume for [A-Z _-]+ storage\.?/i) || [''])[0];
           throw new Error(`Amazon says this plan is over your room for ${capacity.KIND_LABEL[overKind].toUpperCase()} storage${said ? ' (FBA_INB_0132: ' + said + ')' : ''}. The app's room-left figure for it is out of date, since the check here passed: read Seller Central → Capacity Monitor → Maximum shipment, tap Set room left, then cut the lines below and press Save quantities & retry.`);
         }
-        const noCat = inboundLib.prepCategoryMissing(e.message, p.items.map(i => i.msku));
+        const noCat = inboundLib.prepCategoryMissing(refusal, p.items.map(i => i.msku));
         if (noCat.length) {
           let sug = null;
           try {
@@ -2931,7 +2936,7 @@ async function planPart1(id, step) {
           await pool.query('UPDATE inv_inbound_plans SET items=$2 WHERE id=$1', [id, JSON.stringify(p.items)]);
           throw new Error('Amazon has no prep category for: ' + miss.map(i => (i.name || i.msku).slice(0, 60) + ' (' + i.msku + ')').join(', ') + '. Pick one below and press Save & retry — the app sets it at Amazon and sends the plan again.');
         }
-        const fix = inboundLib.ownerFixes(e.message, p.items.map(i => i.msku));
+        const fix = inboundLib.ownerFixes(refusal, p.items.map(i => i.msku));
         const hit = p.items.filter(i => fix[i.msku] && Object.entries(fix[i.msku]).some(([k, v]) => i[k] !== v));
         if (!hit.length) throw e;
         for (const i of hit) {

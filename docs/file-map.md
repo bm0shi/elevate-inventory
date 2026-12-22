@@ -15,8 +15,8 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `keepa.js` | 265 | 3.4k | keepa.js — Keepa API integration (corrected per official docs) https://keepa.com/api-docs/product-object.html |  |
 | `repricer.js` | 345 | 5.3k | REPRICER — the owner's night price drop, brought in from the separate amazon-pricing bot (Admin → Planning → Repricer, owner only). (3 routes) |  |
 | `research.js` | 277 | 5.4k | PLANNING RESEARCH (Admin → Planning, ownerAuth): Price List Check (/api/price-check/*, lib/price-list.js) and Brand Finder (/api/brand-finder/*, lib/b (9 routes) |  |
-| `server.js` | 11698 | 186.3k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (281 routes) |  |
-| `spapi.js` | 1488 | 20k | spapi.js — SP-API integration for the inventory app Reads FBA inbound shipments; clears in-transit when Amazon checks them in (status RECEIVED / CLOSE |  |
+| `server.js` | 11703 | 186.4k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (281 routes) |  |
+| `spapi.js` | 1491 | 20.1k | spapi.js — SP-API integration for the inventory app Reads FBA inbound shipments; clears in-transit when Amazon checks them in (status RECEIVED / CLOSE |  |
 
 ## Pure helpers (unit-tested, no database)
 
@@ -39,7 +39,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `lib/hazmat.js` | 58 | 0.8k | Reading Amazon's hazmat answers. | `hazmat.test.js` |
 | `lib/health.js` | 97 | 2k | App status (Admin → App status, owner's #10): turns what the server knows about its own jobs into one green / amber / red line each. | `health.test.js` |
 | `lib/homebase.js` | 176 | 2k | Homebase timesheet CSV parsing. | `settlement-homebase-matching.test.js` |
-| `lib/inbound.js` | 587 | 9.4k | CREATING SHIPMENTS FROM THE APP (Amazon Fulfillment Inbound v2024-03-20). | `inbound.test.js` |
+| `lib/inbound.js` | 589 | 9.5k | CREATING SHIPMENTS FROM THE APP (Amazon Fulfillment Inbound v2024-03-20). | `inbound.test.js` |
 | `lib/invoice-parse.js` | 248 | 3.2k | Cosmoprof invoice and Xstore receipt parsing: text in, orders out. | `invoice-parse.test.js` |
 | `lib/invoice-parts.js` | 104 | 1.4k | SPLIT DELIVERIES — one Cosmoprof invoice, several shipments (owner, 10/14: "Treat them as separate invoices. | `invoice-parts.test.js` |
 | `lib/invoice-photo.js` | 234 | 4.1k | SNAP AN INVOICE — Cosmoprof paper slips read from a photo or a scanned PDF (Order Check-In). | `invoice-photo.test.js` |
