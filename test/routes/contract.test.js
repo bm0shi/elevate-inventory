@@ -23,7 +23,7 @@ test('owner routes refuse the staff password', { skip }, async () => {
     assert.strictEqual(got.status, 403, `${r.method} ${r.path}`);
   }
 });
-test('AUTH_DISABLED never opens an owner route (it is not set here), and login works', { skip }, async () => {
+test('the warehouse and owner logins accept only their own password', { skip }, async () => {
   assert.strictEqual((await app.post('/api/login', { password: 'app-pw' }, { who: 'none' })).status, 200);
   assert.strictEqual((await app.post('/api/login', { password: 'nope' }, { who: 'none' })).status, 401);
   assert.strictEqual((await app.post('/api/owner-login', { password: 'owner-pw' }, { who: 'none' })).status, 200);

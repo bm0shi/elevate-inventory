@@ -100,6 +100,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
 | `scripts/check-syntax.js` | 27 | 0.4k | Parses every JavaScript file in the repo (and the page's inline scripts), so a slip in any of them fails CI. |  |
-| `scripts/check.js` | 30 | 0.5k | Runs every check that can run here and prints one line each, plus only the failures (whole logs are long, and assistants pay to read them). |  |
+| `scripts/check.js` | 56 | 0.9k | Runs every check that can run here and prints one line each, plus only the failures (whole logs are long, and assistants pay to read them). | `check.test.js` |
 | `scripts/repo-map.js` | 112 | 1.5k | REPO MAP: writes docs/file-map.md and docs/api-routes.md from the code, so they can't drift. | `repo-map.test.js` |
 | `scripts/restore-backup.js` | 61 | 0.9k |  |  |
+| `scripts/test-db.js` | 11 | 0.3k | Stamps an EMPTY local database as disposable, so the route and browser tests may wipe it (test/routes/_db-guard.js). |  |

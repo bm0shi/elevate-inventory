@@ -6,11 +6,11 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { start, skip: noDb, P } = require('../routes/_app');
 let pw = null; try { pw = require(process.env.PLAYWRIGHT || 'playwright'); } catch (e) {}
-const skip = noDb || (!pw && 'playwright is not installed');
+const skip = noDb || (!pw && !process.env.REQUIRE_ALL_TESTS ? 'playwright is not installed' : false);
 const TABS = ['pendingprep', 'prep', 'prod', 'ship', 'onhand', 'reconcile', 'receive', 'log'];
 const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, tablet: { viewport: { width: 1024, height: 768 } }, phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } };
 let app, br;
-test.before(async () => { if (skip) return; app = await start(); br = await pw.chromium.launch({ executablePath: process.env.CHROME }); });
+test.before(async () => { if (skip) return; assert.ok(pw, 'playwright is not installed'); app = await start(); br = await pw.chromium.launch({ executablePath: process.env.CHROME }); });
 test.after(async () => { if (br) await br.close(); if (app) await app.stop(); });
 
 async function open(size) {

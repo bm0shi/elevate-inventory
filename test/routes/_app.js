@@ -1,14 +1,16 @@
 // Starts the real server on a throwaway database with made-up products, for
 // the route contract, workflow and browser tests. No Amazon, Keepa, email or
 // Claude keys are passed, so nothing leaves the machine. The database is
-// WIPED: its name must contain "test".
+// WIPED once _db-guard.js accepts it (docs/testing.md).
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { Pool } = require('pg');
+const { verify, wipe: wipeDb } = require('./_db-guard');
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 const APP_PW = 'app-pw', OWNER_PW = 'owner-pw';
-const skip = !DB_URL ? 'TEST_DATABASE_URL not set' : (!/test/i.test(DB_URL.split('/').pop() || '') ? 'database name must contain "test" (it gets wiped)' : false);
+// Skipped without a database, except where every suite is required (CI).
+const skip = !DB_URL && !process.env.REQUIRE_ALL_TESTS ? 'TEST_DATABASE_URL not set' : false;
 
 // Two single bottles, their duo, a third single, a pack of 2 of it.
 const P = { shampoo: 'B0TEST0001', cond: 'B0TEST0002', duo: 'B0TEST0003', spray: 'B0TEST0004', pack: 'B0TEST0005', extra: 'B0TEST0006' };
@@ -59,8 +61,9 @@ async function seed(pool) {
 
 // dir: which checkout to run (the comparison harness runs an older one too).
 async function start({ dir = path.join(__dirname, '..', '..'), db = DB_URL, port = 3990 + Math.floor(Math.random() * 900), env = {}, wipe = true, withSeed = true, again = false } = {}) {
+  // Even without a wipe the server and the seed write to it: always check.
+  if (wipe) await wipeDb(db); else await verify(db);
   const pool = new Pool({ connectionString: db });
-  if (wipe) await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   const child = spawn(process.execPath, [path.join(dir, 'server.js')], {
     env: { PATH: process.env.PATH, DATABASE_URL: db, PORT: String(port), APP_PASSWORD: APP_PW, OWNER_PASSWORD: OWNER_PW, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
