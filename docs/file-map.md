@@ -11,12 +11,13 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `attention.js` | 106 | 1.7k | NEEDS ATTENTION (owner 12/19: "a persistent Needs attention / Action Center … it should only show actionable items"; and "centralize data-quality chec (1 routes) |  |
 | `autorun.js` | 243 | 3.5k | WEEKLY AUTO-REFRESH — every Sunday 11:59 PM Arizona time. (5 routes) |  |
 | `claims.js` | 228 | 4.2k | REIMBURSEMENTS (Admin → Money → Reimbursements, /api/claims/*, ownerAuth): what Amazon owes for short shipments and refunds with nothing returned, wha (5 routes) |  |
+| `fbm-access.js` | 99 | 1.6k | FBM access check: which Amazon account the app is connected to, whether it may create FBM listings, and the account lock. (3 routes) |  |
 | `finance.js` | 1371 | 21.4k | FINANCE — one engine behind four screens: Monthly P&L · Product Profit · Cash & Draws · Data Sources (23 routes) |  |
 | `keepa.js` | 265 | 3.4k | keepa.js — Keepa API integration (corrected per official docs) https://keepa.com/api-docs/product-object.html |  |
 | `repricer.js` | 345 | 5.3k | REPRICER — the owner's night price drop, brought in from the separate amazon-pricing bot (Admin → Planning → Repricer, owner only). (3 routes) |  |
 | `research.js` | 277 | 5.4k | PLANNING RESEARCH (Admin → Planning, ownerAuth): Price List Check (/api/price-check/*, lib/price-list.js) and Brand Finder (/api/brand-finder/*, lib/b (9 routes) |  |
-| `server.js` | 11703 | 186.4k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (281 routes) |  |
-| `spapi.js` | 1491 | 20.1k | spapi.js — SP-API integration for the inventory app Reads FBA inbound shipments; clears in-transit when Amazon checks them in (status RECEIVED / CLOSE |  |
+| `server.js` | 11705 | 186.4k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (281 routes) |  |
+| `spapi.js` | 1524 | 20.6k | spapi.js — SP-API integration for the inventory app Reads FBA inbound shipments; clears in-transit when Amazon checks them in (status RECEIVED / CLOSE |  |
 
 ## Pure helpers (unit-tested, no database)
 
@@ -31,6 +32,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `lib/codes.js` | 79 | 0.8k | Barcode, rack-location and quantity rules shared by the scanner screens. | `costs-codes.test.js` |
 | `lib/costs.js` | 62 | 0.8k | Blending purchase lots into average and regular cost. | `costs-codes.test.js` |
 | `lib/demand.js` | 92 | 1.3k | OUR SHARE OF A LISTING'S SALES Keepa's "bought past month" is the whole listing: every seller, Amazon included. | `demand.test.js` |
+| `lib/fbm-access.js` | 41 | 0.8k | FBM access check rules: what each Amazon answer means, and whether FBM may write to the connected account. | `fbm-access.test.js` |
 | `lib/fbm.js` | 41 | 0.5k | FBM orders off warehouse stock (owner 11/4: "is there a way to see what items I sell FBM and deduct it from my prelabeled items or on hand, or do I ne | `fbm.test.js` |
 | `lib/finevents.js` | 106 | 1.8k | Refunds and Amazon fees by day from the Finances API's financial events (listFinancialEvents). | `finevents.test.js` |
 | `lib/fnsku-pick.js` | 97 | 1.4k | ONE ASIN, SEVERAL AMAZON LISTINGS (owner 10/19: "found two issues where we have the wrong FNSKU on the elevate app … see why this happened"). | `fnsku-pick.test.js` |
@@ -68,7 +70,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
-| `index.html` | 10737 | 241.1k |  |  |
+| `index.html` | 10740 | 241.2k |  |  |
 | `dash2.js` | 1280 | 32.4k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
 | `onhand2.js` | 857 | 20.2k | On Hand — the new look (owner: "premium, polished, production ready"; Classic stays one click away). |  |
 | `theme3.js` | 261 | 3.6k | BOLD look: light / dark, per device (owner 11/13: "there's a light mode and dark mode right"). |  |
@@ -81,6 +83,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
+| `screens/fbm.js` | 52 | 1.2k | FBM (Admin → FBM): the Amazon access check and the account lock. |  |
 | `screens/finance.js` | 1271 | 29.9k | Finance screens (Admin → Money): P&L, Product Profit, Cash & Draws, Data Sources, the weekly auto-refresh card, the missing-cost worklist, fees from A |  |
 | `screens/money.js` | 368 | 10k | Reimbursements and Stuck at Amazon (Admin → Money), and the hazmat storage request. |  |
 | `screens/orders.js` | 884 | 25.9k | Suggested Orders (Cosmoprof), Smart Scout Orders, the Smart Scout screen and its uploads, Item Locations, and the order sheet / CSV (Admin → Planning) |  |

@@ -39,6 +39,12 @@ function credentials() {
   throw new Error('SP-API credentials not set (AMAZON_CLIENT_ID / SECRET / REFRESH_TOKEN)');
 }
 
+// Which logins are in use, without revealing them: changes when a login does (fbm-access.js).
+function credentialsId() {
+  const c = credentials();
+  return require('crypto').createHash('sha256').update(c.clientId + '|' + c.refreshToken).digest('hex').slice(0, 24);
+}
+
 async function getAccessToken() {
   // Five minutes' margin: long scans fetch a token per request (see http
   // below), and a token that is about to lapse mid-request is no good.
@@ -1430,7 +1436,7 @@ async function getListingPrice(sellerId, sku) {
       { params: { marketplaceIds: MARKETPLACE_ID, includedData: 'summaries,offers,attributes' } }));
   } catch (e) {
     if (e.response?.status === 404) return { found: false };
-    throw new Error(`listing ${sku}: Amazon ${e.response?.status || ''} ${spErr(e)}`);
+    throw new Error(`listing ${sku}: Amazon ${e.response?.status || ''} ${spErr(e)}`, { cause: { message: e.message, response: { status: e.response?.status, data: e.response?.data } } });
   }
   const d = r.data || {};
   const summary = (d.summaries || []).find(x => !x.marketplaceId || x.marketplaceId === MARKETPLACE_ID) || {};
@@ -1488,4 +1494,31 @@ async function ownsBuyBox(asin, sellerId) {
   }
 }
 
-module.exports = { searchCatalogByCode, searchCatalogByKeywords, getOfferSellers, getListingPrice, setListingPrice, ownsBuyBox, getOrderRecords, getReturnRecords, getReimbursementBodies, getSnapshotReport, getFinancialEvents, getInboundPipeline, getInboundFees, listSettlementReports, downloadReportDocument, getHazmatStatus, getReceivedShipments, getShipmentReceivedItems, getFbaInventory, getSalesVelocity, getRestockReport, getMyPrices, getCatalogImages, getCatalogItems, getItemDimensions, getLiveOffers, findInboundShipment, getShipmentStatuses, getShipmentsInfo, inbound };
+// ---- FBM access check (fbm-access.js): reads, and one test that saves nothing ----
+// Our store's name on this marketplace.
+async function getStore() {
+  const r = await spRetry(() => http.get(`${SP_API_BASE}/sellers/v1/marketplaceParticipations`));
+  const m = (r.data?.payload || []).find(x => x.marketplace?.id === MARKETPLACE_ID);
+  return { storeName: m?.storeName || null };
+}
+// Would Amazon take an FBM offer on this ASIN? VALIDATION_PREVIEW checks it
+// without saving; quantity 0 means even a saved one could not sell.
+async function previewFbmListing(sellerId, asin, price) {
+  const mk = { marketplace_id: MARKETPLACE_ID };
+  const body = { productType: 'PRODUCT', requirements: 'LISTING_OFFER_ONLY', attributes: {
+    condition_type: [{ value: 'new_new', ...mk }],
+    merchant_suggested_asin: [{ value: asin, ...mk }],
+    purchasable_offer: [{ currency: 'USD', audience: 'ALL', ...mk, our_price: [{ schedule: [{ value_with_tax: price }] }] }],
+    fulfillment_availability: [{ fulfillment_channel_code: 'DEFAULT', quantity: 0 }] } };
+  const r = await spRetry(() => http.put(`${SP_API_BASE}/listings/2021-08-01/items/${encodeURIComponent(sellerId)}/ELEVATE-FBM-TEST`,
+    body, { params: { marketplaceIds: MARKETPLACE_ID, mode: 'VALIDATION_PREVIEW' }, headers: { 'Content-Type': 'application/json' } }));
+  return r.data;
+}
+// Throws when Amazon won't let us read FBM orders. No buyer details asked for.
+async function canReadFbmOrders() {
+  await spRetry(() => http.get(`${SP_API_BASE}/orders/2026-01-01/orders`, { params: {
+    createdAfter: new Date(Date.now() - 7 * 86400000).toISOString(), marketplaceIds: MARKETPLACE_ID, fulfilledBy: 'MERCHANT', maxResultsPerPage: 1 } }));
+  return true;
+}
+
+module.exports = { credentialsId, getStore, previewFbmListing, canReadFbmOrders, searchCatalogByCode, searchCatalogByKeywords, getOfferSellers, getListingPrice, setListingPrice, ownsBuyBox, getOrderRecords, getReturnRecords, getReimbursementBodies, getSnapshotReport, getFinancialEvents, getInboundPipeline, getInboundFees, listSettlementReports, downloadReportDocument, getHazmatStatus, getReceivedShipments, getShipmentReceivedItems, getFbaInventory, getSalesVelocity, getRestockReport, getMyPrices, getCatalogImages, getCatalogItems, getItemDimensions, getLiveOffers, findInboundShipment, getShipmentStatuses, getShipmentsInfo, inbound };
