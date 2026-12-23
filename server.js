@@ -480,7 +480,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'fbm-holds-1252';
+const BUILD_ID = 'fbm-listings-1254';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -1439,6 +1439,14 @@ async function initDb() {
       order_id TEXT NOT NULL, sku TEXT NOT NULL DEFAULT '', asin TEXT NOT NULL DEFAULT '', product_asin TEXT, qty INTEGER NOT NULL,
       state TEXT NOT NULL DEFAULT 'held', ordered_at TIMESTAMPTZ, ship_by TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ DEFAULT now(),
       PRIMARY KEY (order_id, sku, asin))`);
+    await pool.query('ALTER TABLE inv_fbm_holds ADD COLUMN IF NOT EXISTS unit_price NUMERIC(10,2)');
+    // Our FBM listings (fbm-listings.js): one per ASIN, its own SKU. want_qty =
+    // what free stock allows now; sent_* = what Amazon last accepted (NULL: send again).
+    await pool.query(`CREATE TABLE IF NOT EXISTS inv_fbm_listings (
+      asin TEXT PRIMARY KEY, fbm_sku TEXT NOT NULL UNIQUE, fba_sku TEXT NOT NULL, product_type TEXT, state TEXT NOT NULL DEFAULT 'on',
+      max_qty INTEGER, ship_cost NUMERIC(10,2), want_qty INTEGER NOT NULL DEFAULT 0, sent_qty INTEGER, sent_price NUMERIC(10,2), sent_at TIMESTAMPTZ,
+      on_amazon BOOLEAN NOT NULL DEFAULT false, buyable BOOLEAN NOT NULL DEFAULT false, live_qty INTEGER, live_price NUMERIC(10,2),
+      price_at TIMESTAMPTZ, status_at TIMESTAMPTZ, error TEXT, fails INTEGER NOT NULL DEFAULT 0, retry_at TIMESTAMPTZ, published_at TIMESTAMPTZ DEFAULT now())`);
     await pool.query("CREATE INDEX IF NOT EXISTS inv_fbm_holds_open ON inv_fbm_holds(product_asin) WHERE state='held'");
     await pool.query(`INSERT INTO inv_cache(cache_key, data, updated_at) VALUES('fbm_since', $1, now()) ON CONFLICT (cache_key) DO NOTHING`,
       [JSON.stringify({ since: new Date(Date.now() - 7 * 86400000).toISOString() })]);
@@ -11553,7 +11561,9 @@ initDb().then(() => {
   // Repricer: the owner's night price drop in time slots, switched on/off in Admin (repricer.js)
   require('./repricer')(app, { pool, ownerAuth, spapi: require('./spapi'), sendAlert, ourSellerId });
   // FBM: which Amazon account we are on, may we list, and the account lock (fbm-access.js)
-  require('./fbm-access')(app, { pool, ownerAuth, spapi: require('./spapi'), ourSellerId });
+  const { requireAccount } = require('./fbm-access')(app, { pool, ownerAuth, spapi: require('./spapi'), ourSellerId });
+  // FBM listings: publish, quantity and price kept right, pause, sales (fbm-listings.js)
+  require('./fbm-listings')(app, { pool, ownerAuth, spapi: require('./spapi'), requireAccount, saveCache, sendAlert, badQty });
   // Needs attention: the exceptions strip on every screen (attention.js; the rules are lib/attention.js)
   require('./attention')(app, { pool, auth, ownerAuth, port: PORT });
   app.use(errorHandler);

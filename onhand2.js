@@ -643,7 +643,7 @@
         healthChip(p) + duoChip(p, available) +
         (p.is_bundle ? (pk => '<span class="oh2-tag duo">' + (pk ? 'Multi-pack · ' + pk : 'This is a duo') + '</span>')(typeof packOfAsin === 'function' ? packOfAsin(p.asin) : null) : '') +
         (p.is_part ? '<span class="oh2-tag" title="Counted on the shelf, sold only inside its bundles; never sent to Amazon">Part · no Amazon listing</span>' : '') +
-        (typeof fbmMark === 'function' ? fbmMark(p.asin) : '') +
+        (typeof fbmMark === 'function' ? fbmMark(p.asin) : '') + (typeof fbmLiveChip === 'function' ? fbmLiveChip(p) : '') +
       '</div>' + idLine([['ASIN', p.asin], ['SKU', p.sku], ['FNSKU', p.fnsku]]) + '</div>' +
       '<div class="oh2-av">' + headline(p, available) + cases + '</div></div>' +
       stockBar(p, available) + stats(p, t) + alerts + sellsAs(p, available) +
@@ -654,7 +654,7 @@
       '<button class="oh-btn quiet sm" onclick="ohHide(\'' + q1(p.asin) + '\',' + (p.hidden_onhand ? 'false' : 'true') + ')" title="' + (p.hidden_onhand ? 'Put this card back on On Hand' : 'Hide this card from On Hand (its stock still counts everywhere)') + '">' + (p.hidden_onhand ? '👁 Unhide' : '🙈 Hide') + '</button>' +
       (typeof editVariant === 'function' ? '<button class="oh-btn quiet sm" onclick="editVariant(\'' + q1(p.asin) + '\')" title="Scent, size or variant shown beside the name (when the name doesn\'t say it)">🏷 Scent / size</button>' : '') +
       (typeof ppSetFnsku === 'function' && !p.is_part ? '<button class="oh-btn quiet sm" onclick="ppSetFnsku(\'' + q1(p.asin) + '\')" title="Type the FNSKU of this listing (a new listing of your own, or the wrong one is showing)">✎ FNSKU</button>' : '') +
-      '<span class="sp"></span><span class="meta">' + n0(o) + ' in the warehouse</span></div>' +
+      '<span class="sp"></span><span class="meta">' + n0(o) + ' in the warehouse</span>' + (typeof fbmSendBtn === 'function' ? fbmSendBtn(p, 'oh-btn ghost sm') : '') + '</div>' +
       '</article>';
   }
   function row(p) {
