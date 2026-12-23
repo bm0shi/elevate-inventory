@@ -25,6 +25,7 @@ Each rule is one line: grep for the keyword and read that line. "→" names the 
 ## Prep, packs and shipping
 
 - **Pending Prep can't go past the shelf:** adding or raising a job beyond what is free is refused (`notEnough`; `duoShortfall`, `singleShortfall`) under a per-bottle advisory lock. → `docs/rules.md`
+- **FBM orders are held when ordered** (owner 12/23): read every 5 minutes (`fbm-orders.js`, Orders API), a line not shipped yet is held in `inv_fbm_holds`: On Hand doesn't move, but every free-stock sum subtracts it (`lib/fbm.js` `heldSql`; `fbm_held` in the browser). Shipped → off once; canceled → released. A new free-stock sum must subtract it too. → `docs/rules.md`
 - **FBM orders come off warehouse stock:** each SHIPPED FBM line is taken off On Hand once (`applyFbmOrders`, `inv_fbm_orders`, `lib/fbm.js` `planTake`). A unit found nowhere is not taken and is logged for a hand fix. → `docs/rules.md`
 - **Prepped:** stored as scanned (single under its ASIN, duo under the duo ASIN). Use `consumePrepped` when shipping.
 - **Send back to On Hand:** `POST /api/pending-prep/remove` deletes the picked jobs in one transaction. No stock moves. → `docs/rules.md`

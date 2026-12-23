@@ -43,6 +43,14 @@
 | POST | `/api/fbm-access/check` | owner |
 | POST | `/api/fbm-access/confirm` | owner |
 
+## `fbm-orders.js`
+
+| Method | Path | Gate |
+| --- | --- | --- |
+| GET | `/api/fbm/recent` | staff |
+| GET | `/api/fbm/marks` | staff |
+| POST | `/api/fbm/check` | staff |
+
 ## `finance.js`
 
 | Method | Path | Gate |
@@ -323,9 +331,6 @@
 | POST | `/api/stuck/start` | owner |
 | GET | `/api/stuck/status` | owner |
 | GET | `/api/stuck` | owner |
-| GET | `/api/fbm/recent` | staff |
-| GET | `/api/fbm/marks` | staff |
-| POST | `/api/fbm/check` | staff |
 | POST | `/api/sales/history` | owner |
 | GET | `/api/sales/history/status` | owner |
 | GET | `/api/sales/top` | owner |

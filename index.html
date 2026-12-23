@@ -4182,7 +4182,7 @@ function fbaNormalize(){
     } else {
       const ts=p.transit_split;
       x.is_duo      = false;
-      x.warehouse   = Math.max(0, (p.onhand||0) - (p.pending_prep||0) - (p.prepped||0));   // loose bottles
+      x.warehouse   = Math.max(0, (p.onhand||0) - (p.pending_prep||0) - (p.prepped||0));   // loose bottles, ones waiting for an FBM order included: still ours
       x.pending_prep= p.pending_single||0;
       x.prepped     = p.prepped_single||0;
       x.transit     = Math.max(0, (p.transit||0) - ((ts&&ts.duo)||0));   // bottles known to be inside duos are on the duo's row
@@ -4869,7 +4869,7 @@ function renderMarket(){
   const liveByAsin={};
   for(const p of (products||[])){
     liveByAsin[p.asin]={
-      available: Math.max(0,(p.onhand||0)-(p.pending_prep||0)-(p.prepped||0)),
+      available: Math.max(0,(p.onhand||0)-(p.pending_prep||0)-(p.prepped||0)-(p.fbm_held||0)),
       onhand: p.onhand||0, pending: p.pending_prep||0, prepped: p.prepped||0
     };
   }
@@ -5315,7 +5315,7 @@ function requestPrep(asin, canDuo, pre){
   const p = products.find(x=>x.asin===asin);
   if(!p) return;
   window._prepPre=!!pre;
-  const avail = Math.max(0,(p.onhand||0)-(p.pending_prep||0)-(p.prepped||0));
+  const avail = Math.max(0,(p.onhand||0)-(p.pending_prep||0)-(p.prepped||0)-(p.fbm_held||0));
   window._prepAvail=avail;
   // One choice per duo this bottle is in (a bottle can be in several), with
   // the partner's stock and how many can be built from free stock now.
@@ -5341,7 +5341,7 @@ function requestPrep(asin, canDuo, pre){
     if(o.self) return Object.assign(o,{name:p.name||o.asin, image:p.image, fnsku:p.fnsku});
     if(o.pack){ const dp=(products||[]).find(x=>x.asin===o.asin)||{}; return Object.assign(o,{name:dp.name||o.asin, image:dp.image, fnsku:dp.fnsku, canBuild:Math.floor(avail/o.pack)}); }
     const dp=(products||[]).find(x=>x.asin===o.asin)||{};
-    const partnerFree=o.partners.map(pt=>{ const q=(products||[]).find(x=>x.asin===pt.asin)||{}; return Math.max(0,(q.onhand!=null?q.onhand:pt.onhand||0)-(q.pending_prep||0)-(q.prepped||0)); });
+    const partnerFree=o.partners.map(pt=>{ const q=(products||[]).find(x=>x.asin===pt.asin)||{}; return Math.max(0,(q.onhand!=null?q.onhand:pt.onhand||0)-(q.pending_prep||0)-(q.prepped||0)-(q.fbm_held||0)); });
     return Object.assign(o,{name:dp.name||o.asin, image:dp.image, fnsku:dp.fnsku, canBuild:Math.min(avail, ...partnerFree)});
   }).sort((a,b)=>b.canBuild-a.canBuild);
   const partnerHtml='';
@@ -8546,7 +8546,7 @@ function loadOrderWatch(){
 function owRows(){
   const N=window._soldNow, seen=new Set(), out=[];
   const byAsin=a=>(products||[]).find(x=>x.asin===a)||null;
-  const freeOf=a=>{ const x=byAsin(a); return x?Math.max(0,(x.onhand||0)-(x.pending_prep||0)-(x.prepped||0)):0; };
+  const freeOf=a=>{ const x=byAsin(a); return x?Math.max(0,(x.onhand||0)-(x.pending_prep||0)-(x.prepped||0)-(x.fbm_held||0)):0; };
   for(const p of (products||[])){
     for(const r of listingRows(p)){
       if(seen.has(r.asin)) continue; seen.add(r.asin);
@@ -9712,7 +9712,7 @@ function addProduct(){
 // how many complete duos can be built from this item + its partner(s)
 function duosBuildable(p){
   if(!p.partners || !p.partners.length) return 0;
-  const myAvail = Math.max(0,(p.onhand||0)-(p.pending_prep||0)-(p.prepped||0));
+  const myAvail = Math.max(0,(p.onhand||0)-(p.pending_prep||0)-(p.prepped||0)-(p.fbm_held||0));
   // best pairing = the partner that lets us build the most
   let best = 0;
   for(const pt of p.partners){
@@ -9798,7 +9798,7 @@ function bigOhCard(p, v){
 let _bundles=null;
 function freeOf(asin){
   const p=(products||[]).find(x=>x.asin===asin);
-  return p ? Math.max(0,(p.onhand||0)-(p.pending_prep||0)-(p.prepped||0)) : 0;
+  return p ? Math.max(0,(p.onhand||0)-(p.pending_prep||0)-(p.prepped||0)-(p.fbm_held||0)) : 0;
 }
 function duoBuildInfo(b){
   const comps=b.components.map(c=>{
@@ -10084,7 +10084,7 @@ function listingRows(p){
 // kit parts from p.partners). Used by its own On Hand card and its Prep window.
 function bundleCanBuild(bAsin){
   const comps=(products||[]).map(x=>{ const k=(x.packs||[]).find(k=>k.bundle_asin===bAsin); if(k) return {x, per:Math.max(1,k.qty||1)}; return (x.partners||[]).some(pt=>pt.bundle_asin===bAsin)?{x, per:1}:null; }).filter(Boolean);
-  const freeOf=x=>Math.max(0,(x.onhand||0)-(x.pending_prep||0)-(x.prepped||0));
+  const freeOf=x=>Math.max(0,(x.onhand||0)-(x.pending_prep||0)-(x.prepped||0)-(x.fbm_held||0));
   return { n: comps.length?Math.min(...comps.map(c=>Math.floor(freeOf(c.x)/c.per))):0, comps, freeOf };
 }
 function ohPackCards(asin, on){
@@ -10293,7 +10293,7 @@ function renderOnhand(){
   // Sort by AVAILABLE (the big number on the card: on hand minus pending
   // prep and prepped), not raw on hand, or items just sent to prep kept
   // their old place and 0-available cards sat above 300+ ones.
-  const av=p=>Math.max(0,(p.onhand||0)-(p.pending_prep||0)-(p.prepped||0));
+  const av=p=>Math.max(0,(p.onhand||0)-(p.pending_prep||0)-(p.prepped||0)-(p.fbm_held||0));
   // Every option in the Sort menu has a case here; an option without one
   // used to fall through to A→Z silently (Most Sold / mo, rank, cover, FBA…).
   const T=new Map(); const tot=p=>{ if(!T.has(p.asin)) T.set(p.asin, listingTotals(p)); return T.get(p.asin); };
@@ -10368,7 +10368,7 @@ function renderOnhand(){
       duoNote='<div style="margin-top:5px;font-size:11px;color:#c0392b;font-weight:700">📦 THIS IS A DUO</div>';
     }
     const pend=p.pending_prep||0;
-    const available=Math.max(0, o - pend - prep);
+    const available=Math.max(0, o - pend - prep - (p.fbm_held||0));
     const fbaF=p.fba_fulfillable||0, fbaIn=p.fba_inbound||0;
     const buildBtn=`<button onclick="requestPrep('${p.asin}',${p.is_component||p.is_bundle?'true':'false'})" title="Request prep" style="margin-top:6px;padding:5px 10px;font-size:11px;font-weight:700;background:#0d4450;color:#fff;border:none;border-radius:5px;cursor:pointer;white-space:nowrap">🔧 PREP</button><button onclick="requestPrep('${p.asin}',${p.is_component||p.is_bundle?'true':'false'},true)" title="Prelabeling only: label now, not part of any shipment" style="display:block;margin:6px 0 0 auto;padding:5px 10px;font-size:11px;font-weight:700;background:#7a4fb5;color:#fff;border:none;border-radius:5px;cursor:pointer;white-space:nowrap">🏷️ PRELABEL</button>`;
     // The old strip under the card (duos buildable, rank, sold/mo, at FBA,
@@ -10385,15 +10385,16 @@ function renderOnhand(){
   // component really does have those bottles committed — but summing both
   // double-counts the same physical stock. Bundle rows are therefore excluded
   // from the totals, exactly as the dashboard query does.
-  let sumOnhand=0, sumPending=0, sumPrepped=0, sumTransit=0;
+  let sumOnhand=0, sumPending=0, sumPrepped=0, sumTransit=0, sumHeld=0;
   for(const x of products){
     if(x.is_bundle) continue;          // components carry the duo's units already
     sumOnhand += (x.onhand||0);
     sumPending += (x.pending_prep||0);
     sumPrepped += (x.prepped||0);
     sumTransit += (x.transit||0);
+    sumHeld += (x.fbm_held||0);
   }
-  const sumAvailable = Math.max(0, sumOnhand - sumPending - sumPrepped);
+  const sumAvailable = Math.max(0, sumOnhand - sumPending - sumPrepped - sumHeld);
   document.getElementById('totSkus').textContent=sk;
   document.getElementById('totAvailable').textContent=sumAvailable.toLocaleString();
   const sub=document.getElementById('totOnhandSub'); if(sub) sub.textContent='of '+sumOnhand.toLocaleString()+' on hand';
@@ -10476,9 +10477,19 @@ function renderFbm(){
   const el=document.getElementById('fbmBox'); if(!el) return;
   api('/api/fbm/recent').then(d=>{
     if(!d||d.ok===false){ el.innerHTML=''; return; }
-    const st=d.status||{}, rows=d.rows||[], shorts=rows.filter(r=>r.short>0);
+    const st=d.status||{}, rows=d.rows||[], shorts=rows.filter(r=>r.short>0), held=d.held||[], poll=d.poll||{};
     const when=t=>t?new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'—';
-    el.innerHTML='<div class="box" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
+    // Waiting to ship: held off Available, still in On Hand (fbm-orders.js)
+    const th=(l,c)=>'<th style="padding:3px 6px'+(c?';text-align:center':'')+'">'+l+'</th>';
+    const wait='<div class="box" style="margin-bottom:12px"><b>📦 FBM orders to ship</b> <span class="hint">'+(poll.at?'checked '+when(poll.at):'not checked yet')+(poll.error?' — <span style="color:#c0392b">last check failed: '+esc(poll.error)+'</span>':'')+'</span>'
+      +(held.length?'<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px"><tr style="color:#8a97a6;font-size:11px;text-align:left">'+th('Ship by')+th('Product')+th('Units',1)+th('Ordered')+th('Order')+'</tr>'
+        +held.map(r=>{ const late=r.ship_by&&Date.parse(r.ship_by)<Date.now(); return '<tr style="border-top:1px solid #eef2f6'+(late?';background:#fdeceb':'')+'"><td style="padding:4px 6px;white-space:nowrap;font-weight:800'+(late?';color:#c0392b':'')+'">'+when(r.ship_by)+(late?' · late':'')+'</td>'
+          +'<td style="padding:4px 6px">'+(r.product_asin?amzLinkSized(r.product_asin, r.name||r.product_asin):esc(r.asin||r.sku)+' <b style="color:#c0392b">not in the catalog: nothing held</b>')+'</td>'
+          +'<td style="padding:4px 6px;text-align:center;font-weight:800">'+r.qty+'</td><td style="padding:4px 6px;white-space:nowrap">'+when(r.ordered_at)+'</td>'
+          +'<td style="padding:4px 6px;font-family:monospace;font-size:11.5px">'+esc(r.order_id)+'</td></tr>'; }).join('')+'</table>'
+        :'<div class="hint" style="margin-top:6px">No FBM orders waiting.</div>')
+      +'<div class="hint" style="margin-top:6px">Amazon is checked every 5 minutes. These units are held: still in On Hand, but not available for prep. They come off when the order ships, and are freed if it is canceled.</div></div>';
+    el.innerHTML=wait+'<div class="box" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
       +'<div><b>📦 FBM orders taken off stock</b> <span class="hint">'+(st.at?'checked '+when(st.at)+(st.error?' — <span style="color:#c0392b">failed: '+esc(st.error)+'</span>':''):'not checked yet')+' · counted from '+(st.since?new Date(st.since).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'one week back')+'</span></div>'
       +'<button class="mini" onclick="fbmCheck(this)"'+(d.running?' disabled':'')+'>'+(d.running?'Checking Amazon…':'↻ Check now')+'</button></div>'
       +(shorts.length?'<div style="margin-top:6px;color:#c0392b;font-size:13px;font-weight:700">⚠ '+shorts.length+' order line'+(shorts.length===1?'':'s')+' not taken off (more than the warehouse had, or a listing not in the catalog); fix those counts by hand if the stock was here.</div>':'')
@@ -10489,7 +10500,7 @@ function renderFbm(){
           +'<td style="padding:4px 6px">'+esc(r.where||'')+(r.short>0?' <b style="color:#c0392b">'+r.short+' not found</b>':'')+'</td>'
           +'<td style="padding:4px 6px;font-family:monospace;font-size:11.5px">'+esc(r.order_id)+'</td></tr>').join('')+'</table>'
         :'<div class="hint" style="margin-top:6px">No FBM orders taken off in the last 14 days.</div>')
-      +'<div class="hint" style="margin-top:6px">Each shipped FBM order comes off On Hand once, from the shelf first, then pre-labeled, then Pending Prep, then Prepped &amp; Ready. Checked with every sales update.</div></div>';
+      +'<div class="hint" style="margin-top:6px">Each shipped FBM order comes off On Hand once, from the shelf first, then pre-labeled, then Pending Prep, then Prepped &amp; Ready. Checked every 5 minutes and with every sales update.</div></div>';
     if(d.running) setTimeout(renderFbm, 8000);
   }).catch(()=>{});
 }
@@ -10502,8 +10513,11 @@ function loadFbmMarks(){
 }
 function fbmMark(asin){
   loadFbmMarks();
-  const n=window._fbmMarks&&window._fbmMarks[asin]; if(!(n>0)) return '';
-  return '<span class="fbmMark" title="'+n+' taken off for FBM orders in the last 7 days — see Activity → FBM orders" onclick="event.stopPropagation();fbmGo()" style="display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:999px;background:#fff4e0;color:#9a5b00;border:1px solid #f0c27a;font-size:11.5px;font-weight:800;white-space:nowrap;cursor:pointer;vertical-align:middle">−'+n.toLocaleString()+' FBM <span style="font-weight:600;opacity:.8">7d</span></span>';
+  // bottles FBM orders are waiting for (held: on the shelf, not in Available; owner 12/23)
+  const held=((products||[]).find(x=>x.asin===asin)||{}).fbm_held||0;
+  const h=held>0?'<span class="fbmMark" title="'+held+' on the shelf held for FBM orders that haven’t shipped yet, so not counted as available" onclick="event.stopPropagation();fbmGo()" style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#e8f1fb;color:#1d4f86;border:1px solid #a9c8e8;font-size:11.5px;font-weight:800;white-space:nowrap;cursor:pointer;vertical-align:middle">'+held.toLocaleString()+' held for FBM</span> ':'';
+  const n=window._fbmMarks&&window._fbmMarks[asin]; if(!(n>0)) return h;
+  return h+'<span class="fbmMark" title="'+n+' taken off for FBM orders in the last 7 days — see Activity → FBM orders" onclick="event.stopPropagation();fbmGo()" style="display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:999px;background:#fff4e0;color:#9a5b00;border:1px solid #f0c27a;font-size:11.5px;font-weight:800;white-space:nowrap;cursor:pointer;vertical-align:middle">−'+n.toLocaleString()+' FBM <span style="font-weight:600;opacity:.8">7d</span></span>';
 }
 function fbmGo(){ const t=[...document.querySelectorAll('.tab')].find(e=>/'log'/.test(e.getAttribute('onclick')||'')); if(t) t.click(); }
 function fbmCheck(btn){

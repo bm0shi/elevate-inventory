@@ -1521,4 +1521,19 @@ async function canReadFbmOrders() {
   return true;
 }
 
-module.exports = { credentialsId, getStore, previewFbmListing, canReadFbmOrders, searchCatalogByCode, searchCatalogByKeywords, getOfferSellers, getListingPrice, setListingPrice, ownsBuyBox, getOrderRecords, getReturnRecords, getReimbursementBodies, getSnapshotReport, getFinancialEvents, getInboundPipeline, getInboundFees, listSettlementReports, downloadReportDocument, getHazmatStatus, getReceivedShipments, getShipmentReceivedItems, getFbaInventory, getSalesVelocity, getRestockReport, getMyPrices, getCatalogImages, getCatalogItems, getItemDimensions, getLiveOffers, findInboundShipment, getShipmentStatuses, getShipmentsInfo, inbound };
+// FBM orders changed since `fromMs`, every page. Amazon allows about one call
+// every 3 minutes (20 saved up). Throws on any page: half a list must not pass for all of it.
+async function getFbmOrders(fromMs) {
+  const params = { lastUpdatedAfter: new Date(fromMs).toISOString(), marketplaceIds: MARKETPLACE_ID, fulfilledBy: 'MERCHANT', includedData: 'FULFILLMENT', maxResultsPerPage: 100 };
+  const orders = [];
+  for (let page = 0, token = null; ; page++) {
+    if (page >= 15) throw new Error('FBM orders: more than 15 pages, stopped');
+    const r = await spRetry(() => http.get(`${SP_API_BASE}/orders/2026-01-01/orders`, { params: token ? { ...params, paginationToken: token } : params }));
+    if (!Array.isArray(r.data?.orders)) throw new Error('FBM orders: Amazon sent no order list');
+    orders.push(...r.data.orders);
+    token = r.data.pagination?.nextToken || null;
+    if (!token) return orders;
+  }
+}
+
+module.exports = { getFbmOrders, credentialsId, getStore, previewFbmListing, canReadFbmOrders, searchCatalogByCode, searchCatalogByKeywords, getOfferSellers, getListingPrice, setListingPrice, ownsBuyBox, getOrderRecords, getReturnRecords, getReimbursementBodies, getSnapshotReport, getFinancialEvents, getInboundPipeline, getInboundFees, listSettlementReports, downloadReportDocument, getHazmatStatus, getReceivedShipments, getShipmentReceivedItems, getFbaInventory, getSalesVelocity, getRestockReport, getMyPrices, getCatalogImages, getCatalogItems, getItemDimensions, getLiveOffers, findInboundShipment, getShipmentStatuses, getShipmentsInfo, inbound };

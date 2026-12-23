@@ -115,7 +115,7 @@ Sunday summary email.
 
 ## fbm
 
-FBM orders off warehouse stock: where each sold unit is taken from, see the stock rules.
+FBM orders off warehouse stock: where each sold unit is taken from, see the stock rules. `orderLines` turns Orders API orders into one line per order and SKU (open, shipped, cancelled); `heldSql(asin)` is the held-bottles part of every free-stock sum.
 
 ## returns
 
