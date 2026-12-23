@@ -82,6 +82,10 @@ test('a SKU over 40 characters, or one that is already someone’s listing, is r
   assert.strictEqual(live['FBM-MINE'].price, 50); delete live['FBM-MINE'];
   assert.strictEqual(writes.length, 0);
 });
+test('sent together, two alike get different SKUs before either is saved', { skip }, async () => {
+  const r = await post('check', { asin: P.shampoo, avoid: [K.shampoo] });
+  assert.strictEqual(r.body.sku, K.shampoo + '-2'); assert.strictEqual(r.body.skuError, null);
+});
 test('publish: own SKU, FBA price, Migrated Template; twice is one listing; the FBA listing is untouched', { skip }, async () => {
   const [a, b] = await Promise.all([post('publish', { asin: P.shampoo, price: 34, maxQty: 10, shipCost: 7 }), post('publish', { asin: P.shampoo, price: 34, maxQty: 10, shipCost: 7 })]);
   assert.deepStrictEqual([a.status, b.status].sort(), [200, 400]);
