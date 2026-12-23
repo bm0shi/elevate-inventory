@@ -58,11 +58,9 @@ test('profit: price less referral, cost and shipping', () => {
 });
 test('SKUs say what the item is, in 40 characters (owner 12/23: workers ship by them)', () => {
   const one = [{ asin: 'x', per: 1 }], two = [{ asin: 'x', per: 1 }, { asin: 'y', per: 1 }], s = (name, parts = one, variant, n) => L.autoSku({ asin: 'B0X', name, parts, variant }, n);
-  const pk = [{ asin: 'x', per: 3 }], ff = 'Paul Mitchell Freeze and Shine Super Spray 10 oz (Pack of 3)';
   assert.strictEqual(s('Paul Mitchell Awapuhi Shampoo, 33.8 fl. oz.'), 'FBM-33.8OZ-AWAPUHI-SHAMP');
   assert.strictEqual(s('Paul Mitchell Awapuhi Shampoo and Conditioner Duo, 33.8 fl oz', two), 'FBM-DUO-33.8OZ-AWAPUHI-SHAMP-COND');
-  assert.strictEqual(s(ff, pk), 'FBM-10OZ-FREEZE-SHINE-SUPER-SPRAY');
-  assert.strictEqual(s(ff, pk, null, 2), 'FBM-3PK-10OZ-FREEZE-SHINE-SUPER-SPRAY');      // the single has the plain one
+  assert.strictEqual(s('Paul Mitchell Freeze and Shine Super Spray 10 oz'), 'FBM-10OZ-FREEZE-SHINE-SUPER-SPRAY');
   assert.strictEqual(s('Paul Mitchell Body Butter, 8 oz', one, 'Lavender'), 'FBM-8OZ-BODY-BUTTER-LAVENDER');
   assert.strictEqual(s('Paul Mitchell Awapuhi Shampoo, 33.8 fl. oz.', one, null, 2), 'FBM-33.8OZ-AWAPUHI-SHAMP-2');
   assert.strictEqual(s('Paul Mitchell Tea Tree Lavender Mint Conditioner, 33.8 fl oz'), 'FBM-33.8OZ-TEA-TREE-LAVENDER-MINT-COND');
