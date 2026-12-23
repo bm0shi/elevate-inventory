@@ -10,6 +10,7 @@ Each rule is one line: grep for the keyword and read that line. "→" names the 
 - **Sync with Amazon:** On Hand's button is the quick sync (about a minute); the 6:30 AM sync and "Run the full sync now" read every report. A listing Amazon has no size for is a note, not a problem. → `docs/rules.md`
 - **Inventory Value:** prices 20 ASINs a call (`getMyPrices`), covers every listing at Amazon whether it's in the catalog or not, and runs with the full morning sync. → `docs/rules.md`
 - **Amazon:** go through the `http` client in `spapi.js` (fresh token per request, timeout). Don't swallow errors into empty results — callers treat empty as "nothing there".
+- **FBM access and account lock** (owner 12/23: "its important you are looking at the right amazon account"; he has more than one): Admin → FBM → FBM access (`fbm-access.js`, `lib/fbm-access.js`, `ownerAuth`) shows the store and seller id, tests a listing in VALIDATION_PREVIEW (never saved) and reads FBM orders. He confirms the seller id once (`inv_cache` `fbm_account`). Every FBM write must call `requireAccount()` first: it refuses another account, or changed logins not checked again.
 
 ## Sales figures and planning screens
 

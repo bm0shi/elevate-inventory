@@ -479,7 +479,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'noprep-1250';
+const BUILD_ID = 'fbm-access-1251';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -11663,6 +11663,8 @@ initDb().then(() => {
   require('./ask')(app, { pool, ownerAuth, port: PORT });
   // Repricer: the owner's night price drop in time slots, switched on/off in Admin (repricer.js)
   require('./repricer')(app, { pool, ownerAuth, spapi: require('./spapi'), sendAlert, ourSellerId });
+  // FBM: which Amazon account we are on, may we list, and the account lock (fbm-access.js)
+  require('./fbm-access')(app, { pool, ownerAuth, spapi: require('./spapi'), ourSellerId });
   // Needs attention: the exceptions strip on every screen (attention.js; the rules are lib/attention.js)
   require('./attention')(app, { pool, auth, ownerAuth, port: PORT });
   app.use(errorHandler);
