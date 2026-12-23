@@ -398,15 +398,15 @@
   // ---------- tiles ----------
   function paintTiles(filter) {
     const box = document.getElementById('oh2Tiles'); if (!box) return;
-    let on = 0, pend = 0, prep = 0, way = 0, low = 0, out = 0, skus = 0;
+    let on = 0, held = 0, pend = 0, prep = 0, way = 0, low = 0, out = 0, skus = 0;
     for (const x of (products || [])) {
       skus++;
       const o = x.onhand || 0;
       if (o > 0 && o <= 20) low++; if (o <= 0) out++;
       if (x.is_bundle) continue;   // components carry a duo's bottles already
-      on += o; pend += x.pending_prep || 0; prep += x.prepped || 0; way += x.transit || 0;
+      on += o; held += x.fbm_held || 0; pend += x.pending_prep || 0; prep += x.prepped || 0; way += x.transit || 0;
     }
-    const avail = Math.max(0, on - pend - prep);
+    const avail = Math.max(0, on - pend - prep - held);
     const T = [
       ['all', 'Products', n0(skus), 'tracked in the catalog', K.brand],
       ['instock', 'Available', n0(avail), 'of ' + n0(on) + ' on the shelf', K.shelf],
@@ -431,7 +431,7 @@
   }
   function stockBar(p, available) {
     const lt = typeof listingTotals === 'function' ? listingTotals(p) : { at: p.fba_total || 0, way: 0 };
-    const seg = [[available, K.shelf, 'On the shelf, available'], [p.pending_prep || 0, K.pend, 'Pending prep'], [p.prepped || 0, K.prep, 'Prepped'], [p.transit || 0, K.way, 'On the way to Amazon'], [lt.at || 0, K.fba, 'At Amazon (bottles)']];
+    const seg = [[available, K.shelf, 'On the shelf, available'], [p.fbm_held || 0, '#5b8fc7', 'Held for FBM orders'], [p.pending_prep || 0, K.pend, 'Pending prep'], [p.prepped || 0, K.prep, 'Prepped'], [p.transit || 0, K.way, 'On the way to Amazon'], [lt.at || 0, K.fba, 'At Amazon (bottles)']];
     const tot = seg.reduce((t, s) => t + s[0], 0);
     if (!tot) return '<div class="oh2-stock empty" title="Nothing anywhere"></div>';
     return '<div class="oh2-stock">' + seg.filter(s => s[0] > 0).map(s => '<i title="' + E(s[2] + ': ' + n0(s[0])) + '" style="flex:' + s[0] + ';background:' + s[1] + '"></i>').join('') + '</div>';
@@ -508,7 +508,7 @@
     const rows = (typeof listingRows === 'function' ? listingRows(p) : []).filter(r => !(p.pack_cards && r.pack && r.asin !== p.asin));
     if (!rows.length) return '';
     const byAsin = a => (products || []).find(x => x.asin === a) || {};
-    const freeOf = a => { if (a === p.asin) return available; const x = byAsin(a); return Math.max(0, (x.onhand || 0) - (x.pending_prep || 0) - (x.prepped || 0)); };
+    const freeOf = a => { if (a === p.asin) return available; const x = byAsin(a); return Math.max(0, (x.onhand || 0) - (x.pending_prep || 0) - (x.prepped || 0) - (x.fbm_held || 0)); };
     const N = window._soldNow; if (!N && typeof loadSoldNow === 'function') loadSoldNow();
     const named = (a, nm) => typeof amzLinkSized === 'function' ? amzLinkSized(a, nm || byAsin(a).name || a) : E(nm || a);
     // Columns in shaded groups (owner 11/5): SALES (purple) | AT AMAZON (blue) | HEALTH.
@@ -628,7 +628,7 @@
   }
   function card(p, i) {
     const o = p.onhand || 0, t = p.transit || 0, pend = p.pending_prep || 0, prep = p.prepped || 0;
-    const available = Math.max(0, o - pend - prep);
+    const available = Math.max(0, o - pend - prep - (p.fbm_held || 0));
     const img = p.image ? '<img src="' + E(p.image) + '" alt="" loading="lazy" onerror="this.parentNode.innerHTML=\'<span>📦</span>\'" onmouseenter="picZoom(this,420)" onmouseleave="picZoomOff()">' : '<span>📦</span>';
     const name = typeof amzLinkSized === 'function' ? amzLinkSized(p.asin, p.name) : E(p.name || p.asin);
     const tag = (cls, label, val, onclick, title) => '<span class="oh2-tag ' + cls + '" onclick="' + onclick + '" title="' + E(title) + '">' + label + ' <b>' + E(val) + '</b></span>';
@@ -658,7 +658,7 @@
       '</article>';
   }
   function row(p) {
-    const o = p.onhand || 0, pend = p.pending_prep || 0, prep = p.prepped || 0, available = Math.max(0, o - pend - prep);
+    const o = p.onhand || 0, pend = p.pending_prep || 0, prep = p.prepped || 0, available = Math.max(0, o - pend - prep - (p.fbm_held || 0));
     const lt = typeof listingTotals === 'function' ? listingTotals(p) : { at: 0, way: 0, rate: 0 };
     const cover = lt.rate > 0 ? (lt.at + lt.way + (lt.prep || 0)) / (lt.rate / 30) : null;
     const s3 = typeof ss3p === 'function' ? ss3p(p.asin) : null;
@@ -706,7 +706,7 @@
   function rsTarget() { const v = Number(store.get('ohTarget')); return v >= 7 && v <= 365 ? Math.round(v) : 60; }
   function restockRows(list) {
     const byAsin = a => (products || []).find(x => x.asin === a) || null;
-    const freeOf = a => { const x = byAsin(a); return x ? Math.max(0, (x.onhand || 0) - (x.pending_prep || 0) - (x.prepped || 0)) : 0; };
+    const freeOf = a => { const x = byAsin(a); return x ? Math.max(0, (x.onhand || 0) - (x.pending_prep || 0) - (x.prepped || 0) - (x.fbm_held || 0)) : 0; };
     const days = rsTarget(), out = [], seen = new Set();
     for (const p of list) {
       for (const r of (typeof listingRows === 'function' ? listingRows(p) : [])) {

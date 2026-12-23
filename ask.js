@@ -29,6 +29,7 @@ Key tables (Postgres):
 - inv_bundles: duos. bundle_asin (the duo listing) = component_asin bottles (qty each).
 - inv_stock: units on our warehouse shelf (onhand) and on the way to Amazon (transit), by asin (bottles).
 - inv_pending_prep / inv_prepped: units waiting to be prepped / prepped and ready to ship (prepped is stored as scanned: duo listings under the duo asin).
+- inv_fbm_holds: orders we ship ourselves (FBM), one row per order + sku; state held = waiting to ship (not free), shipped, cancelled. inv_fbm_orders: FBM lines already taken off the shelf.
 - inv_shipments + inv_shipment_items: FBA shipments we sent (items are bottles; shipped_as = the listing they went out as). qty_received = what Amazon counted.
 - inv_fba_daily: units at Amazon per asin per day (onhand, fulfillable, inbound).
 - inv_sales_daily: gross sales per Pacific day for the whole account (units, sales $, orders). est = part of sales priced from pending orders.
