@@ -136,7 +136,7 @@ module.exports = (app, { pool, ownerAuth, spapi, sendAlert, ourSellerId }) => {
 
       const base = { sku: item.sku, asin: item.asin, units: item.fulfillable };
       if (cur.exclude.some(x => R.skuKey(x) === R.skuKey(item.sku))) { counts.excluded++; continue; }
-      if (isFbmSku(item.sku)) { counts.excluded++; continue; }   // FBM never drops (owner 12/23: MAP)
+      if (isFbmSku(item.sku)) { counts.excluded++; continue; }   // FBM copies its FBA price, drop included (fbm-listings.js); never dropped twice
       if (pendKeys.has(R.skuKey(item.sku))) { counts.stillPending++; continue; }
 
       let L;

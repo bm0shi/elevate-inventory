@@ -72,21 +72,24 @@ function fbmSend(asin){
         +(on?'<span class="hint" style="margin:0">On FBM</span>':'<button class="action" onclick="fbmPlan(\''+jsq(r.asin)+'\')">Choose</button>')+'</div>'; }).join('')
     +'<div style="text-align:right;margin-top:12px"><button class="mini" onclick="fbmClose()">Cancel</button></div>');
 }
-function fbmPlan(asin, max){
-  const req=++_fbmReq;
+function fbmPlan(asin, max, sku){
+  const req=++_fbmReq, was=document.getElementById('fbmShip'), ship=was?was.value:'';   // keep what was typed
   fbmBox('<div style="padding:26px;text-align:center"><b>Checking with Amazon…</b><div class="hint">The FBA price, the shipping template and free stock. Nothing is listed yet.</div></div>');
-  fbmPost('check',{asin,maxQty:max||null}).then(d=>{ if(req!==_fbmReq) return; _fbmPlan=d; fbmPlanDraw(max); })
+  fbmPost('check',{asin,maxQty:max||null,sku:sku||null}).then(d=>{ if(req!==_fbmReq) return; _fbmPlan=d; fbmPlanDraw(max, ship); })
     .catch(e=>{ if(req===_fbmReq) fbmBox('<div style="font-weight:850;font-size:19px">Can’t send this to FBM</div><div style="margin:10px 0 16px;color:#b42318;overflow-wrap:anywhere">'+esc(e.message)+'</div><div style="text-align:right"><button class="action" onclick="fbmClose()">Close</button></div>'); });
 }
-function fbmPlanDraw(max){
+function fbmPlanDraw(max, ship){
   const d=_fbmPlan, line=(a,b,s)=>'<div style="display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-top:1px solid #e3e9ee"><span>'+a+(s?'<div class="hint" style="margin:0">'+s+'</div>':'')+'</span><b style="text-align:right">'+b+'</b></div>';
-  const inp='style="width:110px;padding:9px;font-size:16px;text-align:center;border:1px solid #b9c6d0;border-radius:8px"', none=!(d.qty>0), stop=none||d.refused;
+  const inp='style="width:110px;padding:9px;font-size:16px;text-align:center;border:1px solid #b9c6d0;border-radius:8px"', none=!(d.qty>0), stop=none||d.refused||d.skuError;
   fbmBox('<div style="font-weight:850;font-size:19px">🚚 Send to FBM</div><div style="margin:4px 0 12px">'+amzLinkSized(d.asin,d.name||d.asin)+'</div>'
-    +line('Price','<span style="font-size:20px">'+money(d.price)+'</span>','Same as your FBA price, and follows it. The overnight price drop never touches it.')
-    +line('Will list',(d.pausedAll?'0 (FBM is paused)':d.qty.toLocaleString()),'Free: '+d.parts.map(p=>p.free.toLocaleString()+(p.per>1?' (uses '+p.per+' each)':'')+(d.parts.length>1?' of '+esc(p.asin):'')).join(', ')+'. '+d.holdBack+' of each bottle always held back.')
-    +line('Shipping template',esc(d.template)) + line('FBM SKU',esc(d.sku),'Its own listing. Your FBA listing is not changed.')
-    +line('List at most','<input id="fbmMax" type="number" inputmode="numeric" min="1" placeholder="All free" value="'+(max||'')+'" onchange="fbmPlan(_fbmPlan.asin,this.value)" '+inp+'>','Optional. Empty = everything free.')
-    +line('What shipping one costs you','<input id="fbmShip" type="number" inputmode="decimal" min="0" step="0.01" placeholder="$" oninput="fbmProfit()" '+inp+'>','Optional. Only used to estimate profit.')
+    +line('Price','<span style="font-size:20px">'+money(d.price)+'</span>','Same as your FBA price, and follows it, the overnight drop included.')
+    +line('Will list',(d.pausedAll?'0 (FBM is paused)':d.qty.toLocaleString()),'Free: '+d.parts.map(p=>p.free.toLocaleString()+(p.per>1?' (uses '+p.per+' each)':'')+(d.parts.length>1?' of '+esc(p.asin):'')).join(', ')+'. Goes up and down with what is available on On Hand.')
+    +line('Shipping template',esc(d.template)) 
+    +'<div style="padding:9px 0;border-top:1px solid #e3e9ee"><div style="display:flex;justify-content:space-between"><span>FBM SKU</span><span class="hint" style="margin:0" id="fbmSkuN">'+d.sku.length+' of '+d.skuMax+'</span></div>'
+    +'<input id="fbmSku" value="'+esc(d.sku)+'" maxlength="'+d.skuMax+'" autocapitalize="characters" autocomplete="off" spellcheck="false" oninput="document.getElementById(\'fbmSkuN\').textContent=this.value.length+\' of '+d.skuMax+'\'" onchange="fbmPlan(_fbmPlan.asin,document.getElementById(\'fbmMax\').value,this.value)" style="width:100%;box-sizing:border-box;margin-top:6px;padding:10px;font:700 15px monospace;border:1px solid '+(d.skuError?'#b42318':'#b9c6d0')+';border-radius:8px">'
+    +(d.skuError?'<div style="color:#b42318;font-weight:700;margin-top:4px">'+esc(d.skuError)+'</div>':'<div class="hint" style="margin:4px 0 0">What your workers see on the order. You can change it now, but not after publishing.</div>')+'</div>'
+    +line('List at most','<input id="fbmMax" type="number" inputmode="numeric" min="1" placeholder="All free" value="'+(max||'')+'" onchange="fbmPlan(_fbmPlan.asin,this.value,document.getElementById(\'fbmSku\').value)" '+inp+'>','Optional. Empty = everything free.')
+    +line('What shipping one costs you','<input id="fbmShip" type="number" inputmode="decimal" min="0" step="0.01" placeholder="$" value="'+esc(ship||'')+'" oninput="fbmProfit()" '+inp+'>','Optional. Only used to estimate profit.')
     +'<div id="fbmProfit"></div>'
     +(d.hazmat?'<div style="margin-top:10px;padding:10px;border-radius:8px;background:#fff4e0;color:#8a5200;font-weight:700">This is marked hazmat. Check that your carrier will take it before listing.</div>':'')
     +(none?'<div style="margin-top:10px;color:#b42318;font-weight:700">No free stock to list.</div>':'')
@@ -103,7 +106,7 @@ function fbmProfit(){
 }
 function fbmPublish(){
   if(_fbmSending||!_fbmPlan) return;
-  const d=_fbmPlan, b=document.getElementById('fbmPub'), body={asin:d.asin,price:d.price,maxQty:document.getElementById('fbmMax').value||null,shipCost:document.getElementById('fbmShip').value||null};
+  const d=_fbmPlan, b=document.getElementById('fbmPub'), body={asin:d.asin,sku:document.getElementById('fbmSku').value,price:d.price,maxQty:document.getElementById('fbmMax').value||null,shipCost:document.getElementById('fbmShip').value||null};
   _fbmSending=true; b.disabled=true; b.textContent='Sending to Amazon…';
   fbmPost('publish',body).then(r=>{ fbmClose(); toast(r.unsure?'Amazon didn’t answer clearly. The app is checking; see Admin → FBM.':'Sent to Amazon. It shows Live here once Amazon has it up.', !!r.unsure); fbmChanged(); })
     .catch(e=>{ b.disabled=false; b.textContent='Publish on Amazon'; alert('Not published: '+e.message); }).finally(()=>{ _fbmSending=false; });

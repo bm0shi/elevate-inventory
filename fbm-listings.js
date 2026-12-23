@@ -2,11 +2,11 @@
 //
 // Owner 12/23: "select it and click send to fbm … show its active … track
 // whats in fbm … its sales for the day, 7 day and 30 day" and "it must always
-// match our FBA price (we have to follow map always) other than our repricing
-// mechanism overnight". Rules: lib/fbm-listings.js. Orders: fbm-orders.js.
+// match our FBA price", the night drop included. Rules: lib/fbm-listings.js. Orders: fbm-orders.js.
 // Every write calls requireAccount() first and goes only to an FBM- SKU.
 const L = require('./lib/fbm-listings');
 const { heldSql } = require('./lib/fbm');
+const { skuKey } = require('./lib/reprice');
 
 const PRICE_MS = 10 * 60000, STATUS_MS = 10 * 60000, FRESH_ORDERS_MS = 12 * 60000;
 const money = n => '$' + Number(n).toFixed(2);
@@ -53,11 +53,11 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
   }
 
   // ---------- Price ----------
-  // Amazon first, the repricer's rows second: it saves a row before it lowers a price, so a low price always has one.
+  // Amazon first, the repricer's rows second: it saves a row before it lowers a price.
   async function targetPrice(sid, fbaSku) {
     const l = await spapi.getListingPrice(sid, fbaSku);
     if (!l.found) return { price: null, why: `the FBA listing ${fbaSku} is not on Amazon` };
-    const rows = (await pool.query(`SELECT sku, original_price, drop_price, restore_status FROM inv_reprice
+    const rows = (await pool.query(`SELECT sku, original_price, drop_price, outcome, restore_status, dropped_at FROM inv_reprice
       WHERE restore_status='pending' OR (restore_status IN ('restored','cleared') AND updated_at > now() - interval '3 hours') ORDER BY dropped_at DESC NULLS LAST`)).rows;
     const price = L.matchPrice(l.price, fbaSku, rows);
     return { price, asin: l.asin, productType: l.productType, why: price ? null : 'the FBA listing has no price' };
@@ -72,9 +72,21 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
   }
 
   // Everything a new listing needs, or why it can't be one.
-  async function plan(asin, max) {
+  // Someone else's SKU here, or a listing already on Amazon under it: a PUT would overwrite that one.
+  const skuTaken = async (sku, asin) => (await pool.query(`SELECT 1 FROM inv_fbm_listings WHERE UPPER(fbm_sku)=$1 AND asin<>$2
+    UNION ALL SELECT 1 FROM inv_products WHERE UPPER(sku)=$1 UNION ALL SELECT 1 FROM inv_sku_map WHERE UPPER(sku)=$1 AND asin IS DISTINCT FROM $2 LIMIT 1`, [sku, asin])).rows.length > 0;
+  async function skuFor(sid, p, parts, typed) {
+    const before = ((await pool.query('SELECT fbm_sku FROM inv_fbm_listings WHERE asin=$1', [p.asin])).rows[0] || {}).fbm_sku;
+    let sku = before, error = null;
+    if (typed != null && String(typed).trim() !== '') ({ sku, error = null } = L.cleanSku(typed));
+    else if (!sku) for (let n = 1; n < 50; n++) { sku = L.autoSku({ ...p, parts }, n); if (!(await skuTaken(sku, p.asin))) break; }
+    if (!error && await skuTaken(sku, p.asin)) error = `The SKU ${sku} is already used by another product. Type a different one.`;
+    if (!error && sku !== before && (await spapi.getFbmListing(sid, sku)).found) error = `You already have a listing on Amazon with the SKU ${sku}. Type a different one.`;
+    return { sku, skuError: error };
+  }
+  async function plan(asin, max, typedSku) {
     let sid; try { sid = await requireAccount(); } catch (e) { throw say(400, e.message + ' Go to Admin → FBM.'); }
-    const p = (await pool.query('SELECT asin, name, sku, avg_cost::float AS cost, hazmat, COALESCE(is_part,false) AS is_part FROM inv_products WHERE asin=$1', [asin])).rows[0];
+    const p = (await pool.query('SELECT asin, name, COALESCE(NULLIF(variant,\'\'), variant_amz) AS variant, sku, avg_cost::float AS cost, hazmat, COALESCE(is_part,false) AS is_part FROM inv_products WHERE asin=$1', [asin])).rows[0];
     if (!p) throw say(404, 'That product is not in the catalog.');
     if (p.is_part) throw say(400, 'This is a part: it has no Amazon listing of its own.');
     if (!p.sku) throw say(400, 'This product has no FBA SKU in the app yet, so there is no FBA price to match.');
@@ -87,9 +99,9 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
     if (!t.price) throw say(400, `Can't match the FBA price: ${t.why}.`);
     if (t.asin && t.asin !== asin) throw say(400, `Amazon has the FBA SKU ${p.sku} under ${t.asin}, not ${asin}. Not listed.`);
     if (!t.productType) throw say(400, 'Amazon gave no product type for the FBA listing. Try again later.');
-    const sku = L.fbmSku(asin), other = (await spapi.findOwnFbm(sid, asin)).filter(x => x.sku !== sku && x.qty > 0);
+    const { sku, skuError } = await skuFor(sid, p, w.parts[asin], typedSku), other = (await spapi.findOwnFbm(sid, asin)).filter(x => x.sku !== sku && x.qty > 0);
     if (other.length) throw say(400, `You already have an FBM listing of this, SKU ${other[0].sku} with ${other[0].qty} up. Close it in Seller Central first: two would sell the same bottles twice.`);
-    return { sid, sku, p, qty, price: t.price, productType: t.productType, templateId: await templateFor(sid, t.productType),
+    return { sid, sku, skuError, p, qty, price: t.price, productType: t.productType, templateId: await templateFor(sid, t.productType),
       parts: w.parts[asin].map(x => ({ ...x, free: w.free[x.asin] || 0 })) };
   }
   async function referral(asin) { const m = ((await cache('market_data')) || []).find(x => x.asin === asin); return m && m.referralPct > 0 ? Number(m.referralPct) : 15; }
@@ -97,15 +109,16 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
   const readShip = v => { if (v == null || v === '') return null; const n = Number(v); if (!(n >= 0 && n < 1000)) throw say(400, 'The shipping cost must be a dollar amount.'); return Math.round(n * 100) / 100; };
 
   app.post('/api/fbm/listings/check', ownerAuth, route(b => exclusive(async () => {
-    const x = await plan(String(b.asin || ''), readMax(b.maxQty));
+    const x = await plan(String(b.asin || ''), readMax(b.maxQty), b.sku);
     let refused = null;
-    if (x.qty > 0) try { await spapi.putFbmListing(x.sid, x.sku, { asin: x.p.asin, ...x }, true); } catch (e) { refused = e.message; }
-    return { asin: x.p.asin, name: x.p.name, sku: x.sku, price: x.price, qty: x.qty, parts: x.parts, holdBack: L.HOLD_BACK, template: L.TEMPLATE, cost: x.p.cost, referralPct: await referral(x.p.asin), hazmat: x.p.hazmat === true, pausedAll: await pausedAll(), refused };
+    if (x.qty > 0 && !x.skuError) try { await spapi.putFbmListing(x.sid, x.sku, { asin: x.p.asin, ...x }, true); } catch (e) { refused = e.message; }
+    return { asin: x.p.asin, name: x.p.name, sku: x.sku, skuError: x.skuError, skuMax: L.SKU_MAX, price: x.price, qty: x.qty, parts: x.parts, template: L.TEMPLATE, cost: x.p.cost, referralPct: await referral(x.p.asin), hazmat: x.p.hazmat === true, pausedAll: await pausedAll(), refused };
   })));
   app.post('/api/fbm/listings/publish', ownerAuth, route(b => exclusive(async () => {
     const asin = String(b.asin || ''), max = readMax(b.maxQty), ship = readShip(b.shipCost);
-    const x = await plan(asin, max);
-    if (!(x.qty > 0)) throw say(400, `No free stock to list: ${L.HOLD_BACK} of each bottle are always held back.`);
+    const x = await plan(asin, max, b.sku);
+    if (x.skuError) throw say(400, x.skuError);
+    if (!(x.qty > 0)) throw say(400, `No free stock to list.`);
     if (Math.abs(Number(b.price) - x.price) > 0.005) throw say(409, `The FBA price is now ${money(x.price)}. Open it again to see it before publishing.`);
     const qty = (await pausedAll()) ? 0 : x.qty;
     // Saved first: if Amazon takes it but the answer is lost, the minute's check still looks after it.
@@ -143,6 +156,9 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
     const poll = (await cache('fbm_poll')) || {}, ordersFresh = Date.now() - Date.parse(poll.at || 0) < FRESH_ORDERS_MS;
     const want = (await wanted()).qty, old = (t, ms) => !t || Date.now() - new Date(t).getTime() > ms;
     let failed = 0;
+    // When the repricer last touched each FBA SKU: FBM follows on the next minute, down and back up.
+    const moved = {};
+    for (const x of (await pool.query("SELECT sku, MAX(updated_at) AS at FROM inv_reprice WHERE restore_status IS NOT NULL AND updated_at > now() - interval '1 day' GROUP BY sku")).rows) moved[skuKey(x.sku)] = x.at;
     for (const r of rows) {
       const set = (sql, args) => pool.query(`UPDATE inv_fbm_listings SET ${sql} WHERE asin=$1`, [r.asin, ...args]);
       const q = all || r.state === 'paused' ? 0 : want[r.asin] || 0;
@@ -165,7 +181,9 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
         } else r.issue = r.error && /^Amazon says: /.test(r.error) ? r.error.slice(13) : null;
         if (!r.on_amazon) continue;
         // Price before quantity: more units never go up at an old price.
-        if (old(r.price_at, PRICE_MS) || r.sent_price == null) {
+        const rp = moved[skuKey(r.fba_sku)];
+        if (old(r.price_at, PRICE_MS) || r.sent_price == null || (rp && new Date(rp) > new Date(r.price_at))) {
+          const readAt = new Date();
           const t = await targetPrice(sid, r.fba_sku);
           if (!t.price) throw new Error(`Can't match the FBA price: ${t.why}.`);
           if (r.sent_price == null || Math.abs(t.price - Number(r.sent_price)) > 0.005) {
@@ -173,7 +191,7 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
             console.log(`[FBM] ${r.fbm_sku}: price ${r.sent_price == null ? '?' : money(r.sent_price)} → ${money(t.price)} (FBA)`);
             await set('sent_price=$2, sent_at=now()', [t.price]);
           }
-          await set('price_at=now()', []);
+          await set('price_at=$2', [readAt]);
         }
         await sendQty(sid, r, q, ordersFresh, set);
         const err = r.issue ? 'Amazon says: ' + r.issue : null;

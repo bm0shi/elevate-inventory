@@ -12,7 +12,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `autorun.js` | 243 | 3.5k | WEEKLY AUTO-REFRESH — every Sunday 11:59 PM Arizona time. (5 routes) |  |
 | `claims.js` | 228 | 4.2k | REIMBURSEMENTS (Admin → Money → Reimbursements, /api/claims/*, ownerAuth): what Amazon owes for short shipments and refunds with nothing returned, wha (5 routes) |  |
 | `fbm-access.js` | 99 | 1.6k | FBM access check: which Amazon account the app is connected to, whether it may create FBM listings, and the account lock. (3 routes) |  |
-| `fbm-listings.js` | 263 | 5.2k | FBM listings: send a product to FBM, keep its quantity on free stock and its price on the FBA price, pause, remove, and its sales. (7 routes) |  |
+| `fbm-listings.js` | 281 | 5.7k | FBM listings: send a product to FBM, keep its quantity on free stock and its price on the FBA price, pause, remove, and its sales. (7 routes) |  |
 | `fbm-orders.js` | 247 | 4.9k | FBM orders: held when they come in, taken off On Hand once when they ship, released when cancelled. (3 routes) | `routes/fbm-orders.test.js` |
 | `finance.js` | 1371 | 21.4k | FINANCE — one engine behind four screens: Monthly P&L · Product Profit · Cash & Draws · Data Sources (23 routes) |  |
 | `keepa.js` | 265 | 3.4k | keepa.js — Keepa API integration (corrected per official docs) https://keepa.com/api-docs/product-object.html |  |
@@ -35,7 +35,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `lib/costs.js` | 62 | 0.8k | Blending purchase lots into average and regular cost. | `costs-codes.test.js` |
 | `lib/demand.js` | 92 | 1.3k | OUR SHARE OF A LISTING'S SALES Keepa's "bought past month" is the whole listing: every seller, Amazon included. | `demand.test.js` |
 | `lib/fbm-access.js` | 41 | 0.8k | FBM access check rules: what each Amazon answer means, and whether FBM may write to the connected account. | `fbm-access.test.js` |
-| `lib/fbm-listings.js` | 78 | 1k | FBM listings rules: how many each may show, the price that matches FBA, the shipping template, and what state a listing is in. | `fbm-listings.test.js` |
+| `lib/fbm-listings.js` | 118 | 1.9k | FBM listings rules: how many each may show, the price that matches FBA, the shipping template, and what state a listing is in. | `fbm-listings.test.js` |
 | `lib/fbm.js` | 77 | 1.2k | FBM orders off warehouse stock (owner 11/4: "is there a way to see what items I sell FBM and deduct it from my prelabeled items or on hand, or do I ne | `fbm.test.js` |
 | `lib/finevents.js` | 106 | 1.8k | Refunds and Amazon fees by day from the Finances API's financial events (listFinancialEvents). | `finevents.test.js` |
 | `lib/fnsku-pick.js` | 97 | 1.4k | ONE ASIN, SEVERAL AMAZON LISTINGS (owner 10/19: "found two issues where we have the wrong FNSKU on the elevate app … see why this happened"). | `fnsku-pick.test.js` |
@@ -86,7 +86,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
-| `screens/fbm.js` | 168 | 5.3k | FBM (Admin → FBM): what is listed, its sales, pause and remove; the "Send to FBM" window; the Amazon access check and account lock. |  |
+| `screens/fbm.js` | 171 | 5.6k | FBM (Admin → FBM): what is listed, its sales, pause and remove; the "Send to FBM" window; the Amazon access check and account lock. |  |
 | `screens/finance.js` | 1271 | 29.9k | Finance screens (Admin → Money): P&L, Product Profit, Cash & Draws, Data Sources, the weekly auto-refresh card, the missing-cost worklist, fees from A |  |
 | `screens/money.js` | 368 | 10k | Reimbursements and Stuck at Amazon (Admin → Money), and the hazmat storage request. |  |
 | `screens/orders.js` | 884 | 25.9k | Suggested Orders (Cosmoprof), Smart Scout Orders, the Smart Scout screen and its uploads, Item Locations, and the order sheet / CSV (Admin → Planning) |  |

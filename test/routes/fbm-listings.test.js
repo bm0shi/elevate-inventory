@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const http = require('node:http');
 const T = require('./_app');
 const { P, skip } = T;
+const K = { shampoo: 'FBM-TEST-BRAND-SHAMPOO-33.8OZ', duo: 'FBM-TEST-BRAND-DUO-33.8OZ' };
 
 const live = {}, writes = [];              // fake Amazon: sku → listing; every change sent
 let app, fake, fbm, base, template = 'Something else', down = false, drop = false;
@@ -68,14 +69,23 @@ test('without a template called Migrated Template it is not listed', { skip }, a
 test('the check shows price and quantity and lists nothing; a price that moved is not published', { skip }, async () => {
   const r = await post('check', { asin: P.shampoo });
   assert.strictEqual(r.status, 200, r.text);
-  assert.deepStrictEqual([r.body.price, r.body.qty, r.body.sku, r.body.refused], [34, 238, 'FBM-' + P.shampoo, null]);
+  assert.deepStrictEqual([r.body.price, r.body.qty, r.body.sku, r.body.refused], [34, 240, K.shampoo, null]);
   assert.strictEqual((await post('publish', { asin: P.shampoo, price: 30 })).status, 409);
   assert.strictEqual(writes.length, 0); assert.strictEqual(await row(P.shampoo), undefined);
+});
+test('a SKU over 40 characters, or one that is already someone’s listing, is refused', { skip }, async () => {
+  const pub = sku => post('publish', { asin: P.shampoo, price: 34, sku });
+  assert.match((await pub('FBM-' + 'A'.repeat(37))).body.error, /41 characters/);
+  live['FBM-MINE'] = { asin: P.cond, price: 50, qty: 0 };
+  assert.match((await pub('fbm-mine')).body.error, /already have a listing/);
+  assert.match((await post('check', { asin: P.shampoo, sku: 'FBM-MINE' })).body.skuError, /already have/);
+  assert.strictEqual(live['FBM-MINE'].price, 50); delete live['FBM-MINE'];
+  assert.strictEqual(writes.length, 0);
 });
 test('publish: own SKU, FBA price, Migrated Template; twice is one listing; the FBA listing is untouched', { skip }, async () => {
   const [a, b] = await Promise.all([post('publish', { asin: P.shampoo, price: 34, maxQty: 10, shipCost: 7 }), post('publish', { asin: P.shampoo, price: 34, maxQty: 10, shipCost: 7 })]);
   assert.deepStrictEqual([a.status, b.status].sort(), [200, 400]);
-  assert.deepStrictEqual(live['FBM-' + P.shampoo], { asin: P.shampoo, price: 34, qty: 10, tpl: 'mt-1' });
+  assert.deepStrictEqual(live[K.shampoo], { asin: P.shampoo, price: 34, qty: 10, tpl: 'mt-1' });
   assert.strictEqual(writes.length, 1);
   assert.deepStrictEqual((await q('SELECT sku, fnsku FROM inv_products WHERE asin=$1', [P.shampoo])).rows[0], { sku: 'SKU-SH', fnsku: 'X00TEST001' });
   let m = (await app.call('GET', '/api/fbm/marks')).body.listings[P.shampoo];
@@ -88,30 +98,32 @@ test('quantity follows free stock, and a duo shares the bottles', { skip }, asyn
   assert.strictEqual((await post('publish', { asin: P.duo, price: 34 })).status, 200);
   await q('UPDATE inv_stock SET onhand=8 WHERE asin=$1', [P.shampoo]);
   await sync(P.duo);
-  assert.strictEqual(live['FBM-' + P.shampoo].qty + live['FBM-' + P.duo].qty, 6);
-  await q("INSERT INTO inv_fbm_holds(order_id,sku,asin,product_asin,qty,unit_price,ordered_at) VALUES('X-1',$1,$2,$2,4,34,now())", ['FBM-' + P.shampoo, P.shampoo]);
+  assert.strictEqual(live[K.shampoo].qty + live[K.duo].qty, 8);
+  await q("INSERT INTO inv_fbm_holds(order_id,sku,asin,product_asin,qty,unit_price,ordered_at) VALUES('X-1',$1,$2,$2,4,34,now())", [K.shampoo, P.shampoo]);
   await sync(P.duo);
-  assert.strictEqual(live['FBM-' + P.shampoo].qty + live['FBM-' + P.duo].qty, 2);
+  assert.strictEqual(live[K.shampoo].qty + live[K.duo].qty, 4);
   await q('INSERT INTO inv_prepped(asin,qty) VALUES($1,4)', [P.shampoo]);         // prepped for FBA is never free
   await sync(P.duo);
-  assert.strictEqual(live['FBM-' + P.shampoo].qty + live['FBM-' + P.duo].qty, 0);
+  assert.strictEqual(live[K.shampoo].qty + live[K.duo].qty, 0);
   assert.strictEqual((await app.call('GET', '/api/fbm/marks')).body.listings[P.shampoo].state, 'out');
   await q('DELETE FROM inv_prepped'); await q('UPDATE inv_stock SET onhand=240 WHERE asin=$1', [P.shampoo]);
 });
 test('quantity goes down but never up while orders can’t be read', { skip }, async () => {
-  await sync(P.shampoo); const was = live['FBM-' + P.shampoo].qty; assert.strictEqual(was, 10);
+  await sync(P.shampoo); const was = live[K.shampoo].qty; assert.strictEqual(was, 10);
   await q("UPDATE inv_cache SET data=jsonb_set(data,'{at}',to_jsonb('2020-01-01T00:00:00Z'::text)) WHERE cache_key='fbm_poll'");
-  await post('update', { asin: P.shampoo, maxQty: 20, shipCost: 7 }); assert.strictEqual(live['FBM-' + P.shampoo].qty, 10);
-  await post('update', { asin: P.shampoo, maxQty: 5, shipCost: 7 }); assert.strictEqual(live['FBM-' + P.shampoo].qty, 5);
+  await post('update', { asin: P.shampoo, maxQty: 20, shipCost: 7 }); assert.strictEqual(live[K.shampoo].qty, 10);
+  await post('update', { asin: P.shampoo, maxQty: 5, shipCost: 7 }); assert.strictEqual(live[K.shampoo].qty, 5);
   await sync(P.shampoo);
 });
-test('price follows FBA, but not the night drop; a price changed in Seller Central goes back', { skip }, async () => {
-  const fbm = () => live['FBM-' + P.shampoo].price;
+test('price follows FBA, the night drop down and back up; a price changed in Seller Central goes back', { skip }, async () => {
+  const fbm = () => live[K.shampoo].price;
   live['SKU-SH'].price = 36; await sync(P.shampoo); assert.strictEqual(fbm(), 36);
   await q("INSERT INTO inv_reprice(cycle,sku,asin,original_price,drop_price,outcome,restore_status,dropped_at) VALUES('n','SKU-SH',$1,36,35,'dropped','pending',now())", [P.shampoo]);
-  live['SKU-SH'].price = 35; await sync(P.shampoo); assert.strictEqual(fbm(), 36);
-  await q("UPDATE inv_reprice SET restore_status='restored', updated_at=now()"); await sync(P.shampoo); assert.strictEqual(fbm(), 36);
-  live['SKU-SH'].price = 36; live['FBM-' + P.shampoo].price = 20;
+  live['SKU-SH'].price = 35;
+  const soon = () => post('update', { asin: P.shampoo, maxQty: 10, shipCost: 7 });   // no clock wound back: the repricer's change alone must be enough
+  await soon(); assert.strictEqual(fbm(), 35);
+  await q("UPDATE inv_reprice SET restore_status='restored', updated_at=now()"); await soon(); assert.strictEqual(fbm(), 36);
+  live['SKU-SH'].price = 36; live[K.shampoo].price = 20;
   await q("UPDATE inv_fbm_listings SET sent_at=now()-interval '1 hour'"); await sync(P.shampoo); assert.strictEqual(fbm(), 36);
   const saved = live['SKU-SH']; delete live['SKU-SH']; await sync(P.shampoo);      // FBA price unknown: left alone and said
   assert.strictEqual(fbm(), 36); assert.match((await row(P.shampoo)).error, /FBA price/);
@@ -123,14 +135,14 @@ test('pause all goes to 0, and is not called paused when Amazon refuses', { skip
   down = false; await q('UPDATE inv_fbm_listings SET retry_at=NULL');
   const r = await post('pause-all', { paused: true });
   assert.strictEqual(r.body.stillUp, 0);
-  assert.deepStrictEqual([live['FBM-' + P.shampoo].qty, live['FBM-' + P.duo].qty], [0, 0]);
+  assert.deepStrictEqual([live[K.shampoo].qty, live[K.duo].qty], [0, 0]);
   await ordersReadNow(); await post('pause-all', { paused: false }); await sync(P.shampoo);
-  assert.ok(live['FBM-' + P.shampoo].qty > 0);
+  assert.ok(live[K.shampoo].qty > 0);
   await post('pause', { asin: P.shampoo, paused: true }); await sync(P.duo);
-  assert.strictEqual(live['FBM-' + P.shampoo].qty, 0); assert.ok(live['FBM-' + P.duo].qty > 0);
+  assert.strictEqual(live[K.shampoo].qty, 0); assert.ok(live[K.duo].qty > 0);
 });
 test('Admin → FBM: each ASIN with today, 7 and 30 days; cancelled orders are not sales', { skip }, async () => {
-  const S = 'FBM-' + P.shampoo;
+  const S = K.shampoo;
   await q(`INSERT INTO inv_fbm_holds(order_id,sku,asin,product_asin,qty,state,unit_price,ordered_at) VALUES('X-2',$1,$2,$2,1,'shipped',34,now()-interval '3 days'),('X-3',$1,$2,$2,2,'shipped',34,now()-interval '20 days'),
     ('X-4',$1,$2,$2,9,'cancelled',34,now()),('X-5',$1,$2,$2,7,'shipped',34,now()-interval '45 days'),('X-6','OLD-FBM',$3,$3,1,'shipped',20,now()-interval '2 days')`, [S, P.shampoo, P.spray]);
   const d = (await app.call('GET', '/api/fbm/listings', { who: 'owner' })).body, r = d.listings.find(x => x.asin === P.shampoo);
@@ -149,6 +161,6 @@ test('a second FBM listing of the same product is refused; remove takes only our
   live['MY-OWN'] = { asin: P.cond, price: 34, qty: 3 };
   const r = await post('publish', { asin: P.cond, price: 34 }); assert.strictEqual(r.status, 400); assert.match(r.body.error, /MY-OWN/);
   assert.strictEqual((await post('remove', { asin: P.shampoo })).status, 200);
-  assert.ok(!live['FBM-' + P.shampoo] && live['SKU-SH'] && live['MY-OWN']);
+  assert.ok(!live[K.shampoo] && live['SKU-SH'] && live['MY-OWN']);
   assert.ok(writes.every(w => w.sku.startsWith('FBM-')), 'only FBM SKUs were ever written');
 });

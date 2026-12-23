@@ -10484,7 +10484,7 @@ function renderFbm(){
     const wait='<div class="box" style="margin-bottom:12px"><b>📦 FBM orders to ship</b> <span class="hint">'+(poll.at?'checked '+when(poll.at):'not checked yet')+(poll.error?' — <span style="color:#c0392b">last check failed: '+esc(poll.error)+'</span>':'')+'</span>'
       +(held.length?'<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px"><tr style="color:#8a97a6;font-size:11px;text-align:left">'+th('Ship by')+th('Product')+th('Units',1)+th('Ordered')+th('Order')+'</tr>'
         +held.map(r=>{ const late=r.ship_by&&Date.parse(r.ship_by)<Date.now(); return '<tr style="border-top:1px solid #eef2f6'+(late?';background:#fdeceb':'')+'"><td style="padding:4px 6px;white-space:nowrap;font-weight:800'+(late?';color:#c0392b':'')+'">'+when(r.ship_by)+(late?' · late':'')+'</td>'
-          +'<td style="padding:4px 6px">'+(r.product_asin?amzLinkSized(r.product_asin, r.name||r.product_asin):esc(r.asin||r.sku)+' <b style="color:#c0392b">not in the catalog: nothing held</b>')+'</td>'
+          +'<td style="padding:4px 6px">'+(r.product_asin?amzLinkSized(r.product_asin, r.name||r.product_asin):esc(r.asin||r.sku)+' <b style="color:#c0392b">not in the catalog: nothing held</b>')+(r.sku?'<div style="font:700 12px monospace;color:#45545f">'+esc(r.sku)+'</div>':'')+'</td>'
           +'<td style="padding:4px 6px;text-align:center;font-weight:800">'+r.qty+'</td><td style="padding:4px 6px;white-space:nowrap">'+when(r.ordered_at)+'</td>'
           +'<td style="padding:4px 6px;font-family:monospace;font-size:11.5px">'+esc(r.order_id)+'</td></tr>'; }).join('')+'</table>'
         :'<div class="hint" style="margin-top:6px">No FBM orders waiting.</div>')

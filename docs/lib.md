@@ -119,7 +119,7 @@ FBM orders off warehouse stock: where each sold unit is taken from, see the stoc
 
 ## fbm-listings
 
-FBM listings: `allocate` (units each listing may show from shared bottles), `matchPrice` (the FBA price, or the normal one during the night drop), `templateId` (Migrated Template by name), `stateOf` (live, paused, out of stock, waiting, problem), `profit`.
+FBM listings: `allocate` (units each listing may show from shared bottles), `matchPrice` (the FBA price, night drop included), `templateId` (Migrated Template by name), `stateOf` (live, paused, out of stock, waiting, problem), `profit`.
 
 ## returns
 
