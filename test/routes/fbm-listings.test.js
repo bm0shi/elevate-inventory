@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const http = require('node:http');
 const T = require('./_app');
 const { P, skip } = T;
-const K = { shampoo: 'FBM-33.8OZ-TEST-BRAND-SHAMP', duo: 'FBM-DUO-33.8OZ-TEST-BRAND-SHAMP-COND' };
+const K = { shampoo: 'FBM-33.8OZ-TEST-BRAND-SHAMPOO', duo: 'FBM-DUO-33.8OZ-TEST-BRAND-SHAMPOO-COND' };
 
 const live = {}, writes = [];              // fake Amazon: sku → listing; every change sent
 let app, fake, fbm, base, template = 'Something else', down = false, drop = false;

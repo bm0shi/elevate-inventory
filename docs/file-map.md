@@ -35,7 +35,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `lib/costs.js` | 62 | 0.8k | Blending purchase lots into average and regular cost. | `costs-codes.test.js` |
 | `lib/demand.js` | 92 | 1.3k | OUR SHARE OF A LISTING'S SALES Keepa's "bought past month" is the whole listing: every seller, Amazon included. | `demand.test.js` |
 | `lib/fbm-access.js` | 41 | 0.8k | FBM access check rules: what each Amazon answer means, and whether FBM may write to the connected account. | `fbm-access.test.js` |
-| `lib/fbm-listings.js` | 126 | 2.1k | FBM listings rules: how many each may show, the price that matches FBA, the shipping template, and what state a listing is in. | `fbm-listings.test.js` |
+| `lib/fbm-listings.js` | 132 | 2.2k | FBM listings rules: how many each may show, the price that matches FBA, the shipping template, and what state a listing is in. | `fbm-listings.test.js` |
 | `lib/fbm.js` | 77 | 1.2k | FBM orders off warehouse stock (owner 11/4: "is there a way to see what items I sell FBM and deduct it from my prelabeled items or on hand, or do I ne | `fbm.test.js` |
 | `lib/finevents.js` | 106 | 1.8k | Refunds and Amazon fees by day from the Finances API's financial events (listFinancialEvents). | `finevents.test.js` |
 | `lib/fnsku-pick.js` | 97 | 1.4k | ONE ASIN, SEVERAL AMAZON LISTINGS (owner 10/19: "found two issues where we have the wrong FNSKU on the elevate app … see why this happened"). | `fnsku-pick.test.js` |
