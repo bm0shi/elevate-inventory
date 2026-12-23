@@ -1536,4 +1536,75 @@ async function getFbmOrders(fromMs) {
   }
 }
 
-module.exports = { getFbmOrders, credentialsId, getStore, previewFbmListing, canReadFbmOrders, searchCatalogByCode, searchCatalogByKeywords, getOfferSellers, getListingPrice, setListingPrice, ownsBuyBox, getOrderRecords, getReturnRecords, getReimbursementBodies, getSnapshotReport, getFinancialEvents, getInboundPipeline, getInboundFees, listSettlementReports, downloadReportDocument, getHazmatStatus, getReceivedShipments, getShipmentReceivedItems, getFbaInventory, getSalesVelocity, getRestockReport, getMyPrices, getCatalogImages, getCatalogItems, getItemDimensions, getLiveOffers, findInboundShipment, getShipmentStatuses, getShipmentsInfo, inbound };
+// ---- FBM listings (fbm-listings.js). Every write refuses a SKU that isn't one
+// of our own FBM ones, so an FBA listing can't be touched from here. ----
+const onlyFbm = (sku) => { if (!require('./lib/fbm-listings').isFbmSku(sku)) throw new Error(`refusing to change ${sku}: not an FBM SKU of the app`); };
+const itemUrl = (sellerId, sku) => `${SP_API_BASE}/listings/2021-08-01/items/${encodeURIComponent(sellerId)}/${encodeURIComponent(sku)}`;
+const fbmErr = (what, e) => Object.assign(new Error(`${what}: Amazon ${e.response?.status || ''} ${spErr(e)}`), { status: e.response?.status || null });
+// Amazon answers 200 with INVALID when it saved nothing.
+function accepted(what, d) {
+  if (d?.status === 'ACCEPTED' || d?.status === 'VALID') return d;
+  const why = (d?.issues || []).filter(i => i.severity === 'ERROR').map(i => i.message).join('; ') || (d?.status || 'no status');
+  throw Object.assign(new Error(`${what}: Amazon refused. ${why}`.slice(0, 600)), { refused: true });
+}
+// preview: Amazon checks it and saves nothing.
+async function putFbmListing(sellerId, sku, { asin, productType, price, qty, templateId }, preview) {
+  onlyFbm(sku);
+  if (!(price > 0) || !(Number.isInteger(qty) && qty >= 0) || !templateId || !productType) throw new Error('FBM listing: price, quantity, template or product type missing');
+  const mk = { marketplace_id: MARKETPLACE_ID };
+  const body = { productType, requirements: 'LISTING_OFFER_ONLY', attributes: {
+    condition_type: [{ value: 'new_new', ...mk }], merchant_suggested_asin: [{ value: asin, ...mk }],
+    purchasable_offer: [{ currency: 'USD', audience: 'ALL', ...mk, our_price: [{ schedule: [{ value_with_tax: price }] }] }],
+    fulfillment_availability: [{ fulfillment_channel_code: 'DEFAULT', quantity: qty }],
+    merchant_shipping_group: [{ value: templateId, ...mk }] } };
+  let r;
+  try { r = await spRetry(() => http.put(itemUrl(sellerId, sku), body, { params: { marketplaceIds: MARKETPLACE_ID, ...(preview ? { mode: 'VALIDATION_PREVIEW' } : {}) }, headers: { 'Content-Type': 'application/json' } })); }
+  catch (e) { throw fbmErr('FBM listing ' + sku, e); }
+  return accepted('FBM listing ' + sku, r.data);
+}
+async function setFbmQuantity(sellerId, sku, productType, qty) {
+  onlyFbm(sku);
+  if (!(Number.isInteger(qty) && qty >= 0)) throw new Error(`refusing to send quantity "${qty}" for ${sku}`);
+  let r;
+  try { r = await spRetry(() => http.patch(itemUrl(sellerId, sku), { productType, patches: [{ op: 'replace', path: '/attributes/fulfillment_availability', value: [{ fulfillment_channel_code: 'DEFAULT', quantity: qty }] }] },
+    { params: { marketplaceIds: MARKETPLACE_ID }, headers: { 'Content-Type': 'application/json' } })); }
+  catch (e) { throw fbmErr('FBM quantity ' + sku, e); }
+  return accepted('FBM quantity ' + sku, r.data);
+}
+async function setFbmPrice(sellerId, sku, productType, price) { onlyFbm(sku); return setListingPrice(sellerId, sku, price, productType); }
+async function deleteFbmListing(sellerId, sku) {
+  onlyFbm(sku);
+  let r;
+  try { r = await spRetry(() => http.delete(itemUrl(sellerId, sku), { params: { marketplaceIds: MARKETPLACE_ID } })); }
+  catch (e) { if (e.response?.status === 404) return null; throw fbmErr('removing ' + sku, e); }
+  return accepted('removing ' + sku, r.data);
+}
+// { found:false } or what Amazon shows for it now.
+async function getFbmListing(sellerId, sku) {
+  let r;
+  try { r = await spRetry(() => http.get(itemUrl(sellerId, sku), { params: { marketplaceIds: MARKETPLACE_ID, includedData: 'summaries,attributes,issues,fulfillmentAvailability' } })); }
+  catch (e) { if (e.response?.status === 404) return { found: false }; throw fbmErr('reading ' + sku, e); }
+  const d = r.data || {}, s = (d.summaries || [])[0] || {}, fa = (d.fulfillmentAvailability || []).find(x => x.fulfillmentChannelCode === 'DEFAULT');
+  const po = (d.attributes?.purchasable_offer || []).find(x => !x.audience || x.audience === 'ALL'), price = parseFloat(po?.our_price?.[0]?.schedule?.[0]?.value_with_tax);
+  return { found: true, asin: s.asin || null, productType: s.productType || null, buyable: (s.status || []).includes('BUYABLE'),
+    qty: fa && fa.quantity != null ? fa.quantity : null, price: Number.isFinite(price) ? price : null, issues: (d.issues || []).filter(i => i.severity === 'ERROR').map(i => i.message).filter(Boolean) };
+}
+// Our own listings of one ASIN that we ship ourselves: [{ sku, qty }].
+async function findOwnFbm(sellerId, asin) {
+  let r;
+  try { r = await spRetry(() => http.get(`${SP_API_BASE}/listings/2021-08-01/items/${encodeURIComponent(sellerId)}`, { params: { marketplaceIds: MARKETPLACE_ID, identifiers: asin, identifiersType: 'ASIN', includedData: 'summaries,fulfillmentAvailability', pageSize: 20 } })); }
+  catch (e) { throw fbmErr('looking for other FBM listings of ' + asin, e); }
+  if (!Array.isArray(r.data?.items)) throw new Error('looking for other FBM listings: Amazon sent no list');
+  return r.data.items.map(i => ({ sku: i.sku, fa: (i.fulfillmentAvailability || []).find(x => x.fulfillmentChannelCode === 'DEFAULT') })).filter(x => x.fa).map(x => ({ sku: x.sku, qty: x.fa.quantity || 0 }));
+}
+// The product type's rules for THIS seller: the shipping templates are in it by name and id.
+async function getOfferSchema(sellerId, productType) {
+  let r;
+  try { r = await spRetry(() => http.get(`${SP_API_BASE}/definitions/2020-09-01/productTypes/${encodeURIComponent(productType)}`, { params: { sellerId, marketplaceIds: MARKETPLACE_ID, requirements: 'LISTING_OFFER_ONLY', locale: 'en_US' } })); }
+  catch (e) { throw fbmErr('reading shipping templates', e); }
+  const url = r.data?.schema?.link?.resource;
+  if (!url) throw new Error('reading shipping templates: Amazon sent no schema');
+  return (await http.get(url)).data;
+}
+
+module.exports = { putFbmListing, setFbmQuantity, setFbmPrice, deleteFbmListing, getFbmListing, findOwnFbm, getOfferSchema, getFbmOrders, credentialsId, getStore, previewFbmListing, canReadFbmOrders, searchCatalogByCode, searchCatalogByKeywords, getOfferSellers, getListingPrice, setListingPrice, ownsBuyBox, getOrderRecords, getReturnRecords, getReimbursementBodies, getSnapshotReport, getFinancialEvents, getInboundPipeline, getInboundFees, listSettlementReports, downloadReportDocument, getHazmatStatus, getReceivedShipments, getShipmentReceivedItems, getFbaInventory, getSalesVelocity, getRestockReport, getMyPrices, getCatalogImages, getCatalogItems, getItemDimensions, getLiveOffers, findInboundShipment, getShipmentStatuses, getShipmentsInfo, inbound };

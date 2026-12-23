@@ -3,6 +3,7 @@
 // The rules are lib/fbm.js; the sales pulls in server.js also hand their order
 // lines to applyFbmOrders. Reads Amazon only; never changes a listing.
 const fbmLib = require('./lib/fbm');
+const listLib = require('./lib/fbm-listings');
 
 module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrderRecords }) => {
   // ============================================================
@@ -130,6 +131,9 @@ module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrd
   // Amazon allows about one of these reads every 3 minutes, so not faster.
   // ============================================================
   const POLL_MS = 5 * 60 * 1000, OVERLAP_MS = 15 * 60 * 1000, DAY = 86400000;
+  // Amazon lowers a listing's quantity itself on every order (and doesn't raise it
+  // on a cancel), so what we last sent no longer stands: send it again.
+  const resend = (db, sku) => db.query('UPDATE inv_fbm_listings SET sent_qty=NULL WHERE UPPER(fbm_sku)=UPPER($1)', [sku]);
   // 'held' | 'released' | 'shipped' (with what came off) | null = nothing to do
   async function syncLine(db, l, startedAt) {
     await lockOrder(db, l.order);
@@ -138,14 +142,19 @@ module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrd
     if (l.state === 'shipped') {
       // Shipped before this check existed and never held: the sales report's job,
       // as before (the first run must not take a month of old orders off again).
-      if (!(cur && cur.state === 'held') && l.ts < startedAt) return null;
+      // Kept as a sold line either way (Admin → FBM's sales), which moves no stock.
+      const sold = async () => db.query(`INSERT INTO inv_fbm_holds(order_id, sku, asin, product_asin, qty, state, ordered_at, ship_by, unit_price) VALUES($1,$2,$3,$4,$5,'shipped',to_timestamp($6/1000.0),$7,$8)
+        ON CONFLICT (order_id, sku, asin) DO UPDATE SET unit_price=COALESCE(EXCLUDED.unit_price, inv_fbm_holds.unit_price), qty=EXCLUDED.qty`, [...key, ((await productOf(db, l)) || {}).asin || null, l.qty, l.ts, l.shipBy, l.price]);
+      if (!(cur && cur.state === 'held') && l.ts < startedAt) { await sold(); return null; }
       const x = await applyFbmLine(db, l);
+      await sold();
       if (!x && cur && cur.state === 'held') await db.query("UPDATE inv_fbm_holds SET state='shipped', updated_at=now() WHERE order_id=$1 AND sku=$2 AND asin=$3", key);
       return x ? { did: 'shipped', ...x } : null;
     }
     if (l.state === 'cancelled') {
       if (!cur || cur.state !== 'held') return null;
       await db.query("UPDATE inv_fbm_holds SET state='cancelled', updated_at=now() WHERE order_id=$1 AND sku=$2 AND asin=$3", key);
+      await resend(db, l.sku);
       return { did: 'released' };
     }
     // Waiting to ship. Never reopens a line that already came off or was cancelled.
@@ -157,9 +166,10 @@ module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrd
       const bs = (await db.query('SELECT component_asin AS asin FROM inv_bundles WHERE bundle_asin=$1', [p.asin])).rows.map(b => b.asin);
       for (const b of (bs.length ? bs : [p.asin]).sort((x, y) => x.localeCompare(y))) await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['bottle:' + b]);
     }
-    await db.query(`INSERT INTO inv_fbm_holds(order_id, sku, asin, product_asin, qty, state, ordered_at, ship_by) VALUES($1,$2,$3,$4,$5,'held',to_timestamp($6/1000.0),$7)
-        ON CONFLICT (order_id, sku, asin) DO UPDATE SET product_asin=EXCLUDED.product_asin, qty=EXCLUDED.qty, ship_by=EXCLUDED.ship_by, updated_at=now()`,
-      [...key, p ? p.asin : null, l.qty, l.ts, l.shipBy]);
+    await db.query(`INSERT INTO inv_fbm_holds(order_id, sku, asin, product_asin, qty, state, ordered_at, ship_by, unit_price) VALUES($1,$2,$3,$4,$5,'held',to_timestamp($6/1000.0),$7,$8)
+        ON CONFLICT (order_id, sku, asin) DO UPDATE SET product_asin=EXCLUDED.product_asin, qty=EXCLUDED.qty, ship_by=EXCLUDED.ship_by, unit_price=COALESCE(EXCLUDED.unit_price, inv_fbm_holds.unit_price), updated_at=now()`,
+      [...key, p ? p.asin : null, l.qty, l.ts, l.shipBy, l.price]);
+    if (!cur) await resend(db, l.sku);
     return cur ? null : { did: 'held' };
   }
   let pollRun = null, failingSince = 0, alerted = false;
@@ -170,7 +180,8 @@ module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrd
     const startedAt = Date.parse(prev.startedAt || '') || now;
     try {
       // Once a day everything of the last 30 days again, in case an update was missed.
-      const wide = !prev.cursor || !(now - Date.parse(prev.wideAt || 0) < DAY);
+      const wide = !prev.cursor || prev.v !== 2 ||   // v2: sold lines with their price
+        !(now - Date.parse(prev.wideAt || 0) < DAY);
       const from = wide ? now - 30 * DAY : Math.max(Date.parse(prev.cursor) - OVERLAP_MS, now - 30 * DAY);
       const since = Date.parse(((await row('fbm_since')) || {}).since || '') || 0;
       const orders = await spapi.getFbmOrders(from);
@@ -182,7 +193,7 @@ module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrd
       }
       if (errs.length) throw new Error(`${errs.length} order line(s) not saved (${errs[0]})`);
       // cursor moves only when every line was saved; now − 2 min is as far as Amazon answers
-      await saveCache('fbm_poll', { startedAt: new Date(startedAt).toISOString(), cursor: new Date(now - 120000).toISOString(), wideAt: wide ? new Date(now).toISOString() : prev.wideAt, at: new Date().toISOString(), orders: orders.length, ...n });
+      await saveCache('fbm_poll', { v: 2, startedAt: new Date(startedAt).toISOString(), cursor: new Date(now - 120000).toISOString(), wideAt: wide ? new Date(now).toISOString() : prev.wideAt, at: new Date().toISOString(), orders: orders.length, ...n });
       if (n.held || n.released || n.shipped) console.log(`[FBM] check: ${n.held} held, ${n.released} released, ${n.shipped} shipped.`);
       failingSince = 0; alerted = false;
       return n;
@@ -220,7 +231,10 @@ module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrd
         WHERE direction='out' AND note LIKE 'FBM order %' AND ts > now() - interval '7 days' GROUP BY asin`)).rows) marks[r.asin] = r.n;
     for (const r of (await pool.query(`SELECT f.product_asin AS asin, SUM(f.qty - f.short)::int AS n FROM inv_fbm_orders f
         WHERE f.applied_at > now() - interval '7 days' AND f.product_asin IN (SELECT bundle_asin FROM inv_bundles) GROUP BY f.product_asin`)).rows) if (r.n > 0) marks[r.asin] = r.n;
-    res.json({ ok: true, marks });
+    // which listings are on FBM, and how many are up (units only)
+    const paused = !!(((await pool.query("SELECT data FROM inv_cache WHERE cache_key='fbm_paused'")).rows[0] || {}).data || {}).on, listings = {};
+    for (const r of (await pool.query("SELECT * FROM inv_fbm_listings WHERE state<>'removed'")).rows) { const s = listLib.stateOf(r, paused); listings[r.asin] = { state: s.key, text: s.text, qty: r.sent_qty != null ? r.sent_qty : r.want_qty }; }
+    res.json({ ok: true, marks, listings });
   });
   app.post('/api/fbm/check', auth, async (req, res) => {
     if (fbmJob.running) return res.json({ ok: true, already: true });

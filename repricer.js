@@ -22,6 +22,7 @@
 // failure (lib/notify.js). Mounted from server.js: require('./repricer')(app, deps).
 // ============================================================
 const R = require('./lib/reprice');
+const { isFbmSku } = require('./lib/fbm-listings');
 
 const STOP_BEFORE_END_MIN = 5;     // drops stop this close to the slot's end
 const ALERT_AFTER_FAILS = 3;
@@ -135,6 +136,7 @@ module.exports = (app, { pool, ownerAuth, spapi, sendAlert, ourSellerId }) => {
 
       const base = { sku: item.sku, asin: item.asin, units: item.fulfillable };
       if (cur.exclude.some(x => R.skuKey(x) === R.skuKey(item.sku))) { counts.excluded++; continue; }
+      if (isFbmSku(item.sku)) { counts.excluded++; continue; }   // FBM never drops (owner 12/23: MAP)
       if (pendKeys.has(R.skuKey(item.sku))) { counts.stillPending++; continue; }
 
       let L;

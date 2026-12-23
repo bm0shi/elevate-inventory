@@ -117,6 +117,10 @@ Sunday summary email.
 
 FBM orders off warehouse stock: where each sold unit is taken from, see the stock rules. `orderLines` turns Orders API orders into one line per order and SKU (open, shipped, cancelled); `heldSql(asin)` is the held-bottles part of every free-stock sum.
 
+## fbm-listings
+
+FBM listings: `allocate` (units each listing may show from shared bottles), `matchPrice` (the FBA price, or the normal one during the night drop), `templateId` (Migrated Template by name), `stateOf` (live, paused, out of stock, waiting, problem), `profit`.
+
 ## returns
 
 Amazon's FBA customer returns report, for the dashboard's Returns metric; table `inv_returns`, pulled with the full sales history and each morning for the last 60 days.

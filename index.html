@@ -828,7 +828,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
           <div class="subcard"><div class="subgroup-label">📦 Data</div><div class="subgroup-btns"><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="market" onclick="showSubTab('market',event)">Market Data</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="velocity" onclick="showSubTab('velocity',event)">Velocity</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="value" onclick="showSubTab('value',event)">Inventory Value</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="fbainv" onclick="showSubTab('fbainv',event)">FBA Inventory</button></div></div>
           <div class="subcard"><div class="subgroup-label">🚚 Shipments</div><div class="subgroup-btns"><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="transit" onclick="showSubTab('transit',event)">In Transit</button><button class="subtab amz" title="Pulls data from Amazon — refresh it now and then" data-sub="shipments" onclick="showSubTab('shipments',event)">Shipments</button></div></div>
           <div class="subcard"><div class="subgroup-label">🏷️ Prices</div><div class="subgroup-btns"><button class="subtab amz" title="Night price drop: lower prices in time slots, put them back after" data-sub="reprice" onclick="showSubTab('reprice',event)">Repricer</button></div></div>
-          <div class="subcard"><div class="subgroup-label">📦 FBM</div><div class="subgroup-btns"><button class="subtab" title="Which Amazon account the app is on, and whether it may create FBM listings" data-sub="fbm" onclick="showSubTab('fbm',event)">FBM access</button></div></div>
+          <div class="subcard"><div class="subgroup-label">📦 FBM</div><div class="subgroup-btns"><button class="subtab" title="Which Amazon account the app is on, and whether it may create FBM listings" data-sub="fbm" onclick="showSubTab('fbm',event)">FBM</button></div></div>
           <div class="subcard"><div class="subgroup-label">🧭 Planning</div><div class="subgroup-btns"><button class="subtab" data-sub="smartscout" onclick="showSubTab('smartscout',event)">Smart Scout</button><button class="subtab" data-sub="ssorders" onclick="showSubTab('ssorders',event)">Smart Scout Orders</button><button class="subtab" data-sub="toadd" onclick="showSubTab('toadd',event)">Products to Add</button><button class="subtab" data-sub="brands" onclick="showSubTab('brands',event)">Brand Finder</button><button class="subtab" data-sub="pricecheck" onclick="showSubTab('pricecheck',event)">Price List Check</button><button class="subtab" data-sub="orderwatch" onclick="showSubTab('orderwatch',event)">📋 Order Watch</button><button class="subtab" data-sub="proofinv" onclick="showSubTab('proofinv',event)">🧾 Invoices for Amazon</button></div></div>
           <div class="subcard"><div class="subgroup-label">✅ Checks</div><div class="subgroup-btns"><button class="subtab" data-sub="status" onclick="showSubTab('status',event)">App status<span id="statusDot" class="fresh-tag" style="display:none"></span></button><button class="subtab" data-sub="history" onclick="showSubTab('history',event)">Received Log</button><button class="subtab" data-sub="shortages" onclick="showSubTab('shortages',event)">Shortages<span id="shortBadge" class="fresh-tag stale" style="display:none"></span></button><button class="subtab" data-sub="bundles" onclick="showSubTab('bundles',event)">Bundles</button><button class="subtab" data-sub="audit" onclick="showSubTab('audit',event)">Stock Audit</button><button class="subtab" data-sub="maphealth" onclick="showSubTab('maphealth',event)">Mapping Health</button><button class="subtab" data-sub="hzstore" onclick="showSubTab('hzstore',event)" title="Cubic feet per ASIN for a dangerous-goods storage increase request">Hazmat storage</button></div></div>
           <div class="subcard"><div class="subgroup-label">📍 Item locations</div><div class="subgroup-btns"><button class="subtab" data-sub="itemlocs" onclick="showSubTab('itemlocs',event)">Item Locations</button></div></div>
@@ -926,7 +926,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
 
   <div id="sub-claims" class="subpanel"><div id="claimsBody"></div></div>
   <div id="sub-stuck" class="subpanel"><div id="stuckBody"></div></div>
-  <div id="sub-fbm" class="subpanel"><div id="fbmAccBody"></div></div>
+  <div id="sub-fbm" class="subpanel"><div id="fbmListBody"></div><div id="fbmAccBody" style="margin-top:14px"></div></div>
   <div id="sub-reprice" class="subpanel"><div id="repriceBody"></div></div>
   <div id="sub-fsrc" class="subpanel">
     <div class="box">
@@ -5129,7 +5129,7 @@ function showSubTab(name, ev){
   if(name==='claims') withScreen('money', ()=>loadClaims());
   if(name==='stuck') withScreen('money', ()=>loadStuck());
   if(name==='hzstore'){ const el=document.getElementById('hzIn'); if(el) try{ if(!el.value) el.value=localStorage.getItem('hzIn')||''; }catch(e){} withScreen('money', ()=>{ if(window._hz) hzRender(); }); }
-  if(name==='fbm') withScreen('fbm', ()=>loadFbmAccess());
+  if(name==='fbm') withScreen('fbm', ()=>{ loadFbmListings(); loadFbmAccess(); });
   if(name==='reprice') withScreen('repricer', ()=>{ _rpEdit=null; loadReprice(); });
   document.querySelectorAll('.subpanel').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('.subtab').forEach(b=>b.classList.remove('active'));
@@ -10509,7 +10509,7 @@ function renderFbm(){
 // when it arrives.
 function loadFbmMarks(){
   if(loadFbmMarks._busy || loadFbmMarks._at>Date.now()-60000) return; loadFbmMarks._busy=true; loadFbmMarks._at=Date.now();
-  api('/api/fbm/marks').then(d=>{ if(d&&d.ok){ const was=JSON.stringify(window._fbmMarks||null); window._fbmMarks=d.marks||{}; if(was!==JSON.stringify(window._fbmMarks)){ if(document.getElementById('onhandBody')) renderOnhand(); sellRepaint(); } } }).catch(()=>{}).finally(()=>{ loadFbmMarks._busy=false; });
+  api('/api/fbm/marks').then(d=>{ if(d&&d.ok){ const was=JSON.stringify([window._fbmMarks||null,window._fbmLive||null]); window._fbmMarks=d.marks||{}; window._fbmLive=d.listings||{}; if(was!==JSON.stringify([window._fbmMarks,window._fbmLive])){ if(document.getElementById('onhandBody')) renderOnhand(); sellRepaint(); } } }).catch(()=>{}).finally(()=>{ loadFbmMarks._busy=false; });
 }
 function fbmMark(asin){
   loadFbmMarks();
@@ -10518,6 +10518,24 @@ function fbmMark(asin){
   const h=held>0?'<span class="fbmMark" title="'+held+' on the shelf held for FBM orders that haven’t shipped yet, so not counted as available" onclick="event.stopPropagation();fbmGo()" style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#e8f1fb;color:#1d4f86;border:1px solid #a9c8e8;font-size:11.5px;font-weight:800;white-space:nowrap;cursor:pointer;vertical-align:middle">'+held.toLocaleString()+' held for FBM</span> ':'';
   const n=window._fbmMarks&&window._fbmMarks[asin]; if(!(n>0)) return h;
   return h+'<span class="fbmMark" title="'+n+' taken off for FBM orders in the last 7 days — see Activity → FBM orders" onclick="event.stopPropagation();fbmGo()" style="display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:999px;background:#fff4e0;color:#9a5b00;border:1px solid #f0c27a;font-size:11.5px;font-weight:800;white-space:nowrap;cursor:pointer;vertical-align:middle">−'+n.toLocaleString()+' FBM <span style="font-weight:600;opacity:.8">7d</span></span>';
+}
+// FBM listing status for a card (owner 12/23: "show its active in fbm once it is
+// active"): one chip per listing of this card that is on FBM. Units, no money.
+const FBM_LOOK={ live:['#e6f4ea','#1b6b35','#a5d3b3'], paused:['#eef2f6','#45545f','#c9d3dc'], out:['#fff4e0','#8a5200','#f0c27a'], waiting:['#e8f1fb','#1d4f86','#a9c8e8'], problem:['#fdeceb','#b42318','#f1b5af'] };
+function fbmLiveChip(p){
+  const L=window._fbmLive||{}, rows=listingRows(p).filter(r=>L[r.asin]);
+  return rows.map(r=>{ const s=L[r.asin], c=FBM_LOOK[s.state]||FBM_LOOK.waiting, kind=rows.length>1||r.label!=='Single'?(r.pack?r.pack+'-pack ':r.label==='Duo'?'Duo ':'Single '):'';
+    return '<span class="fbmLive" title="FBM listing of '+esc(r.asin)+': '+esc(s.text)+', '+(s.qty||0)+' listed on Amazon" style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:'+c[0]+';color:'+c[1]+';border:1px solid '+c[2]+';font-size:11.5px;font-weight:800;white-space:nowrap">'+(s.state==='live'?'● ':'')+'FBM '+esc(kind)+esc(s.text.toLowerCase())+(s.state==='live'?' · '+(s.qty||0).toLocaleString()+' listed':'')+'</span>'; }).join(' ');
+}
+// The card's button. Listing is the owner's (it shows prices): staff are told so.
+function fbmSendBtn(p, cls){
+  if(p.is_part) return '';
+  const L=window._fbmLive||{}, rows=listingRows(p), on=rows.length&&rows.every(r=>L[r.asin]);
+  return '<button class="'+cls+'" onclick="event.stopPropagation();fbmOpen(\''+jsq(p.asin)+'\')" title="'+(on?'Already on FBM: see it in Admin → FBM':'List this on Amazon shipped by us, at the FBA price')+'">'+(on?'✓ On FBM':'🚚 Send to FBM')+'</button>';
+}
+function fbmOpen(asin){
+  if(!OWNER_PW) return toast('Only the owner can list on FBM. Open Admin first, then come back.', true);
+  withScreen('fbm', ()=>fbmSend(asin));
 }
 function fbmGo(){ const t=[...document.querySelectorAll('.tab')].find(e=>/'log'/.test(e.getAttribute('onclick')||'')); if(t) t.click(); }
 function fbmCheck(btn){
