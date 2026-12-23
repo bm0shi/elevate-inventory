@@ -52,10 +52,11 @@ function fbmAccessConfirm(){
 }
 
 // ---------- Send to FBM (from an On Hand card) ----------
-function fbmBox(html){
+function fbmBox(html, wide){
   let m=document.getElementById('fbmModal');
-  if(!m){ m=document.createElement('div'); m.id='fbmModal'; m.style.cssText='position:fixed;inset:0;background:rgba(15,27,45,0.6);display:flex;align-items:flex-start;justify-content:center;z-index:9999;padding:16px;overflow:auto'; m.onclick=e=>{ if(e.target===m&&!_fbmSending) fbmClose(); }; document.body.appendChild(m); }
-  m.innerHTML='<div class="box" style="background:#fff;max-width:560px;width:100%;margin:auto;padding:20px">'+html+'</div>';
+  if(!m){ m=document.createElement('div'); m.id='fbmModal'; m.style.cssText='position:fixed;inset:0;background:rgba(15,27,45,0.6);display:flex;align-items:flex-start;justify-content:center;z-index:9999;padding:16px;overflow:auto'; m.onclick=e=>{ if(e.target===m&&!_fbmSending&&!m._keep) fbmClose(); }; document.body.appendChild(m); }
+  m._keep=!!wide;   // a stray tap must not throw away a filled-in list
+  m.innerHTML='<div class="box" style="background:#fff;max-width:'+(wide?980:560)+'px;width:100%;margin:auto;padding:20px">'+html+'</div>';
 }
 let _fbmSending=false, _fbmPlan=null, _fbmReq=0;
 function fbmClose(){ _fbmReq++; const m=document.getElementById('fbmModal'); if(m) m.remove(); }
@@ -88,7 +89,7 @@ function fbmPlanDraw(max, ship){
     +'<div style="padding:9px 0;border-top:1px solid #e3e9ee"><div style="display:flex;justify-content:space-between"><span>FBM SKU</span><span class="hint" style="margin:0" id="fbmSkuN">'+d.sku.length+' of '+d.skuMax+'</span></div>'
     +'<input id="fbmSku" value="'+esc(d.sku)+'" maxlength="'+d.skuMax+'" autocapitalize="characters" autocomplete="off" spellcheck="false" oninput="document.getElementById(\'fbmSkuN\').textContent=this.value.length+\' of '+d.skuMax+'\'" onchange="fbmPlan(_fbmPlan.asin,document.getElementById(\'fbmMax\').value,this.value)" style="width:100%;box-sizing:border-box;margin-top:6px;padding:10px;font:700 15px monospace;border:1px solid '+(d.skuError?'#b42318':'#b9c6d0')+';border-radius:8px">'
     +(d.skuError?'<div style="color:#b42318;font-weight:700;margin-top:4px">'+esc(d.skuError)+'</div>':'<div class="hint" style="margin:4px 0 0">What your workers see on the order. You can change it now, but not after publishing.</div>')+'</div>'
-    +line('List at most','<input id="fbmMax" type="number" inputmode="numeric" min="1" placeholder="All free" value="'+(max||'')+'" onchange="fbmPlan(_fbmPlan.asin,this.value,document.getElementById(\'fbmSku\').value)" '+inp+'>','Optional. Empty = everything free.')
+    +line('List at most','<input id="fbmMax" type="number" inputmode="numeric" min="1" placeholder="Match" value="'+(max||'')+'" onchange="fbmPlan(_fbmPlan.asin,this.value,document.getElementById(\'fbmSku\').value)" '+inp+'>','Empty = matches On Hand, up and down.')
     +line('What shipping one costs you','<input id="fbmShip" type="number" inputmode="decimal" min="0" step="0.01" placeholder="$" value="'+esc(ship||'')+'" oninput="fbmProfit()" '+inp+'>','Optional. Only used to estimate profit.')
     +'<div id="fbmProfit"></div>'
     +(d.hazmat?'<div style="margin-top:10px;padding:10px;border-radius:8px;background:#fff4e0;color:#8a5200;font-weight:700">This is marked hazmat. Check that your carrier will take it before listing.</div>':'')
@@ -112,6 +113,75 @@ function fbmPublish(){
     .catch(e=>{ b.disabled=false; b.textContent='Publish on Amazon'; alert('Not published: '+e.message); }).finally(()=>{ _fbmSending=false; });
 }
 function fbmChanged(){ loadFbmMarks._at=0; loadFbmMarks(); if(document.getElementById('fbmListBody')) loadFbmListings(); }
+
+// ---------- Many at once ----------
+// Each one is checked and published by the same routes as a single one, one after
+// the other: one that Amazon refuses says why and doesn't stop the rest.
+let _fbmB=null;
+function fbmBulk(asins){
+  const L=window._fbmLive||{}, seen=new Set(), rows=[];
+  for(const a of asins){ const p=(products||[]).find(x=>x.asin===a); if(!p) continue;
+    const open=listingRows(p).filter(r=>!L[r.asin]);
+    // the card's own item is ticked; its duos are offered, not assumed
+    for(const r of open){ const own=r.asin===p.asin||open.length===1; if(seen.has(r.asin)){ if(own) rows.find(x=>x.asin===r.asin).on=true; continue; } seen.add(r.asin);
+      rows.push({asin:r.asin,name:r.asin===p.asin?p.name:(r.name||((products||[]).find(x=>x.asin===r.asin)||{}).name||r.asin),kind:r.label==='Duo'?(r.pack?'Pack of '+r.pack:'Duo'):'Single',on:own,max:'',ship:'',st:'wait'}); } }
+  if(!rows.length) return toast('Those are already on FBM.');
+  _fbmB={rows,req:++_fbmReq,phase:'check'}; fbmBulkDraw(); fbmBulkCheck();
+}
+async function fbmBulkCheck(){
+  const B=_fbmB;
+  for(const r of B.rows){
+    if(B.req!==_fbmReq) return;
+    if(!r.on||r.st!=='wait') continue;
+    r.st='checking'; fbmBulkRow(r);
+    try{ const d=await fbmPost('check',{asin:r.asin,avoid:B.rows.map(x=>x.sku).filter(Boolean)});
+      Object.assign(r,{sku:d.sku,price:d.price,qty:d.qty,hazmat:d.hazmat,msg:d.skuError||(d.refused?'Amazon would refuse this: '+d.refused:!(d.qty>0)?'No free stock':'')}); r.st=d.refused||!(d.qty>0)?'no':'ready'; }
+    catch(e){ r.st='no'; r.msg=e.message; }
+    if(B.req!==_fbmReq) return;
+    fbmBulkRow(r);
+  }
+  if(B.rows.some(r=>r.on&&r.st==='wait')) return fbmBulkCheck();
+  B.phase='ready'; fbmBulkFoot();
+}
+const FBM_BST={wait:['Not picked','#667784'],checking:['Checking…','#1d4f86'],ready:['Ready','#1b6b35'],no:['Can’t list','#b42318'],sending:['Sending…','#1d4f86'],done:['✓ Sent','#1b6b35'],unsure:['Checking with Amazon','#8a5200'],fail:['Not listed','#b42318']};
+function fbmBulkRowHtml(r){
+  const i=_fbmB.rows.indexOf(r), s=FBM_BST[r.st], lock=['sending','done','unsure','no'].includes(r.st)||_fbmSending, dis=lock?' disabled':'', inp='padding:8px;font-size:15px;text-align:center;border:1px solid #b9c6d0;border-radius:8px;box-sizing:border-box;';
+  const f=(l,x)=>'<label style="font-size:12px;font-weight:700;color:#667784;text-align:center">'+l+'<br>'+x+'</label>';
+  return '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><input type="checkbox" aria-label="Include" style="width:22px;height:22px;accent-color:#18794e;flex:none"'+(r.on&&r.st!=='no'?' checked':'')+dis+' onchange="fbmBulkOn('+i+',this.checked)">'
+    +'<div style="flex:1 1 230px;min-width:0"><b>'+esc(r.kind)+'</b> · '+amzLinkSized(r.asin,r.name)+'<div style="font-weight:800;font-size:13px;color:'+(r.st==='wait'&&r.on?'#667784':s[1])+'">'+(r.st==='wait'&&r.on?'Waiting…':s[0])+(r.price?' · '+money(r.price)+' · '+(r.qty||0).toLocaleString()+' available':'')+(r.hazmat?' · <span style="color:#8a5200">hazmat: check your carrier</span>':'')+'</div>'
+    +(r.msg?'<div style="color:#b42318;font-size:13px;overflow-wrap:anywhere">'+esc(r.msg)+'</div>':'')+'</div>'
+    +(r.price&&r.st!=='no'?f('List at most','<input type="number" min="1" inputmode="numeric" placeholder="Match" value="'+esc(r.max)+'" oninput="_fbmB.rows['+i+'].max=this.value"'+dis+' style="'+inp+'width:86px">')+f('Shipping $','<input type="number" min="0" step="0.01" inputmode="decimal" value="'+esc(r.ship)+'" oninput="_fbmB.rows['+i+'].ship=this.value"'+dis+' style="'+inp+'width:86px">')
+      +'<input aria-label="SKU" maxlength="40" value="'+esc(r.sku||'')+'" oninput="_fbmB.rows['+i+'].sku=this.value" spellcheck="false" autocapitalize="characters"'+dis+' style="'+inp+'text-align:left;flex:1 1 100%;font:700 14px monospace">':'')+'</div>';
+}
+function fbmBulkRow(r){ const el=document.getElementById('fbmB'+_fbmB.rows.indexOf(r)); if(el) el.innerHTML=fbmBulkRowHtml(r); fbmBulkFoot(); }
+function fbmBulkDraw(){
+  const B=_fbmB, inp='style="width:86px;padding:8px;font-size:15px;text-align:center;border:1px solid #b9c6d0;border-radius:8px"';
+  fbmBox('<div style="font-weight:850;font-size:19px">🚚 Send several to FBM</div><div class="hint" style="margin:4px 0 12px">Price = your FBA price, template = Migrated Template. Leave “List at most” empty to match On Hand. SKUs can’t be changed after publishing. Nothing is listed until you tap Publish.</div>'
+    +'<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:#f1f6f8;margin-bottom:6px"><b>Fill in all:</b><label>List at most <input id="fbmAllMax" type="number" min="1" placeholder="Match" '+inp+'></label><label>Shipping $ <input id="fbmAllShip" type="number" min="0" step="0.01" '+inp+'></label><button class="mini" onclick="fbmBulkFill()">Fill in</button></div>'
+    +B.rows.map((r,i)=>'<div id="fbmB'+i+'" style="padding:12px 0;border-top:1px solid #e3e9ee">'+fbmBulkRowHtml(r)+'</div>').join('')
+    +'<div id="fbmBFoot" style="position:sticky;bottom:-20px;background:#fff;padding:12px 0;border-top:1px solid #e3e9ee"></div>', true);
+  fbmBulkFoot();
+}
+function fbmBulkFoot(){
+  const el=document.getElementById('fbmBFoot'), B=_fbmB; if(!el) return;
+  const go=B.rows.filter(r=>r.on&&r.st==='ready').length, wait=B.rows.filter(r=>r.on&&(r.st==='wait'||r.st==='checking')).length, sent=B.rows.filter(r=>r.st==='done'||r.st==='unsure').length, bad=B.rows.filter(r=>r.st==='fail').length;
+  el.innerHTML='<div style="display:flex;justify-content:flex-end;gap:10px;align-items:center;flex-wrap:wrap"><span class="hint" style="margin:0;flex:1">'+(_fbmSending?'Sending to Amazon, keep this open…':wait?'Checking with Amazon: '+wait+' to go':B.phase==='sent'?sent+' sent'+(bad?', '+bad+' not listed (see why above)':'')+'. Each shows Live once Amazon has it up.':'')+'</span>'
+    +'<button class="mini" onclick="fbmClose()"'+(_fbmSending?' disabled':'')+'>'+(sent?'Close':'Cancel')+'</button>'+(go||!sent?'<button class="action" onclick="fbmBulkPublish()"'+(!go||wait||_fbmSending?' disabled':'')+'>Publish '+go+' on Amazon</button>':'')+'</div>';
+}
+function fbmBulkOn(i,on){ const B=_fbmB, r=B.rows[i]; r.on=on; if(r.st==='fail'&&on) r.st='ready'; fbmBulkRow(r); if(on&&r.st==='wait'&&B.phase!=='check'){ B.phase='check'; fbmBulkCheck(); } }
+function fbmBulkFill(){ const m=document.getElementById('fbmAllMax').value, s=document.getElementById('fbmAllShip').value; for(const r of _fbmB.rows) if(!['done','unsure','no'].includes(r.st)){ r.max=m; if(s!=='') r.ship=s; fbmBulkRow(r); } }
+async function fbmBulkPublish(){
+  const B=_fbmB, go=B.rows.filter(r=>r.on&&r.st==='ready'); if(_fbmSending||!go.length) return;
+  if(!confirm('Publish '+go.length+' FBM listing'+(go.length===1?'':'s')+' on Amazon now?')) return;
+  _fbmSending=true; B.rows.forEach(fbmBulkRow);
+  try{ for(const r of go){
+    r.st='sending'; r.msg=''; fbmBulkRow(r);
+    try{ const d=await fbmPost('publish',{asin:r.asin,sku:r.sku,price:r.price,maxQty:r.max||null,shipCost:r.ship===''?null:r.ship}); r.st=d.unsure?'unsure':'done'; }
+    catch(e){ r.st='fail'; r.on=false; r.msg=e.message; }
+    fbmBulkRow(r);
+  } } finally { _fbmSending=false; B.phase='sent'; B.rows.forEach(fbmBulkRow); }
+  fbmPickNone(); fbmChanged();
+}
 
 // ---------- What is on FBM ----------
 let _fbmL=null, _fbmBusy='';
@@ -146,7 +216,7 @@ function renderFbmListings(){
     +sortRows('fbmL',R,get).map(r=>'<tr><td style="min-width:230px"><div>'+amzLinkSized(r.asin,r.name||r.asin)+'</div><div class="hint" style="margin:2px 0 0">'+esc(r.asin)+' · '+esc(r.sku)+'</div>'
       +(r.error?'<div style="color:#b42318;font-size:12.5px;font-weight:700;overflow-wrap:anywhere">'+esc(r.error)+'</div>':'')+'</td>'
       +c(fbmStatus(r)+(idle(r)?'<div style="margin-top:4px;color:#8a5200;font-weight:800;font-size:12px">Not selling</div>':''))
-      +c((r.qty==null?'…':r.qty.toLocaleString())+(r.max?'<div class="hint" style="margin:0">most '+r.max+'</div>':''),'font-weight:800')+c(r.free.toLocaleString())
+      +c((r.qty==null?'…':r.qty.toLocaleString())+'<div class="hint" style="margin:0">'+(r.max?'most '+r.max:'matches On Hand')+'</div>','font-weight:800')+c(r.free.toLocaleString())
       +c(r.price==null?'…':money(r.price)+(r.error?'':'<div class="hint" style="margin:0">= FBA</div>'))+c(r.d1)+c(r.d7)+c(r.d30,'font-weight:800')+c(money(r.d30_usd)+(r.unpriced?'<div class="hint" style="margin:0" title="Amazon gave no price for these yet">'+r.unpriced+' not priced</div>':''))+c(ago(r))+c(r.to_ship||'—')
       +c(r.profit==null?'<a href="#" onclick="event.preventDefault();fbmEdit(\''+jsq(r.asin)+'\')">add shipping</a>':(r.profit<0?'−'+money(-r.profit):money(r.profit)),r.profit<0?'color:#b42318;font-weight:800':'')
       +'<td style="white-space:nowrap;text-align:center"><button class="mini" onclick="fbmPause(\''+jsq(r.asin)+'\','+(!r.paused)+')"'+(_fbmBusy?' disabled':'')+'>'+(_fbmBusy===r.asin?'…':r.paused?'Resume':'Pause')+'</button> <button class="mini" onclick="fbmEdit(\''+jsq(r.asin)+'\')">Edit</button> <button class="mini" onclick="fbmRemove(\''+jsq(r.asin)+'\')"'+(_fbmBusy?' disabled':'')+'>Remove</button></td></tr>').join('')+'</tbody></table></div>';
@@ -166,6 +236,6 @@ function fbmPause(asin,on){ fbmDo(asin,'pause',{asin,paused:on},on?'Paused':'Bac
 function fbmRemove(asin){ if(confirm('Remove this FBM listing from Amazon? Your FBA listing stays. Orders already placed still have to ship.')) fbmDo(asin,'remove',{asin},'Removed from FBM'); }
 function fbmEdit(asin){
   const r=_fbmL.listings.find(x=>x.asin===asin); if(!r) return; const inp='style="width:130px;padding:9px;font-size:16px;text-align:center;border:1px solid #b9c6d0;border-radius:8px"';
-  fbmBox('<div style="font-weight:850;font-size:19px">Edit FBM listing</div><div style="margin:4px 0 14px">'+amzLinkSized(r.asin,r.name||r.asin)+'</div><label style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0">List at most (empty = all free)<input id="fbmEMax" type="number" min="1" value="'+(r.max||'')+'" '+inp+'></label><label style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0">What shipping one costs you<input id="fbmEShip" type="number" min="0" step="0.01" value="'+(r.shipCost==null?'':r.shipCost)+'" '+inp+'></label><div class="hint">The price isn’t here on purpose: it always matches FBA.</div><div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px"><button class="mini" onclick="fbmClose()">Cancel</button><button class="action" onclick="fbmSave(\''+jsq(asin)+'\')">Save</button></div>');
+  fbmBox('<div style="font-weight:850;font-size:19px">Edit FBM listing</div><div style="margin:4px 0 14px">'+amzLinkSized(r.asin,r.name||r.asin)+'</div><label style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0">List at most (empty = match On Hand)<input id="fbmEMax" type="number" min="1" value="'+(r.max||'')+'" '+inp+'></label><label style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0">What shipping one costs you<input id="fbmEShip" type="number" min="0" step="0.01" value="'+(r.shipCost==null?'':r.shipCost)+'" '+inp+'></label><div class="hint">The price isn’t here on purpose: it always matches FBA.</div><div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px"><button class="mini" onclick="fbmClose()">Cancel</button><button class="action" onclick="fbmSave(\''+jsq(asin)+'\')">Save</button></div>');
 }
 function fbmSave(asin){ const b={asin,maxQty:document.getElementById('fbmEMax').value||null,shipCost:document.getElementById('fbmEShip').value===''?null:document.getElementById('fbmEShip').value}; fbmClose(); fbmDo(asin,'update',b,'Saved'); }

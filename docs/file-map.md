@@ -12,7 +12,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `autorun.js` | 243 | 3.5k | WEEKLY AUTO-REFRESH — every Sunday 11:59 PM Arizona time. (5 routes) |  |
 | `claims.js` | 228 | 4.2k | REIMBURSEMENTS (Admin → Money → Reimbursements, /api/claims/*, ownerAuth): what Amazon owes for short shipments and refunds with nothing returned, wha (5 routes) |  |
 | `fbm-access.js` | 99 | 1.6k | FBM access check: which Amazon account the app is connected to, whether it may create FBM listings, and the account lock. (3 routes) |  |
-| `fbm-listings.js` | 281 | 5.7k | FBM listings: send a product to FBM, keep its quantity on free stock and its price on the FBA price, pause, remove, and its sales. (7 routes) |  |
+| `fbm-listings.js` | 282 | 5.7k | FBM listings: send a product to FBM, keep its quantity on free stock and its price on the FBA price, pause, remove, and its sales. (7 routes) |  |
 | `fbm-orders.js` | 247 | 4.9k | FBM orders: held when they come in, taken off On Hand once when they ship, released when cancelled. (3 routes) | `routes/fbm-orders.test.js` |
 | `finance.js` | 1371 | 21.4k | FINANCE — one engine behind four screens: Monthly P&L · Product Profit · Cash & Draws · Data Sources (23 routes) |  |
 | `keepa.js` | 265 | 3.4k | keepa.js — Keepa API integration (corrected per official docs) https://keepa.com/api-docs/product-object.html |  |
@@ -73,7 +73,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
-| `index.html` | 10772 | 242.4k |  |  |
+| `index.html` | 10789 | 243k |  |  |
 | `dash2.js` | 1280 | 32.4k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
 | `onhand2.js` | 857 | 20.2k | On Hand — the new look (owner: "premium, polished, production ready"; Classic stays one click away). |  |
 | `theme3.js` | 261 | 3.6k | BOLD look: light / dark, per device (owner 11/13: "there's a light mode and dark mode right"). |  |
@@ -86,7 +86,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
-| `screens/fbm.js` | 171 | 5.6k | FBM (Admin → FBM): what is listed, its sales, pause and remove; the "Send to FBM" window; the Amazon access check and account lock. |  |
+| `screens/fbm.js` | 241 | 7.5k | FBM (Admin → FBM): what is listed, its sales, pause and remove; the "Send to FBM" window; the Amazon access check and account lock. |  |
 | `screens/finance.js` | 1271 | 29.9k | Finance screens (Admin → Money): P&L, Product Profit, Cash & Draws, Data Sources, the weekly auto-refresh card, the missing-cost worklist, fees from A |  |
 | `screens/money.js` | 368 | 10k | Reimbursements and Stuck at Amazon (Admin → Money), and the hazmat storage request. |  |
 | `screens/orders.js` | 884 | 25.9k | Suggested Orders (Cosmoprof), Smart Scout Orders, the Smart Scout screen and its uploads, Item Locations, and the order sheet / CSV (Admin → Planning) |  |

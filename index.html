@@ -10530,8 +10530,25 @@ function fbmLiveChip(p){
 // The card's button. Listing is the owner's (it shows prices): staff are told so.
 function fbmSendBtn(p, cls){
   if(p.is_part) return '';
-  const L=window._fbmLive||{}, rows=listingRows(p), on=rows.length&&rows.every(r=>L[r.asin]);
-  return '<button class="'+cls+'" onclick="event.stopPropagation();fbmOpen(\''+jsq(p.asin)+'\')" title="'+(on?'Already on FBM: see it in Admin → FBM':'List this on Amazon shipped by us, at the FBA price')+'">'+(on?'✓ On FBM':'🚚 Send to FBM')+'</button>';
+  const L=window._fbmLive||{}, rows=listingRows(p), on=rows.filter(r=>L[r.asin]), left=rows.length-on.length, live=on.some(r=>L[r.asin].state==='live');
+  // solid green once live (owner 12/23: "make that box green so it stands out more"); on FBM but not live keeps its status colour
+  const c=on.length?(live?['#18794e','#fff','#18794e']:FBM_LOOK[L[on[0].asin].state]||FBM_LOOK.waiting):null, sel=window._fbmSel&&_fbmSel.has(p.asin);
+  return (left?'<label class="fbmPick" title="Pick this and others, then send them to FBM together" onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;font-size:14px;padding:6px 4px"><input type="checkbox" data-fbmsel="'+esc(p.asin)+'" onchange="fbmPick(\''+jsq(p.asin)+'\',this)"'+(sel?' checked':'')+' style="width:20px;height:20px;accent-color:#18794e;margin:0">Select</label>':'')
+    +'<button class="'+cls+'"'+(c?' style="background:'+c[0]+';color:'+c[1]+';border-color:'+c[2]+'"':'')+' onclick="event.stopPropagation();fbmOpen(\''+jsq(p.asin)+'\')" title="'+(!left?'Already on FBM: see it in Admin → FBM':on.length?'Part of this card is on FBM. Tap to add the rest':'List this on Amazon shipped by us, at the FBA price')+'">'+(!on.length?'🚚 Send to FBM':'✓ On FBM'+(left?' · add more':''))+'</button>';
+}
+// Many at once (owner 12/23: "a check box that lets me do as many as i select at once").
+window._fbmSel=new Set();
+function fbmPick(asin, box){
+  if(!OWNER_PW){ box.checked=false; return toast('Only the owner can list on FBM. Open Admin first, then come back.', true); }
+  if(box.checked) _fbmSel.add(asin); else _fbmSel.delete(asin);
+  fbmBar();
+}
+function fbmPickNone(){ _fbmSel.clear(); document.querySelectorAll('[data-fbmsel]').forEach(b=>{ b.checked=false; }); fbmBar(); }
+function fbmBar(){
+  let b=document.getElementById('fbmBar'); const n=_fbmSel.size;
+  if(!n){ if(b) b.remove(); return; }
+  if(!b){ b=document.createElement('div'); b.id='fbmBar'; b.style.cssText='position:fixed;left:50%;bottom:78px;transform:translateX(-50%);z-index:900;display:flex;gap:12px;align-items:center;background:#0d4450;color:#fff;border-radius:14px;padding:10px 14px;box-shadow:0 8px 28px rgba(0,0,0,.3);font-weight:800;white-space:nowrap'; document.getElementById('onhand').appendChild(b); }
+  b.innerHTML='<span>'+n+' selected</span><button onclick="withScreen(\'fbm\',()=>fbmBulk([..._fbmSel]))" style="border:0;border-radius:10px;padding:10px 16px;font-weight:800;font-size:15px;background:#2fa36b;color:#fff;cursor:pointer">🚚 Send to FBM</button><button onclick="fbmPickNone()" style="border:0;background:transparent;color:#cfe3e8;font-weight:700;font-size:14px;cursor:pointer">Clear</button>';
 }
 function fbmOpen(asin){
   if(!OWNER_PW) return toast('Only the owner can list on FBM. Open Admin first, then come back.', true);

@@ -75,16 +75,16 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
   // Someone else's SKU here, or a listing already on Amazon under it: a PUT would overwrite that one.
   const skuTaken = async (sku, asin) => (await pool.query(`SELECT 1 FROM inv_fbm_listings WHERE UPPER(fbm_sku)=$1 AND asin<>$2
     UNION ALL SELECT 1 FROM inv_products WHERE UPPER(sku)=$1 UNION ALL SELECT 1 FROM inv_sku_map WHERE UPPER(sku)=$1 AND asin IS DISTINCT FROM $2 LIMIT 1`, [sku, asin])).rows.length > 0;
-  async function skuFor(sid, p, parts, typed) {
+  async function skuFor(sid, p, parts, typed, avoid = []) {
     const before = ((await pool.query('SELECT fbm_sku FROM inv_fbm_listings WHERE asin=$1', [p.asin])).rows[0] || {}).fbm_sku;
     let sku = before, error = null;
     if (typed != null && String(typed).trim() !== '') ({ sku, error = null } = L.cleanSku(typed));
-    else if (!sku) for (let n = 1; n < 50; n++) { sku = L.autoSku({ ...p, parts }, n); if (!(await skuTaken(sku, p.asin))) break; }
+    else if (!sku) for (let n = 1; n < 50; n++) { sku = L.autoSku({ ...p, parts }, n); if (!avoid.includes(sku) && !(await skuTaken(sku, p.asin))) break; }
     if (!error && await skuTaken(sku, p.asin)) error = `The SKU ${sku} is already used by another product. Type a different one.`;
     if (!error && sku !== before && (await spapi.getFbmListing(sid, sku)).found) error = `You already have a listing on Amazon with the SKU ${sku}. Type a different one.`;
     return { sku, skuError: error };
   }
-  async function plan(asin, max, typedSku) {
+  async function plan(asin, max, typedSku, avoid) {
     let sid; try { sid = await requireAccount(); } catch (e) { throw say(400, e.message + ' Go to Admin → FBM.'); }
     const p = (await pool.query('SELECT asin, name, COALESCE(NULLIF(variant,\'\'), variant_amz) AS variant, sku, avg_cost::float AS cost, hazmat, COALESCE(is_part,false) AS is_part FROM inv_products WHERE asin=$1', [asin])).rows[0];
     if (!p) throw say(404, 'That product is not in the catalog.');
@@ -99,7 +99,7 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
     if (!t.price) throw say(400, `Can't match the FBA price: ${t.why}.`);
     if (t.asin && t.asin !== asin) throw say(400, `Amazon has the FBA SKU ${p.sku} under ${t.asin}, not ${asin}. Not listed.`);
     if (!t.productType) throw say(400, 'Amazon gave no product type for the FBA listing. Try again later.');
-    const { sku, skuError } = await skuFor(sid, p, w.parts[asin], typedSku), other = (await spapi.findOwnFbm(sid, asin)).filter(x => x.sku !== sku && x.qty > 0);
+    const { sku, skuError } = await skuFor(sid, p, w.parts[asin], typedSku, avoid), other = (await spapi.findOwnFbm(sid, asin)).filter(x => x.sku !== sku && x.qty > 0);
     if (other.length) throw say(400, `You already have an FBM listing of this, SKU ${other[0].sku} with ${other[0].qty} up. Close it in Seller Central first: two would sell the same bottles twice.`);
     return { sid, sku, skuError, p, qty, price: t.price, productType: t.productType, templateId: await templateFor(sid, t.productType),
       parts: w.parts[asin].map(x => ({ ...x, free: w.free[x.asin] || 0 })) };
@@ -109,7 +109,8 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
   const readShip = v => { if (v == null || v === '') return null; const n = Number(v); if (!(n >= 0 && n < 1000)) throw say(400, 'The shipping cost must be a dollar amount.'); return Math.round(n * 100) / 100; };
 
   app.post('/api/fbm/listings/check', ownerAuth, route(b => exclusive(async () => {
-    const x = await plan(String(b.asin || ''), readMax(b.maxQty), b.sku);
+    // avoid: SKUs already given to others in the same batch, not saved yet
+    const x = await plan(String(b.asin || ''), readMax(b.maxQty), b.sku, (Array.isArray(b.avoid) ? b.avoid : []).slice(0, 300).map(String));
     let refused = null;
     if (x.qty > 0 && !x.skuError) try { await spapi.putFbmListing(x.sid, x.sku, { asin: x.p.asin, ...x }, true); } catch (e) { refused = e.message; }
     return { asin: x.p.asin, name: x.p.name, sku: x.sku, skuError: x.skuError, skuMax: L.SKU_MAX, price: x.price, qty: x.qty, parts: x.parts, template: L.TEMPLATE, cost: x.p.cost, referralPct: await referral(x.p.asin), hazmat: x.p.hazmat === true, pausedAll: await pausedAll(), refused };
