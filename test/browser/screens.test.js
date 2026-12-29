@@ -49,3 +49,21 @@ test('a scan in Receiving finds the product and saving moves stock once', { skip
   assert.strictEqual(await onhand(), before + 7);
   await cx.close();
 });
+
+// Owner 12/29: "we may have zero on the shelf but 1000 at amazon".
+for (const size of ['desktop', 'phone']) test(`Needs attention shows stock here and at Amazon (${size})`, { skip }, async () => {
+  const { cx, pg, errs, tab } = await open(size);
+  await tab('admin'); await pg.fill('#adminPw', 'owner-pw'); await pg.press('#adminPw', 'Enter');
+  await pg.waitForSelector('#d2natabs [data-naview="top"]'); await pg.click('[data-naview="top"]');
+  const cell = (asin, l) => pg.locator(`[data-na="${asin}"] td[data-l="${l}"]`).evaluate(e => parseInt(e.firstChild.textContent, 10));
+  // the same numbers the page's product list holds, singles and duos apart
+  const want = await pg.evaluate(a => { const p = products.find(x => x.asin === a); return [Math.max(p.fba_onhand, p.fba_fulfillable), p.fba_inbound, p.prepped_single]; }, P.duo);
+  assert.deepStrictEqual([await cell(P.duo, 'At Amazon'), await cell(P.duo, 'On the way'), await cell(P.duo, 'Prepped')], want);
+  assert.ok(await cell(P.duo, 'On hand') > 0, 'a duo shows how many its bottles build, not 0');
+  const k = await pg.evaluate(() => { const f = o => Dash2.stockNeed(Object.assign({ sold: 300, avg: null, free: 0, pend: 0, prep: 0, way: 0, at: 0 }, o)).k;
+    return [f({ at: 1000 }), f({ at: 300 }), f({}), f({ prep: 400 }), f({ free: 400 }), f({ at: 1000, free: 400 }), f({ sold: 0 }), f({ sold: 0, avg: 30 })]; });
+  assert.deepStrictEqual(k, ['shelf', 'soon', 'both', 'ship', 'prep', 'ok', 'none', 'both']);
+  assert.ok(await pg.evaluate(() => document.getElementById('d2-alerts').scrollWidth <= document.getElementById('d2-alerts').clientWidth + 1), 'the table runs off the card');
+  assert.deepStrictEqual(errs, []);
+  await cx.close();
+});

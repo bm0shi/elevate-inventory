@@ -117,6 +117,20 @@
   .d2-row:first-child{border-top:0}
   .d2-row a,.d2-ev a,.d2-top a{color:${C.ink}!important;text-decoration:none!important;border-bottom:0!important;font-weight:650}.d2-row a:hover{color:${C.brand};text-decoration:underline}
   .d2-row .n{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .d2-na{width:100%;border-collapse:collapse;table-layout:fixed;font-size:16px}
+  .d2 table.d2-na th{background:#f8fafb!important;font-size:12px;letter-spacing:.4px;text-transform:uppercase;color:${C.muted};font-weight:800;padding:9px 6px;text-align:center;border-bottom:1px solid #e9eef2;cursor:pointer;user-select:none}
+  .d2 table.d2-na th:first-child,.d2-na td:first-child{text-align:left}
+  .d2 table.d2-na th.on{color:${C.brand}}
+  .d2-na td{padding:10px 6px;border-bottom:1px solid #f1f4f6;text-align:center;font-variant-numeric:tabular-nums;vertical-align:middle;font-weight:700}
+  .d2-na td.amz{background:#f3f7fb;font-weight:850}
+  .d2-na td.zero{color:#b42d2d}
+  .d2-na td a{color:${C.ink}!important;text-decoration:none!important;border-bottom:0!important;font-weight:650}
+  .d2-na td small{display:block;font-size:12px;font-weight:600;color:${C.muted}}
+  .d2-na .d2-badge{white-space:nowrap}
+  .d2-nabtn{all:unset;cursor:pointer;font-size:14px;font-weight:750;color:${C.brand};background:#eef3f6;border-radius:999px;padding:8px 14px}
+  .d2-nabtn.on{background:${C.brand};color:#fff}
+  .d2-nabtn:focus-visible,.d2 table.d2-na th:focus-visible{outline:2px solid ${C.brand};outline-offset:2px}
+  @media (max-width:900px){#d2-alerts .d2-ch{flex-wrap:wrap}#d2natabs{width:100%}.d2-na,.d2-na tbody{display:block}.d2-na thead{display:none}.d2-na tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:12px 0;border-bottom:1px solid #e9eef2}.d2-na td{border:0;padding:6px 4px;border-radius:8px}.d2-na td:first-child,.d2-na td.st{grid-column:1/-1;text-align:left}.d2-na td[data-l]::before{content:attr(data-l);display:block;font-size:11.5px;font-weight:700;color:${C.muted}}}
   .d2-tl{position:relative;padding-left:18px}
   .d2-tl::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:2px;background:#eef2f5;border-radius:2px}
   .d2-ev{position:relative;padding:7px 0;font-size:15px;display:flex;justify-content:space-between;gap:10px}
@@ -492,8 +506,8 @@
       '<section id="d2-ops" class="d2-card s8" style="--d:400ms"><div class="d2-ch"><div><h3>Warehouse flow</h3><div class="d2-sub">Units received, prepped and shipped per day · last 30 days</div></div><div class="d2-keys" id="d2flowkeys"></div></div><div class="d2-chart" id="d2flow">' + skChart(230) + '</div></section>' +
       '<section class="d2-card s4" style="--d:440ms"><div class="d2-ch"><div><h3>Amazon deposits</h3><div class="d2-sub">Last settlements paid out</div></div><div class="d2-meta" id="d2depmeta"></div></div><div class="d2-chart" id="d2dep">' + skChart(230) + '</div></section>' +
       // alerts
-      '<section id="d2-alerts" class="d2-card s6" style="--d:480ms"><div class="d2-ch"><div><h3>Needs attention</h3><div class="d2-sub">Low stock on the shelf and top sellers running thin</div></div></div><div id="d2alerts">' + [0, 1, 2, 3, 4].map(() => sk(14, '100%', 14)).join('') + '</div></section>' +
-      '<section class="d2-card s6" style="--d:520ms"><div class="d2-ch"><div><h3>Recent activity</h3><div class="d2-sub" id="d2actsub">What moved in the warehouse</div></div></div><div id="d2act">' + [0, 1, 2, 3, 4].map(() => sk(14, '100%', 14)).join('') + '</div></section>' +
+      '<section id="d2-alerts" class="d2-card s12" style="--d:480ms"><div class="d2-ch"><div><h3>Needs attention</h3><div class="d2-sub" id="d2nasub">Stock here and at Amazon, best sellers first</div></div><div id="d2natabs" style="display:flex;gap:8px;flex-wrap:wrap"></div></div><div id="d2alerts">' + [0, 1, 2, 3, 4].map(() => sk(14, '100%', 14)).join('') + '</div></section>' +
+      '<section class="d2-card s12" style="--d:520ms"><div class="d2-ch"><div><h3>Recent activity</h3><div class="d2-sub" id="d2actsub">What moved in the warehouse</div></div></div><div id="d2act">' + [0, 1, 2, 3, 4].map(() => sk(14, '100%', 14)).join('') + '</div></section>' +
       '</main></div>';
   }
 
@@ -596,15 +610,92 @@
   const asinCopy = asin => asin ? ' <span data-asin="' + E(asin) + '" onclick="event.stopPropagation();copyAsin(this)" title="Click to copy the ASIN" style="cursor:pointer;font-family:monospace;font-size:11.5px;color:#2563a8;font-weight:700;border:1px dashed #b8c7da;border-radius:4px;padding:0 4px;white-space:nowrap;vertical-align:1px">' + E(asin) + ' ⧉</span>' : '';
   const sized = (asin, name) => (asin && typeof amzLinkSized === 'function') ? amzLinkSized(asin, name) : E(shortName(name || asin));
   function shortName(s) { s = String(s || '').trim(); if (!s) return 'Unnamed product'; const c = s.split(',')[0].trim(); return c.length >= 12 ? c : s; }
-  function paintAlerts(d) {
+  // NEEDS ATTENTION (owner 12/29: "we may have zero on the shelf but 1000 at
+  // amazon. i need to know that number to make a decision … whats the top 25
+  // sellers and if its low on hand and low at amazon"). It used to list shelf
+  // counts alone, and a duo always read "0 left" (duos aren't shelved as duos).
+  // Rows are Order Watch's own (owRows), so the counts match that screen: a
+  // duo's On hand is how many its bottles build. Display only.
+  const NA_LOW = 21, NA_SOON = 45, NA_SHOW = 12;   // Order Watch's red and amber lines, in days
+  // Pace: our own units sold in 30 days; with none (it may be sold out), the
+  // 3P average. "Low at Amazon" leaves out what's prepped: it can't sell yet.
+  function stockNeed(r) {
+    const mo = r.sold > 0 ? r.sold : (r.avg > 0 ? r.avg : 0);
+    if (!mo) return { k: 'none', rank: 5, cover: null, attn: false, label: 'No sales', tone: 'mute' };
+    const days = u => u / (mo / 30), sent = r.at + r.way, here = (r.free || 0) + r.pend + r.prep;
+    const o = { cover: days(sent + r.prep) };
+    const as = (k, rank, attn, label, tone) => Object.assign(o, { k, rank, attn, label, tone });
+    if (days(sent) < NA_LOW) {
+      if (days(sent + here) < NA_LOW) return as('both', 0, true, 'Low here and at Amazon', 'bad');
+      if (days(sent + r.prep) >= NA_LOW) return as('ship', 1, true, 'Low at Amazon: ship prepped', 'warn');
+      return as('prep', 2, true, 'Low at Amazon: prep more', 'warn');
+    }
+    if (days(here) < NA_LOW) return days(sent) < NA_SOON ? as('soon', 3, true, 'Low here, Amazon under 45d', 'warn') : as('shelf', 4, false, 'Low here, Amazon OK', 'ok');
+    return as('ok', 5, false, 'Good', 'ok');
+  }
+  function needRows() {
+    const by = new Map((products || []).map(p => [p.asin, p])), stopped = window._stopped || {};
+    return owRows().map(r => {
+      const p = by.get(r.asin) || {};
+      const x = Object.assign({}, r, { pend: (r.duo ? p.pending_as_duo : p.pending_single) || 0, stopped: !!stopped[r.asin] });
+      return Object.assign(x, { need: stockNeed(x) });
+    });
+  }
+  // The counts Order Watch reads. A failed load says so: zeros here would read
+  // as "sold out everywhere".
+  async function loadNeed(mine) {
+    try {
+      const wants = [api('/api/our-sold30?to=today').then(d => { if (d && d.ok) window._soldNow = d; }).catch(() => {})];
+      if (typeof ssAvg !== 'undefined' && !ssAvg && typeof loadSsAvg === 'function') wants.push(loadSsAvg());
+      await Promise.all(wants);
+      if (state !== mine) return;
+      if (!(products || []).length) throw new Error('the product list didn’t load');
+      if (!window._soldNow) throw new Error('sales didn’t load');
+      if (!products.some(p => p.fba_as_of)) throw new Error('no Amazon stock count has been pulled yet');
+      state.need = needRows(); paintNeed();
+    } catch (e) { if (state === mine) paintNeed(e.message || String(e)); }
+  }
+  function paintNeed(err) {
     const box = document.getElementById('d2alerts'); if (!box) return;
-    const low = (d && d.lowList) || [], under = (d && d.underStocked) || [];
-    if (!low.length && !under.length) { box.innerHTML = empty('bell', 'All clear', 'No product is running low and no top seller is under-stocked. Nice.', null); return; }
-    const link = (a, n) => sized(a, n || a);
-    const badge = (bg, fg, t) => '<span class="d2-badge" style="background:' + bg + ';color:' + fg + '">' + t + '</span>';
-    box.innerHTML = '<div class="d2-rows">' +
-      under.slice(0, 5).map(x => '<div class="d2-row"><div style="min-width:0">' + link(x.asin, x.name) + '<div class="d2-sub">Top seller · ' + n0(x.sold) + ' sold' + (x.revenue ? ' · ' + money(x.revenue) : '') + '</div></div>' + badge(x.onhand <= 20 ? '#fdecec' : '#fff5e0', x.onhand <= 20 ? '#b42d2d' : '#a86b00', svg('alert', ' style="width:12px;height:12px"') + ' ' + n0(x.onhand) + ' left') + '</div>').join('') +
-      low.filter(x => !under.some(u => u.asin === x.asin)).slice(0, 6).map(x => '<div class="d2-row"><div style="min-width:0">' + link(x.asin, x.name) + '<div class="d2-sub">Low on the shelf</div></div>' + badge('#fff5e0', '#a86b00', svg('alert', ' style="width:12px;height:12px"') + ' ' + n0(x.onhand) + ' left') + '</div>').join('') + '</div>';
+    const tabs = document.getElementById('d2natabs'), sub = document.getElementById('d2nasub');
+    if (err || !state.need) { if (tabs) tabs.innerHTML = ''; box.innerHTML = empty('alert', 'Stock counts didn’t load', 'Reason: ' + (err || 'no data') + '. Press Refresh to try again.', null); return; }
+    const attn = state.need.filter(r => r.need.attn && !r.stopped && !(r.amazonOnly && !(r.sold > 0)));
+    const top = state.need.filter(r => r.sold > 0).sort((a, b) => b.sold - a.sold).slice(0, 25);
+    top.forEach((r, i) => { r.pos = i + 1; });
+    const view = store.get('d2NaView') === 'top' ? 'top' : 'attn', topLow = top.filter(r => r.need.attn).length;
+    tabs.innerHTML = [['attn', 'Needs attention (' + attn.length + ')'], ['top', 'Top 25 sellers' + (topLow ? ' · ' + topLow + ' low' : '')]].map(t => '<button class="d2-nabtn' + (view === t[0] ? ' on' : '') + '" aria-pressed="' + (view === t[0]) + '" data-naview="' + t[0] + '">' + t[1] + '</button>').join('');
+    const asOf = (products.find(p => p.fba_as_of) || {}).fba_as_of, age = typeof ageText === 'function' ? ageText(asOf) : null;
+    sub.textContent = 'Days left = prepped + on the way + at Amazon, at our 30-day sales pace' + (age ? ' · Amazon counts from ' + age : '');
+    const st = state.naSort || (state.naSort = { col: 'sold', dir: -1 });
+    const get = { name: r => String(r.name || r.asin).toLowerCase(), sold: r => r.sold, free: r => r.free, prep: r => r.prep, way: r => r.way, at: r => r.at, cover: r => r.need.cover, need: r => r.need.rank }[st.col];
+    const list = (view === 'top' ? top : attn).slice().sort((a, b) => { const x = get(a), y = get(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (typeof x === 'string' ? x.localeCompare(y) : x - y) * st.dir || (b.sold || 0) - (a.sold || 0); });
+    if (!list.length) { box.innerHTML = view === 'top' ? empty('chart', 'No sales yet', 'Your 25 best sellers show here once 30 days of sales are saved.', null) : empty('bell', 'All clear', 'Everything that sells has at least three weeks of stock at Amazon and enough here behind it.', null); return; }
+    const shown = view === 'top' || state.naAll ? list : list.slice(0, NA_SHOW);
+    const TONE = { bad: ['#fdecec', '#b42d2d'], warn: ['#fff5e0', '#a86b00'], ok: ['#e9f7ec', '#0b7a0b'], mute: ['#eef3f6', C.muted] };
+    const badge = (t, txt) => '<span class="d2-badge" style="background:' + TONE[t][0] + ';color:' + TONE[t][1] + '">' + E(txt) + '</span>';
+    const th = (c, l) => { const on = st.col === c; return '<th scope="col" tabindex="0" data-nasort="' + c + '" class="' + (on ? 'on' : '') + '" aria-sort="' + (on ? (st.dir < 0 ? 'descending' : 'ascending') : 'none') + '">' + l + (on ? (st.dir < 0 ? ' ▼' : ' ▲') : '') + '</th>'; };
+    const num = (l, v, cls, more) => '<td data-l="' + l + '" class="' + (cls || '') + (v === 0 && (l === 'On hand' || l === 'At Amazon') ? ' zero' : '') + '">' + (v == null ? '—' : n0(v)) + (more || '') + '</td>';
+    const kind = r => r.pack ? 'Pack of ' + r.pack : r.duo ? 'Duo' : 'Single';
+    box.innerHTML = '<table class="d2-na"><colgroup><col style="width:32%"><col><col><col><col><col><col><col style="width:20%"></colgroup><thead><tr>' +
+      th('name', 'Product') + th('sold', 'Sold 30d') + th('free', 'On hand') + th('prep', 'Prepped') + th('way', 'On the way') + th('at', 'At Amazon') + th('cover', 'Days left') + th('need', 'Status') + '</tr></thead><tbody>' +
+      shown.map(r => { const c = r.need.cover;
+        return '<tr data-na="' + E(r.asin) + '"><td>' + (view === 'top' ? '<b style="color:' + C.muted + '">' + r.pos + '.</b> ' : '') + sized(r.asin, r.name) + '<small>' + kind(r) + (r.stopped ? ' · Amazon stopped this listing' : '') + '</small></td>' +
+          num('Sold 30d', r.sold || 0, 'sold') +
+          num('On hand', r.free, '', r.duo ? '<small>can build</small>' : '') +
+          num('Prepped', r.prep, '', r.pend ? '<small>+' + n0(r.pend) + ' to prep</small>' : '') +
+          num('On the way', r.way, 'way') + num('At Amazon', r.at, 'amz') +
+          '<td data-l="Days left">' + (c == null ? '—' : c > 365 ? '365+' : badge(c < NA_LOW ? 'bad' : c < NA_SOON ? 'warn' : 'ok', Math.floor(c) + 'd')) + (c != null && !(r.sold > 0) ? '<small>at the 3P pace</small>' : '') + '</td>' +
+          '<td class="st">' + badge(r.need.tone, r.need.label) + '</td></tr>'; }).join('') + '</tbody></table>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">' + (view === 'attn' && list.length > NA_SHOW ? '<button class="d2-btn ghost" data-naall="1">' + (state.naAll ? 'Show fewer' : 'Show all ' + list.length) + '</button>' : '') +
+      '<button class="d2-btn ghost" data-go="orderwatch">Open Order Watch</button></div>';
+  }
+  function needClick(t) {
+    const v = t.closest('[data-naview]'), h = t.closest('[data-nasort]');
+    if (v) store.set('d2NaView', v.dataset.naview);
+    else if (h) { const c = h.dataset.nasort, st = state.naSort; if (st.col === c) st.dir = -st.dir; else state.naSort = { col: c, dir: c === 'name' || c === 'need' || c === 'cover' ? 1 : -1 }; }
+    else if (t.closest('[data-naall]')) state.naAll = !state.naAll;
+    else return false;
+    paintNeed(); return true;
   }
   function paintActivity(d) {
     const box = document.getElementById('d2act'); if (!box) return;
@@ -1202,6 +1293,7 @@
 
   function wire(root) {
     root.addEventListener('click', e => {
+      if (needClick(e.target)) return;
       const t = e.target.closest('[data-goto]'); if (t && !e.target.closest('a')) { goTo(t.dataset.goto); return; }
       const ac = e.target.closest('[data-addcost]');
       if (ac) { e.stopPropagation(); addTopCost(ac.dataset.addcost); return; }
@@ -1234,7 +1326,7 @@
       else if (b.dataset.act === 'cost-retry') { window._stockCosts = null; window.Dash2.repaintStock(); }
       else if (b.dataset.go && typeof showSubTab === 'function') showSubTab(b.dataset.go);
     });
-    root.addEventListener('keydown', e => { const t = e.target.closest && e.target.closest('[data-goto]'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); goTo(t.dataset.goto); } });
+    root.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-nasort]')) { e.preventDefault(); needClick(e.target); return; } const t = e.target.closest && e.target.closest('[data-goto]'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); goTo(t.dataset.goto); } });
     // scroll-spy: highlight the section in view
     if ('IntersectionObserver' in window) {
       const io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { const id = en.target.id.replace('d2-', ''); root.querySelectorAll('.d2-nav button').forEach(x => x.classList.toggle('on', x.dataset.sec === id)); } }), { rootMargin: '-30% 0px -60% 0px' });
@@ -1263,15 +1355,16 @@
     const stamp = () => { const u = document.getElementById('d2upd'); if (u) u.textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
     // An error reply ({ok:false,error}) must read as "didn't load", not as zeros.
     const ok = d => { if (!d || d.ok === false || d.error) throw new Error((d && d.error) || 'no data'); return d; };
-    inventory().then(paintInventory).catch(() => paintInventory(null));
-    api('/api/dashboard').then(ok).then(d => { paintTiles(d); paintAlerts(d); paintActivity(d); stamp(); }).catch(() => { paintTiles(null); paintAlerts(null); paintActivity(null); });
+    const mine = state;
+    inventory().then(paintInventory).catch(() => paintInventory(null)).then(() => loadNeed(mine));   // after it: inventory() refreshes the product list
+    api('/api/dashboard').then(ok).then(d => { paintTiles(d); paintActivity(d); stamp(); }).catch(() => { paintTiles(null); paintActivity(null); });
     ownerApi('/api/dash2').then(ok).then(x => { if (x && x.fbaDaily && x.fbaDaily.length > 1) state.spark = x.fbaDaily.map(r => r.onhand + r.inbound); paintSales(x); paintFbaTrend(x); paintTop(x); paintWeekly(x); paintFlow(x); paintDeposits(x); })
       .catch(() => { paintSales(null); paintFbaTrend(null); paintTop(null); paintWeekly(null); paintFlow(null); paintDeposits(null); });
     ownerApi('/api/finance/pnl?months=6').then(ok).then(paintPnl).catch(() => paintPnl(null));
   }
 
   window.Dash2 = {
-    render,
+    render, stockNeed,
     // a cost typed in the "no cost yet" list: redraw the value card with it
     repaintStock() { inventory().then(paintInventory).catch(() => {}); },
     isOn() { return store.get('dashView') !== 'classic'; },
