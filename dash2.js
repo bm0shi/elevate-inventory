@@ -127,7 +127,8 @@
   .d2-na td a{color:${C.ink}!important;text-decoration:none!important;border-bottom:0!important;font-weight:650}
   .d2-na td small{display:block;font-size:12px;font-weight:600;color:${C.muted}}
   .d2-na .d2-badge{white-space:nowrap}
-  .d2-nabtn{all:unset;cursor:pointer;font-size:14px;font-weight:750;color:${C.brand};background:#eef3f6;border-radius:999px;padding:8px 14px}
+  #d2natabs{flex:0 0 auto}
+  .d2-nabtn{all:unset;white-space:nowrap;cursor:pointer;font-size:14px;font-weight:750;color:${C.brand};background:#eef3f6;border-radius:999px;padding:8px 14px}
   .d2-nabtn.on{background:${C.brand};color:#fff}
   .d2-nabtn:focus-visible,.d2 table.d2-na th:focus-visible{outline:2px solid ${C.brand};outline-offset:2px}
   @media (max-width:900px){#d2-alerts .d2-ch{flex-wrap:wrap}#d2natabs{width:100%}.d2-na,.d2-na tbody{display:block}.d2-na thead{display:none}.d2-na tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:12px 0;border-bottom:1px solid #e9eef2}.d2-na td{border:0;padding:6px 4px;border-radius:8px}.d2-na td:first-child,.d2-na td.st{grid-column:1/-1;text-align:left}.d2-na td[data-l]::before{content:attr(data-l);display:block;font-size:11.5px;font-weight:700;color:${C.muted}}}
@@ -652,45 +653,111 @@
       if (!(products || []).length) throw new Error('the product list didn’t load');
       if (!window._soldNow) throw new Error('sales didn’t load');
       if (!products.some(p => p.fba_as_of)) throw new Error('no Amazon stock count has been pulled yet');
-      state.need = needRows(); paintNeed();
+      state.need = needRows(); loadNeedProfit(mine); paintNeed();
     } catch (e) { if (state === mine) paintNeed(e.message || String(e)); }
+  }
+  // Net per listing over the very days "Sold 30d" counts: sales − Amazon's fees
+  // − what the item cost us, nothing else (owner 12/29: "i dont need payroll or
+  // overhead. just literally for the item its cog - net after amazon fees").
+  // Sales, fees and cost are the Top 50's own (lib/top-profit.js); the Top 50
+  // also takes off supplies, labor and freight, so its profit reads lower.
+  // state.np: null while loading, { error } when it failed, else the reply.
+  function loadNeedProfit(mine) {
+    const to = window._soldNow.endDay, from = to && new Date(Date.parse(to + 'T00:00:00Z') - 29 * 864e5).toISOString().slice(0, 10);
+    mine.np = null;
+    mine.npReady = (to ? ownerApi('/api/finance/top-sellers?limit=500&from=' + from + '&to=' + to) : Promise.reject(new Error('no sales dates')))
+      .then(r => { if (!r || !r.ok) throw new Error((r && r.error) || 'no reply'); 
+        const items = r.items.map(i => { const b = i.breakdown, ok = i.profit != null && b && b.amazon != null && b.product != null, net = ok ? i.sales + (b.amazon - b.product) * i.units : null;
+          return Object.assign({}, i, { profit: net, profitPerUnit: ok && i.units ? net / i.units : null }); });
+        r.by = new Map(items.map(i => [i.asin, i])); r.netSum = items.reduce((t, i) => t + (i.profit || 0), 0); mine.np = r; })
+      .catch(e => { mine.np = { error: e.message || String(e) }; })
+      .then(() => { if (state === mine) paintNeed(); });
+  }
+  const npOf = r => (state.np && state.np.by && state.np.by.get(r.asin)) || null;
+  const usd0 = v => (v < 0 ? '−$' : '$') + n0(Math.abs(Math.round(v)));
+  const usd2 = v => (v < 0 ? '−$' : '$') + Math.abs(v).toFixed(2);
+  // The rows a view shows, in the order picked: the card and the PDF share it.
+  function needList() {
+    const attn = state.need.filter(r => r.need.attn && !r.stopped && !(r.amazonOnly && !(r.sold > 0)));
+    const top = state.need.filter(r => r.sold > 0).sort((a, b) => b.sold - a.sold).slice(0, 25);
+    top.forEach((r, i) => { r.pos = i + 1; });
+    const view = store.get('d2NaView') === 'top' ? 'top' : 'attn';
+    const st = state.naSort || (state.naSort = { col: 'sold', dir: -1 });
+    const get = { name: r => String(r.name || r.asin).toLowerCase(), sold: r => r.sold, profit: r => { const x = npOf(r); return x ? x.profit : null; }, free: r => r.free, prep: r => r.prep, way: r => r.way, at: r => r.at, cover: r => r.need.cover, need: r => r.need.rank }[st.col];
+    const list = (view === 'top' ? top : attn).slice().sort((a, b) => { const x = get(a), y = get(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (typeof x === 'string' ? x.localeCompare(y) : x - y) * st.dir || (b.sold || 0) - (a.sold || 0); });
+    return { attn, top, view, st, list };
+  }
+  const naAge = () => { const p = products.find(p => p.fba_as_of); return p && typeof ageText === 'function' ? ageText(p.fba_as_of) : null; };
+  const kind = r => r.pack ? 'Pack of ' + r.pack : r.duo ? 'Duo' : 'Single';
+  // PRINT / PDF (owner 12/29: "give me an option to print this as pdf and also
+  // include our net profit after amazon fees using our real data"): every row
+  // of the view showing, not just the first 12. The browser's own print window
+  // saves the PDF. The window opens on the click (a later one is blocked as a
+  // pop-up) and fills in once the profit is in.
+  async function printNeed() {
+    const w = window.open('', '_blank');
+    if (!w) { if (typeof toast === 'function') toast('Allow pop-ups to print', true); return; }
+    w.document.write('<!doctype html><meta charset="utf-8"><title>Preparing…</title><body style="font-family:Arial,sans-serif;margin:24px">Preparing the report…</body>'); w.document.close();
+    await state.npReady;
+    if (w.closed) return;
+    const { view, list } = needList(), np = state.np && state.np.by ? state.np : null, age = naAge();
+    const priced = list.map(npOf).filter(x => x && x.profit != null), miss = list.filter(r => { const x = npOf(r); return x && x.profit == null; }).length;
+    const cog = x => x.breakdown && x.breakdown.product != null ? -x.breakdown.product * x.units : null, fee = x => x.breakdown && x.breakdown.amazon != null ? x.breakdown.amazon * x.units : null;
+    const sum = f => priced.reduce((t, x) => t + (f(x) || 0), 0);
+    const title = view === 'top' ? 'Top 25 sellers: stock and net profit' : 'Needs attention: stock and net profit';
+    const td = (v, st) => '<td' + (st ? ' style="' + st + '"' : '') + '>' + v + '</td>', n = v => v == null ? '—' : n0(v);
+    const TONE = { bad: '#b42d2d', warn: '#8a5700', ok: '#0b7a0b', mute: '#5a6472' };
+    const day = new Date().toISOString().slice(0, 10);
+    w.document.open();
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Elevate ' + (view === 'top' ? 'top 25 sellers' : 'needs attention') + ' ' + day + '</title><style>@page{size:letter landscape;margin:.4in}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,sans-serif;font-size:11px;color:#111;margin:18px}h1{font-size:19px;margin:0 0 3px}p{margin:0 0 10px;color:#444}.big{font-size:14px;color:#111;font-weight:700}table{width:100%;border-collapse:collapse}th{background:#0d4450;color:#fff;font-size:10px;padding:6px 4px}td{padding:5px 4px;border-bottom:1px solid #d9e0e5;text-align:center;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}td.a{background:#eef4fa;font-weight:700}tr{break-inside:avoid}a{color:#111!important;text-decoration:none!important;border:0!important;font-weight:700}small{display:block;color:#555;font-size:9.5px}tfoot{display:table-row-group}tfoot td{font-weight:700;background:#f3f6f8;border-top:2px solid #0d4450}@media print{body{margin:0}}</style></head><body><h1>' + title + '</h1>'
+      + '<p>' + E(new Date().toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' })) + ' · ' + list.length + ' product' + (list.length === 1 ? '' : 's') + (np ? ' · Sales ' + E(dShort(np.from)) + ' – ' + E(dShort(np.to)) : '') + (age ? ' · Amazon stock counts from ' + E(age) : '') + '</p>'
+      + (np ? '<p class="big">Net profit, these products: ' + usd0(sum(x => x.profit)) + ' &nbsp;·&nbsp; All products sold: ' + usd0(np.netSum) + '</p>' : '<p class="big" style="color:#b42d2d">Net profit didn’t load' + E(state.np && state.np.error ? ': ' + state.np.error : '') + '</p>')
+      + '<table><thead><tr>' + ['Product', 'Sold 30d', 'Sales', 'Amazon fees', 'Item cost', 'Net profit', 'Profit each', 'On hand', 'Prepped', 'On the way', 'At Amazon', 'Days left', 'Status'].map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>'
+      + list.map(r => { const x = npOf(r), c = r.need.cover, ok = x && x.profit != null;
+        return '<tr><td>' + (view === 'top' ? r.pos + '. ' : '') + sized(r.asin, r.name) + '<small>' + kind(r) + ' · ' + E(r.asin) + (r.stopped ? ' · Amazon stopped this listing' : '') + '</small></td>' + td(n0(r.sold || 0)) + td(x ? usd0(x.sales) : '—') + td(ok ? usd0(fee(x)) : '—') + td(ok ? usd0(cog(x)) : '—')
+          + td(ok ? (x.profitBasis === 'store' ? '≈' : '') + usd0(x.profit) : x ? (x.profitMissing === 'product cost' ? 'no cost yet' : 'no fees yet') : '—', 'font-weight:700' + (ok ? ';color:' + (x.profit < 0 ? '#b42d2d' : '#0b7a0b') : '')) + td(ok ? usd2(x.profitPerUnit) : '—')
+          + td(n(r.free) + (r.duo ? '<small>can build</small>' : '')) + td(n(r.prep) + (r.pend ? '<small>+' + n0(r.pend) + ' to prep</small>' : '')) + td(n(r.way)) + '<td class="a">' + n(r.at) + '</td>'
+          + td(c == null ? '—' : c > 365 ? '365+' : Math.floor(c) + 'd', 'font-weight:700') + td(E(r.need.label), 'font-weight:700;color:' + TONE[r.need.tone]) + '</tr>'; }).join('')
+      + '</tbody>' + (np ? '<tfoot><tr><td>Total</td>' + td(n0(sum(x => x.units))) + td(usd0(sum(x => x.sales))) + td(usd0(sum(fee))) + td(usd0(sum(cog))) + td(usd0(sum(x => x.profit))) + '<td colspan="7" style="text-align:left;font-weight:400">' + (miss ? miss + ' product' + (miss === 1 ? '' : 's') + ' with no cost or fees on file ' + (miss === 1 ? 'is' : 'are') + ' left out of the totals' : '') + '</td></tr></tfoot>' : '') + '</table>'
+      + '<p style="margin-top:10px;font-size:10px">Net profit = sales − Amazon’s fees, refunds and promotions − item cost (our average price paid). Labor, supplies, freight, royalty and overhead are not taken out. Fees come from our own Amazon settlements; sales not settled yet use each listing’s recent rates (≈ = store average). Days left = (prepped + on the way + at Amazon) ÷ our 30-day pace.</p></body></html>');
+    w.document.close(); w.focus(); setTimeout(() => { if (!w.closed) w.print(); }, 250);
   }
   function paintNeed(err) {
     const box = document.getElementById('d2alerts'); if (!box) return;
     const tabs = document.getElementById('d2natabs'), sub = document.getElementById('d2nasub');
     if (err || !state.need) { if (tabs) tabs.innerHTML = ''; box.innerHTML = empty('alert', 'Stock counts didn’t load', 'Reason: ' + (err || 'no data') + '. Press Refresh to try again.', null); return; }
-    const attn = state.need.filter(r => r.need.attn && !r.stopped && !(r.amazonOnly && !(r.sold > 0)));
-    const top = state.need.filter(r => r.sold > 0).sort((a, b) => b.sold - a.sold).slice(0, 25);
-    top.forEach((r, i) => { r.pos = i + 1; });
-    const view = store.get('d2NaView') === 'top' ? 'top' : 'attn', topLow = top.filter(r => r.need.attn).length;
+    const { attn, top, view, st, list } = needList(), topLow = top.filter(r => r.need.attn).length;
     tabs.innerHTML = [['attn', 'Needs attention (' + attn.length + ')'], ['top', 'Top 25 sellers' + (topLow ? ' · ' + topLow + ' low' : '')]].map(t => '<button class="d2-nabtn' + (view === t[0] ? ' on' : '') + '" aria-pressed="' + (view === t[0]) + '" data-naview="' + t[0] + '">' + t[1] + '</button>').join('');
-    const asOf = (products.find(p => p.fba_as_of) || {}).fba_as_of, age = typeof ageText === 'function' ? ageText(asOf) : null;
-    sub.textContent = 'Days left = prepped + on the way + at Amazon, at our 30-day sales pace' + (age ? ' · Amazon counts from ' + age : '');
-    const st = state.naSort || (state.naSort = { col: 'sold', dir: -1 });
-    const get = { name: r => String(r.name || r.asin).toLowerCase(), sold: r => r.sold, free: r => r.free, prep: r => r.prep, way: r => r.way, at: r => r.at, cover: r => r.need.cover, need: r => r.need.rank }[st.col];
-    const list = (view === 'top' ? top : attn).slice().sort((a, b) => { const x = get(a), y = get(b); if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (typeof x === 'string' ? x.localeCompare(y) : x - y) * st.dir || (b.sold || 0) - (a.sold || 0); });
+    const age = naAge();
+    sub.textContent = 'Days left = prepped + on the way + at Amazon, at our 30-day sales pace' + (age ? ' · Amazon counts from ' + age : '') + '. Net profit = sales − Amazon fees − item cost.' + (state.np && state.np.error ? ' Net profit didn’t load: ' + state.np.error + '.' : '');
     if (!list.length) { box.innerHTML = view === 'top' ? empty('chart', 'No sales yet', 'Your 25 best sellers show here once 30 days of sales are saved.', null) : empty('bell', 'All clear', 'Everything that sells has at least three weeks of stock at Amazon and enough here behind it.', null); return; }
     const shown = view === 'top' || state.naAll ? list : list.slice(0, NA_SHOW);
     const TONE = { bad: ['#fdecec', '#b42d2d'], warn: ['#fff5e0', '#a86b00'], ok: ['#e9f7ec', '#0b7a0b'], mute: ['#eef3f6', C.muted] };
     const badge = (t, txt) => '<span class="d2-badge" style="background:' + TONE[t][0] + ';color:' + TONE[t][1] + '">' + E(txt) + '</span>';
     const th = (c, l) => { const on = st.col === c; return '<th scope="col" tabindex="0" data-nasort="' + c + '" class="' + (on ? 'on' : '') + '" aria-sort="' + (on ? (st.dir < 0 ? 'descending' : 'ascending') : 'none') + '">' + l + (on ? (st.dir < 0 ? ' ▼' : ' ▲') : '') + '</th>'; };
     const num = (l, v, cls, more) => '<td data-l="' + l + '" class="' + (cls || '') + (v === 0 && (l === 'On hand' || l === 'At Amazon') ? ' zero' : '') + '">' + (v == null ? '—' : n0(v)) + (more || '') + '</td>';
-    const kind = r => r.pack ? 'Pack of ' + r.pack : r.duo ? 'Duo' : 'Single';
-    box.innerHTML = '<table class="d2-na"><colgroup><col style="width:32%"><col><col><col><col><col><col><col style="width:20%"></colgroup><thead><tr>' +
-      th('name', 'Product') + th('sold', 'Sold 30d') + th('free', 'On hand') + th('prep', 'Prepped') + th('way', 'On the way') + th('at', 'At Amazon') + th('cover', 'Days left') + th('need', 'Status') + '</tr></thead><tbody>' +
+    // A listing with sales and no cost reads "no cost", never $0.
+    const profitTd = r => { const x = npOf(r), l = '<td data-l="Net profit"';
+      if (!state.np) return l + '>…</td>';
+      if (!x) return l + '>—</td>';
+      if (x.profit == null) return l + '><small style="color:#b45309">' + E(x.profitMissing === 'product cost' ? 'no cost yet' : 'no fees yet') + '</small></td>';
+      return l + ' style="color:' + (x.profit < 0 ? '#b42d2d' : '#0b7a0b') + '">' + (x.profitBasis === 'store' ? '≈' : '') + usd0(x.profit) + '<small>' + usd2(x.profitPerUnit) + ' each</small></td>'; };
+    box.innerHTML = '<table class="d2-na"><colgroup><col style="width:28%"><col><col style="width:10%"><col><col><col><col><col><col style="width:19%"></colgroup><thead><tr>' +
+      th('name', 'Product') + th('sold', 'Sold 30d') + th('profit', 'Net profit') + th('free', 'On hand') + th('prep', 'Prepped') + th('way', 'On the way') + th('at', 'At Amazon') + th('cover', 'Days left') + th('need', 'Status') + '</tr></thead><tbody>' +
       shown.map(r => { const c = r.need.cover;
         return '<tr data-na="' + E(r.asin) + '"><td>' + (view === 'top' ? '<b style="color:' + C.muted + '">' + r.pos + '.</b> ' : '') + sized(r.asin, r.name) + '<small>' + kind(r) + (r.stopped ? ' · Amazon stopped this listing' : '') + '</small></td>' +
-          num('Sold 30d', r.sold || 0, 'sold') +
+          num('Sold 30d', r.sold || 0, 'sold') + profitTd(r) +
           num('On hand', r.free, '', r.duo ? '<small>can build</small>' : '') +
           num('Prepped', r.prep, '', r.pend ? '<small>+' + n0(r.pend) + ' to prep</small>' : '') +
           num('On the way', r.way, 'way') + num('At Amazon', r.at, 'amz') +
           '<td data-l="Days left">' + (c == null ? '—' : c > 365 ? '365+' : badge(c < NA_LOW ? 'bad' : c < NA_SOON ? 'warn' : 'ok', Math.floor(c) + 'd')) + (c != null && !(r.sold > 0) ? '<small>at the 3P pace</small>' : '') + '</td>' +
           '<td class="st">' + badge(r.need.tone, r.need.label) + '</td></tr>'; }).join('') + '</tbody></table>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">' + (view === 'attn' && list.length > NA_SHOW ? '<button class="d2-btn ghost" data-naall="1">' + (state.naAll ? 'Show fewer' : 'Show all ' + list.length) + '</button>' : '') +
-      '<button class="d2-btn ghost" data-go="orderwatch">Open Order Watch</button></div>';
+      '<button class="d2-btn ghost" data-naprint="1">🖨 Print / PDF</button><button class="d2-btn ghost" data-go="orderwatch">Open Order Watch</button></div>';
   }
   function needClick(t) {
     const v = t.closest('[data-naview]'), h = t.closest('[data-nasort]');
+    if (t.closest('[data-naprint]')) { printNeed(); return true; }
     if (v) store.set('d2NaView', v.dataset.naview);
     else if (h) { const c = h.dataset.nasort, st = state.naSort; if (st.col === c) st.dir = -st.dir; else state.naSort = { col: c, dir: c === 'name' || c === 'need' || c === 'cover' ? 1 : -1 }; }
     else if (t.closest('[data-naall]')) state.naAll = !state.naAll;

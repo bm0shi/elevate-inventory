@@ -879,7 +879,8 @@ module.exports = function registerFinance(app, deps) {
       const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
       const { from, to } = req.query;
       if (!ok(from) || !ok(to) || from > to) return res.status(400).json({ ok: false, error: 'from / to must be dates (YYYY-MM-DD)' });
-      const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 50));
+      // 50 for the Top 50; Needs attention asks for every listing that sold (owner 12/29)
+      const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 50));
       const r = await pool.query(`SELECT s.asin, MAX(p.name) AS name, SUM(s.units)::int AS units, SUM(s.sales)::float AS sales
           FROM inv_sales_asin_daily s LEFT JOIN inv_products p ON p.asin = s.asin
          WHERE s.day BETWEEN $1 AND $2 GROUP BY s.asin ORDER BY units DESC, sales DESC LIMIT $3`, [from, to, limit]);
