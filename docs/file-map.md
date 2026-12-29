@@ -18,7 +18,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `keepa.js` | 265 | 3.4k | keepa.js — Keepa API integration (corrected per official docs) https://keepa.com/api-docs/product-object.html |  |
 | `repricer.js` | 347 | 5.4k | REPRICER — the owner's night price drop, brought in from the separate amazon-pricing bot (Admin → Planning → Repricer, owner only). (3 routes) |  |
 | `research.js` | 277 | 5.4k | PLANNING RESEARCH (Admin → Planning, ownerAuth): Price List Check (/api/price-check/*, lib/price-list.js) and Brand Finder (/api/brand-finder/*, lib/b (9 routes) |  |
-| `server.js` | 11604 | 184.7k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (278 routes) |  |
+| `server.js` | 11620 | 185k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (279 routes) |  |
 | `spapi.js` | 1610 | 22.3k | spapi.js — SP-API integration for the inventory app Reads FBA inbound shipments; clears in-transit when Amazon checks them in (status RECEIVED / CLOSE | `fbm-listings.test.js` |
 
 ## Pure helpers (unit-tested, no database)
@@ -73,8 +73,8 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
-| `index.html` | 10789 | 243k |  |  |
-| `dash2.js` | 1280 | 32.4k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
+| `index.html` | 10813 | 243.9k |  |  |
+| `dash2.js` | 1373 | 34.6k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
 | `onhand2.js` | 857 | 20.2k | On Hand — the new look (owner: "premium, polished, production ready"; Classic stays one click away). |  |
 | `theme3.js` | 261 | 3.6k | BOLD look: light / dark, per device (owner 11/13: "there's a light mode and dark mode right"). |  |
 | `palette.js` | 436 | 7.9k | Search everything (owner's #5): one box, opened with ⌘K / Ctrl+K anywhere, "/" when not typing (On Hand's new look keeps "/" for its own search), or t |  |

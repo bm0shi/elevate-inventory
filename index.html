@@ -9179,15 +9179,30 @@ function runCompleteInvoice(c, force, skipStock, hold){
 
 // ==================== SHORTAGES ====================
 // What Cosmoprof still owes, one row per short invoice line, for credit
-// follow-up. Units only: no cost here (warehouse screen).
-let _short=[];
+// follow-up. The units come from a warehouse route; the dollars (price paid on
+// that invoice × units) from an owner-only one, /api/shortages/prices.
+let _short=[], _shortP=null;
+const shortUsd=v=>v==null?'—':'$'+Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const shortPrice=r=>_shortP&&_shortP[r.id]>0?_shortP[r.id]:null;
+const shortAmt=(r,credited)=>{ const p=shortPrice(r); return p==null?null:Math.round(p*(credited?r.credited_qty:r.qty_owed)*100)/100; };
+// Dollars over the lines that have a price, and how many don't.
+function shortSum(rows, credited){ let sum=0, none=0; for(const r of rows){ const a=shortAmt(r,credited); if(a==null) none++; else sum+=a; } return {sum:Math.round(sum*100)/100, none}; }
+function shortDraw(){
+  const open=shortRowsOpen(), done=_short.filter(r=>r.credited_qty>0);
+  document.getElementById('shortOpen').innerHTML=open.length?shortTable(open,false):'<div class="hint" style="text-align:center">No open shortages.</div>';
+  document.getElementById('shortHist').innerHTML=done.length?shortTable(done,true):'<div class="hint" style="text-align:center">Nothing credited yet.</div>';
+}
 function shortTable(rows, credited){
   const th='padding:7px 6px;font-size:11.5px;color:#5a6472;text-align:center';
   const td='padding:8px 6px;border-bottom:1px solid #eef2f6;text-align:center;font-variant-numeric:tabular-nums';
-  return '<table style="width:100%;min-width:820px;table-layout:fixed;border-collapse:collapse;font-size:13px"><thead><tr>'
-    +'<th style="'+th+';width:96px">Invoice #</th><th style="'+th+';width:84px">Invoice date</th><th style="'+th+';width:78px">Cosmo #</th>'
-    +'<th style="'+th+';text-align:left">Product</th><th style="'+th+';width:72px" title="What we ordered, for reference. A backorder isn\'t owed: we\'re only billed for what shipped.">Ordered</th><th style="'+th+';width:86px" title="The invoice\'s Shipped column: what Cosmoprof billed us for">Shipped (billed)</th><th style="'+th+';width:78px" title="What we counted at check-in">Received</th>'
-    +'<th style="'+th+';width:72px">'+(credited?'Credited':'Short')+'</th><th style="'+th+';width:'+(credited?'90':'190')+'px">'+(credited?'Credited on':'')+'</th></tr></thead><tbody>'
+  const key=credited?'shortDone':'shortOpen', T=shortSum(rows,credited), units=rows.reduce((n,r)=>n+(credited?r.credited_qty:r.qty_owed),0);
+  const day=v=>{ const t=Date.parse(v||''); return isNaN(t)?null:t; }, qtyOf=r=>credited?r.credited_qty:r.qty_owed;
+  sortState(key);
+  rows=sortRows(key, rows, { inv:r=>String(r.order_number), date:r=>day(r.invoice_date), item:r=>String(r.cosmo_num||''), name:r=>String(r.description||r.name||''), ord:r=>r.qty_ordered, ship:r=>r.qty_expected, rec:r=>r.qty_received, qty:qtyOf, price:shortPrice, amt:r=>shortAmt(r,credited), on:r=>day(r.credited_at) });
+  const h=(c,l)=>sortTh(key,c,l,'shortDraw');
+  return '<table style="width:100%;min-width:'+(credited?1000:1080)+'px;table-layout:fixed;border-collapse:collapse;font-size:13px"><colgroup><col style="width:106px"><col style="width:84px"><col style="width:78px"><col><col style="width:80px"><col style="width:88px"><col style="width:86px"><col style="width:82px"><col style="width:90px"><col style="width:112px"><col style="width:'+(credited?'92':'170')+'px"></colgroup><thead><tr>'
+    +h('inv','Invoice #')+h('date','Invoice date')+h('item','Cosmo #')+h('name','Product')+h('ord','Ordered')+h('ship','Shipped (billed)')+h('rec','Received')
+    +h('qty',credited?'Credited':'Short')+h('price','Price paid')+h('amt',credited?'Amount credited':'Amount owed')+(credited?h('on','Credited on'):'<th style="'+th+'"></th>')+'</tr></thead><tbody>'
     +rows.map(r=>'<tr><td style="'+td+';font-weight:700">'+esc(r.order_number)+'</td>'
       +'<td style="'+td+'">'+esc(r.invoice_date||'—')+'</td>'
       +'<td style="'+td+';font-family:monospace">'+esc(itemNo(r.cosmo_num||''))+(r.supplier?'<div style="font-family:inherit;font-size:11px;color:#5a6472">'+esc(r.supplier)+'</div>':'')+'</td>'
@@ -9196,17 +9211,22 @@ function shortTable(rows, credited){
       +'<td style="'+td+';font-weight:700">'+r.qty_expected+'</td>'
       +'<td style="'+td+'">'+r.qty_received+'</td>'
       +'<td style="'+td+';font-weight:800;color:'+(credited?'#1e8449':'#c0392b')+'">'+(credited?r.credited_qty:r.qty_owed)+'</td>'
+      +'<td style="'+td+'">'+(shortPrice(r)==null&&_shortP?'<span style="color:#b45309;font-weight:700" title="This invoice has no price for this line, so it is not in the totals">no price</span>':shortUsd(shortPrice(r)))+'</td>'
+      +'<td style="'+td+';font-weight:800;color:'+(credited?'#1e8449':'#c0392b')+'">'+shortUsd(shortAmt(r,credited))+'</td>'
       +'<td style="'+td+'">'+(credited
         ? (r.credited_at?new Date(r.credited_at).toLocaleDateString('en-US',{month:'numeric',day:'numeric',year:'2-digit'}):'')
         : '<button onclick="shortOpenInvoice(\''+esc(r.order_number)+'\')" style="padding:6px 9px;font-size:11.5px;font-weight:700;background:#0d4450;color:#fff;border:none;border-radius:5px;cursor:pointer">Open</button> '
           +'<button onclick="shortCredited('+r.id+')" style="padding:6px 9px;font-size:11.5px;font-weight:700;background:#1e8449;color:#fff;border:none;border-radius:5px;cursor:pointer">Credited ✓</button>')
       +'</td></tr>').join('')
-    +'</tbody></table>';
+    +'</tbody><tfoot><tr style="background:#f3f7fb;font-weight:900"><td colspan="7" style="'+td+';text-align:right">Total '+(credited?'credited':'owed')+'</td><td style="'+td+'">'+units.toLocaleString()+'</td><td style="'+td+'"></td>'
+    +'<td data-total style="'+td+';color:'+(credited?'#1e8449':'#c0392b')+'">'+(_shortP?shortUsd(T.sum):'—')+'</td><td style="'+td+';font-size:11px;font-weight:700;color:#b45309">'+(_shortP&&T.none?T.none+' without a price':'')+'</td></tr></tfoot></table>';
 }
 function loadShortages(){
   const box=document.getElementById('shortOpen'); if(!box) return;
   box.innerHTML='<div class="hint" style="text-align:center">Loading…</div>';
-  api('/api/shortages').then(d=>{
+  // A price list that fails leaves the units up and says so: never $0.
+  Promise.all([api('/api/shortages'), ownerApi('/api/shortages/prices').catch(()=>null)]).then(([d,pr])=>{
+    _shortP=pr&&pr.ok?pr.prices:null;
     if(!d || d.ok===false){ box.innerHTML='<div class="hint" style="color:#c0392b;text-align:center">'+esc((d&&d.error)||'Could not load shortages.')+'</div>'; return; }
     _short=d.rows||[];
     const open=_short.filter(r=>r.qty_owed>0), done=_short.filter(r=>r.credited_qty>0);
@@ -9214,9 +9234,12 @@ function loadShortages(){
     document.getElementById('shortTotals').innerHTML=open.length
       ? '<span style="color:#c0392b">'+units+' unit'+(units===1?'':'s')+' short · '+open.length+' line'+(open.length===1?'':'s')+' · '+invs+' invoice'+(invs===1?'':'s')+'</span>'
       : '<span style="color:#1e8449">Nothing owed right now ✓</span>';
+    const O=shortSum(open,false), C=shortSum(done,true), miss=O.none+C.none;
+    document.getElementById('shortTotals').innerHTML+=_shortP
+      ? '<div style="margin-top:6px;font-size:18px"><span style="color:#c0392b">'+shortUsd(O.sum)+' owed</span> · <span style="color:#1e8449">'+shortUsd(C.sum)+' credited</span></div><div class="hint" style="font-weight:400">At the price paid on each invoice, before tax.'+(miss?' <b style="color:#b45309">'+miss+' line'+(miss===1?' has':'s have')+' no price on the invoice and '+(miss===1?'isn\'t':'aren\'t')+' counted.</b>':'')+'</div>'
+      : '<div style="margin-top:6px;color:#c0392b;font-size:13px">Prices didn\'t load, so the dollar amounts are missing. Open this screen again.</div>';
     setShortBadge(units);
-    box.innerHTML=open.length?shortTable(open,false):'<div class="hint" style="text-align:center">No open shortages.</div>';
-    document.getElementById('shortHist').innerHTML=done.length?shortTable(done,true):'<div class="hint" style="text-align:center">Nothing credited yet.</div>';
+    shortDraw();
   }).catch(()=>{ box.innerHTML='<div class="hint" style="color:#c0392b;text-align:center">Could not load shortages.</div>'; });
 }
 function setShortBadge(units){
@@ -9253,8 +9276,9 @@ function copyShortages(){
   // For Cosmoprof: what their invoice says shipped (and billed), what arrived,
   // and the difference. The old headings read "Ordered / Shipped", which told
   // Cosmoprof they shipped what we counted (owner 11/17).
-  const lines=[['Supplier','Invoice #','Invoice date','Item #','Product','Shipped per invoice','Received','Short'].join('\t')]
-    .concat(rows.map(r=>[r.supplier||'Cosmoprof', r.order_number, r.invoice_date||'', itemNo(r.cosmo_num||''), r.description||r.name||'', r.qty_expected, r.qty_received, r.qty_owed].join('\t')));
+  const lines=[['Supplier','Invoice #','Invoice date','Item #','Product','Shipped per invoice','Received','Short','Unit price','Credit owed'].join('\t')]
+    .concat(rows.map(r=>[r.supplier||'Cosmoprof', r.order_number, r.invoice_date||'', itemNo(r.cosmo_num||''), r.description||r.name||'', r.qty_expected, r.qty_received, r.qty_owed, shortPrice(r)==null?'':shortUsd(shortPrice(r)), shortAmt(r)==null?'':shortUsd(shortAmt(r))].join('\t')))
+    .concat(_shortP?[['','','','','','','Total',rows.reduce((n,r)=>n+r.qty_owed,0),'',shortUsd(shortSum(rows).sum)].join('\t')]:[]);
   const txt=lines.join('\n');
   const done=()=>toast('Copied '+rows.length+' line'+(rows.length===1?'':'s')+' — paste into the email or a spreadsheet');
   if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done).catch(()=>prompt('Copy this:',txt));
@@ -9267,10 +9291,10 @@ function printShortages(){
   const w=window.open('','_blank'); if(!w){ toast('Allow pop-ups to print',true); return; }
   const td='padding:6px;border:1px solid #ccc;text-align:center';
   w.document.write('<!doctype html><meta charset="utf-8"><title>Cosmoprof shortages</title><body style="font-family:Arial,sans-serif;font-size:12px;margin:24px">'
-    +'<h2 style="margin:0 0 4px">Shortages: credit request</h2><div style="margin-bottom:12px">'+new Date().toLocaleDateString('en-US')+' · '+units+' units short · '+rows.length+' lines</div>'
-    +'<table style="width:100%;border-collapse:collapse"><thead><tr>'+['Supplier','Invoice #','Invoice date','Item #','Product','Shipped per invoice','Received','Short'].map(h=>'<th style="'+td+';background:#eee">'+h+'</th>').join('')+'</tr></thead><tbody>'
+    +'<h2 style="margin:0 0 4px">Shortages: credit request</h2><div style="margin-bottom:12px">'+new Date().toLocaleDateString('en-US')+' · '+units+' units short · '+rows.length+' lines'+(_shortP?' · '+shortUsd(shortSum(rows).sum)+' owed':'')+'</div>'
+    +'<table style="width:100%;border-collapse:collapse"><thead><tr>'+['Supplier','Invoice #','Invoice date','Item #','Product','Shipped per invoice','Received','Short','Unit price','Credit owed'].map(h=>'<th style="'+td+';background:#eee">'+h+'</th>').join('')+'</tr></thead><tbody>'
     +rows.map(r=>'<tr><td style="'+td+'">'+esc(r.supplier||'Cosmoprof')+'</td><td style="'+td+'">'+esc(r.order_number)+'</td><td style="'+td+'">'+esc(r.invoice_date||'')+'</td><td style="'+td+'">'+esc(itemNo(r.cosmo_num||''))+'</td>'
-      +'<td style="'+td+';text-align:left">'+esc(r.description||r.name||'')+'</td><td style="'+td+'">'+r.qty_expected+'</td><td style="'+td+'">'+r.qty_received+'</td><td style="'+td+';font-weight:700">'+r.qty_owed+'</td></tr>').join('')
+      +'<td style="'+td+';text-align:left">'+esc(r.description||r.name||'')+'</td><td style="'+td+'">'+r.qty_expected+'</td><td style="'+td+'">'+r.qty_received+'</td><td style="'+td+';font-weight:700">'+r.qty_owed+'</td><td style="'+td+'">'+shortUsd(shortPrice(r))+'</td><td style="'+td+';font-weight:700">'+shortUsd(shortAmt(r))+'</td></tr>').join('')
     +'</tbody></table></body>');
   w.document.close(); w.focus(); w.print();
 }

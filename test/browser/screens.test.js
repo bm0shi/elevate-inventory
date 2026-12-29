@@ -49,3 +49,39 @@ test('a scan in Receiving finds the product and saving moves stock once', { skip
   assert.strictEqual(await onhand(), before + 7);
   await cx.close();
 });
+
+// Owner 12/29: "we may have zero on the shelf but 1000 at amazon".
+for (const size of ['desktop', 'phone']) test(`Needs attention shows stock here and at Amazon (${size})`, { skip }, async () => {
+  const { cx, pg, errs, tab } = await open(size);
+  await tab('admin'); await pg.fill('#adminPw', 'owner-pw'); await pg.press('#adminPw', 'Enter');
+  await pg.waitForSelector('#d2natabs [data-naview="top"]'); await pg.click('[data-naview="top"]');
+  const cell = (asin, l) => pg.locator(`[data-na="${asin}"] td[data-l="${l}"]`).evaluate(e => parseInt(e.firstChild.textContent, 10));
+  // the same numbers the page's product list holds, singles and duos apart
+  const want = await pg.evaluate(a => { const p = products.find(x => x.asin === a); return [Math.max(p.fba_onhand, p.fba_fulfillable), p.fba_inbound, p.prepped_single]; }, P.duo);
+  assert.deepStrictEqual([await cell(P.duo, 'At Amazon'), await cell(P.duo, 'On the way'), await cell(P.duo, 'Prepped')], want);
+  assert.ok(await cell(P.duo, 'On hand') > 0, 'a duo shows how many its bottles build, not 0');
+  const k = await pg.evaluate(() => { const f = o => Dash2.stockNeed(Object.assign({ sold: 300, avg: null, free: 0, pend: 0, prep: 0, way: 0, at: 0 }, o)).k;
+    return [f({ at: 1000 }), f({ at: 300 }), f({}), f({ prep: 400 }), f({ free: 400 }), f({ at: 1000, free: 400 }), f({ sold: 0 }), f({ sold: 0, avg: 30 })]; });
+  assert.deepStrictEqual(k, ['shelf', 'soon', 'both', 'ship', 'prep', 'ok', 'none', 'both']);
+  assert.ok(await pg.evaluate(() => document.getElementById('d2-alerts').scrollWidth <= document.getElementById('d2-alerts').clientWidth + 1), 'the table runs off the card');
+  assert.deepStrictEqual(errs, []);
+  await cx.close();
+});
+test('Owed by Cosmoprof totals what is owed and credited at the price paid', { skip }, async () => {
+  await app.pool.query(`INSERT INTO inv_invoices(order_number,invoice_date,status,completed_at) VALUES('262427706-4','11/19/26','received',now()),('262696435','12/15/26','received',now())`);
+  await app.pool.query(`INSERT INTO inv_invoice_items(order_number,cosmo_num,description,asin,qty_expected,qty_received,qty_owed,credited_qty,credited_at,unit_cost) VALUES
+    ('262427706-4','570941','COLOR PROTECT CONDITIONER LITER',$1,60,48,12,0,NULL,12.35),('262427706-4','570131','THE CONDITIONER LITER',$1,360,252,108,0,NULL,10.1),
+    ('262427706-4','579999','NO PRICE ITEM',NULL,5,4,1,0,NULL,NULL),('262696435','570333','EXTRA BODY SHAMPOO LITER',$2,240,228,0,12,now(),9.99)`, [P.cond, P.shampoo]);
+  const { cx, pg, errs, tab } = await open('desktop');
+  await tab('admin'); await pg.fill('#adminPw', 'owner-pw'); await pg.press('#adminPw', 'Enter');
+  await pg.waitForSelector('#adminContent', { state: 'visible' }); await pg.evaluate(() => { showSubTab('shortages'); toggleShortHist(); });
+  await pg.waitForSelector('#shortOpen [data-total]');
+  assert.strictEqual(await pg.textContent('#shortOpen [data-total]'), '$1,239.00');
+  assert.strictEqual(await pg.textContent('#shortHist [data-total]'), '$119.88');
+  const top = await pg.textContent('#shortTotals');
+  assert.ok(top.includes('$1,239.00 owed') && top.includes('$119.88 credited') && top.includes('1 line has no price'), top);
+  await pg.click('#shortOpen th:has-text("Amount owed")');
+  assert.match(await pg.textContent('#shortOpen tbody tr'), /THE CONDITIONER LITER/);
+  assert.deepStrictEqual(errs, []);
+  await cx.close();
+});

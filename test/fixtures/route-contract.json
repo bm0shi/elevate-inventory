@@ -110,6 +110,7 @@
 "GET /api/shipments staff",
 "GET /api/shipments/refresh/status staff",
 "GET /api/shortages staff",
+"GET /api/shortages/prices owner",
 "GET /api/sku-check staff",
 "GET /api/smartscout/data owner",
 "GET /api/smartscout/uploads owner",
