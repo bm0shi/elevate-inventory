@@ -480,7 +480,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'needs-attention-1229';
+const BUILD_ID = 'stock-and-credits-1229';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -7425,6 +7425,22 @@ app.get('/api/shortages', auth, async (req, res) => {
      WHERE i.status = 'received' AND (ii.qty_owed > 0 OR ii.credited_qty > 0)
      ORDER BY i.completed_at DESC NULLS LAST, ii.order_number, ii.id`);
   res.json({ ok: true, rows });
+});
+
+// What we paid per invoice unit on those lines (owner 12/29: "go off price we
+// paid and show me the amounts owed and credited so i can reconcile"). Owner
+// only: the list above is units, for the warehouse login. The price is that
+// invoice's own line, never an average or today's cost; a line that came with
+// no price uses the cost filed for that same invoice (per piece, so × units);
+// else null, and the screen says so rather than counting it as $0.
+app.get('/api/shortages/prices', ownerAuth, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT ii.id, COALESCE(NULLIF(ii.unit_cost,0),
+              NULLIF(h.unit_cost,0) * COALESCE((SELECT c.units FROM inv_cosmo_map c WHERE c.cosmo_num=ii.cosmo_num AND c.asin=ii.asin),1))::float8 AS price
+     FROM inv_invoice_items ii JOIN inv_invoices i ON i.order_number = ii.order_number
+     LEFT JOIN inv_cost_history h ON h.order_number = ii.order_number AND h.asin = ii.asin
+     WHERE i.status = 'received' AND (ii.qty_owed > 0 OR ii.credited_qty > 0)`);
+  res.json({ ok: true, prices: Object.fromEntries(rows.map(r => [r.id, r.price])) });
 });
 
 // Upload an Amazon shipment plan file (TSV) to bulk-import FNSKUs

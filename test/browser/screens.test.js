@@ -67,3 +67,21 @@ for (const size of ['desktop', 'phone']) test(`Needs attention shows stock here 
   assert.deepStrictEqual(errs, []);
   await cx.close();
 });
+test('Owed by Cosmoprof totals what is owed and credited at the price paid', { skip }, async () => {
+  await app.pool.query(`INSERT INTO inv_invoices(order_number,invoice_date,status,completed_at) VALUES('262427706-4','11/19/26','received',now()),('262696435','12/15/26','received',now())`);
+  await app.pool.query(`INSERT INTO inv_invoice_items(order_number,cosmo_num,description,asin,qty_expected,qty_received,qty_owed,credited_qty,credited_at,unit_cost) VALUES
+    ('262427706-4','570941','COLOR PROTECT CONDITIONER LITER',$1,60,48,12,0,NULL,12.35),('262427706-4','570131','THE CONDITIONER LITER',$1,360,252,108,0,NULL,10.1),
+    ('262427706-4','579999','NO PRICE ITEM',NULL,5,4,1,0,NULL,NULL),('262696435','570333','EXTRA BODY SHAMPOO LITER',$2,240,228,0,12,now(),9.99)`, [P.cond, P.shampoo]);
+  const { cx, pg, errs, tab } = await open('desktop');
+  await tab('admin'); await pg.fill('#adminPw', 'owner-pw'); await pg.press('#adminPw', 'Enter');
+  await pg.waitForSelector('#adminContent', { state: 'visible' }); await pg.evaluate(() => { showSubTab('shortages'); toggleShortHist(); });
+  await pg.waitForSelector('#shortOpen [data-total]');
+  assert.strictEqual(await pg.textContent('#shortOpen [data-total]'), '$1,239.00');
+  assert.strictEqual(await pg.textContent('#shortHist [data-total]'), '$119.88');
+  const top = await pg.textContent('#shortTotals');
+  assert.ok(top.includes('$1,239.00 owed') && top.includes('$119.88 credited') && top.includes('1 line has no price'), top);
+  await pg.click('#shortOpen th:has-text("Amount owed")');
+  assert.match(await pg.textContent('#shortOpen tbody tr'), /THE CONDITIONER LITER/);
+  assert.deepStrictEqual(errs, []);
+  await cx.close();
+});

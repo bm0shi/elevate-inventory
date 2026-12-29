@@ -197,6 +197,21 @@ test('Shortages: an owed line is listed; marking it credited moves it to history
   assert.strictEqual((await post('/api/invoices/INV-T4/receive-late', { id: r.id, qty: 1 })).status, 409);
 });
 
+// Owner 12/29: "go off price we paid and show me the amounts owed and credited".
+test('Shortage prices: that invoice\'s own price, owner only, and no price is null, never 0', { skip }, async () => {
+  await pool.query(`INSERT INTO inv_invoices(order_number, invoice_date, status) VALUES ('INV-T9','10/2/26','received')`);
+  const { rows } = await pool.query(`INSERT INTO inv_invoice_items(order_number, cosmo_num, description, asin, qty_expected, qty_received, qty_owed, unit_cost) VALUES
+    ('INV-T9','901','Priced','TSTB',30,24,6,7.35), ('INV-T9','902','No price',NULL,5,4,1,NULL), ('INV-T9','903','Filed cost','TSTA',5,4,1,NULL) RETURNING id`);
+  await pool.query(`INSERT INTO inv_cost_history(asin, order_number, invoice_date, unit_cost, qty) VALUES ('TSTA','INV-T9','10/2/26',4.1,4)`);
+  const get = h => fetch(`http://localhost:${PORT}/api/shortages/prices`, { headers: H(h) });
+  assert.strictEqual((await get()).status, 403);
+  const { prices } = await (await get({ 'x-owner-password': OWNER })).json();
+  assert.deepStrictEqual(rows.map(r => prices[r.id]), [7.35, null, 4.1]);
+  const staff = await (await fetch(`http://localhost:${PORT}/api/shortages`, { headers: H() })).json();
+  assert.ok(!/cost|price/.test(Object.keys(staff.rows[0]).join()), 'the warehouse list carries no cost');
+  await pool.query(`DELETE FROM inv_cost_history WHERE order_number='INV-T9'`); await pool.query(`DELETE FROM inv_invoice_items WHERE order_number='INV-T9'`); await pool.query(`DELETE FROM inv_invoices WHERE order_number='INV-T9'`);
+});
+
 test('an invoice with an unmapped line stops instead of silently dropping units', { skip }, async () => {
   await pool.query(`INSERT INTO inv_invoices(order_number, status) VALUES ('INV-T2','pending')`);
   await pool.query(`INSERT INTO inv_invoice_items(order_number, cosmo_num, description, asin, qty_expected, qty_received) VALUES ('INV-T2','222','Mystery item',NULL,5,5)`);
