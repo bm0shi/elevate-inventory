@@ -85,3 +85,20 @@ test('Owed by Cosmoprof totals what is owed and credited at the price paid', { s
   assert.deepStrictEqual(errs, []);
   await cx.close();
 });
+test('Needs attention prints with the real net profit, the same as the Top 50 works out', { skip }, async () => {
+  const { cx, pg, errs, tab } = await open('desktop');
+  await cx.addInitScript(() => { window.print = () => { window._printed = true; }; });
+  await tab('admin'); await pg.fill('#adminPw', 'owner-pw'); await pg.press('#adminPw', 'Enter');
+  await pg.waitForSelector('#d2natabs [data-naview="top"]'); await pg.click('[data-naview="top"]');
+  await pg.waitForFunction(a => /\$/.test((document.querySelector(`[data-na="${a}"] td[data-l="Net profit"]`) || {}).textContent || ''), P.shampoo);
+  const [w] = await Promise.all([cx.waitForEvent('page'), pg.click('[data-naprint]')]);
+  await w.waitForSelector('tfoot');
+  const day = k => new Date(Date.parse(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }) + 'T00:00:00Z') - k * 864e5).toISOString().slice(0, 10);
+  const api = await (await fetch(`${app.base}/api/finance/top-sellers?limit=500&from=${day(29)}&to=${day(0)}`, { headers: { 'x-owner-password': 'owner-pw', 'x-app-password': 'app-pw' } })).json();
+  const row = api.items.find(i => i.asin === P.shampoo), cells = await w.locator('tbody tr', { hasText: P.shampoo }).locator('td').allInnerTexts();
+  const usd = v => (v < 0 ? '−$' : '$') + Math.abs(Math.round(v)).toLocaleString('en-US');
+  assert.deepStrictEqual([cells[1], cells[2], cells[4]], [String(row.units), usd(row.sales), usd(row.profit)]);
+  assert.strictEqual((await w.locator('tfoot td').allInnerTexts())[4], usd(api.items.filter(i => i.profit != null).reduce((t, i) => t + i.profit, 0)));
+  assert.deepStrictEqual(errs, []);
+  await cx.close();
+});
