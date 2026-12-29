@@ -74,7 +74,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
 | `index.html` | 10813 | 243.9k |  |  |
-| `dash2.js` | 1434 | 36.6k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
+| `dash2.js` | 1440 | 36.8k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
 | `onhand2.js` | 857 | 20.2k | On Hand — the new look (owner: "premium, polished, production ready"; Classic stays one click away). |  |
 | `theme3.js` | 261 | 3.6k | BOLD look: light / dark, per device (owner 11/13: "there's a light mode and dark mode right"). |  |
 | `palette.js` | 436 | 7.9k | Search everything (owner's #5): one box, opened with ⌘K / Ctrl+K anywhere, "/" when not typing (On Hand's new look keeps "/" for its own search), or t |  |

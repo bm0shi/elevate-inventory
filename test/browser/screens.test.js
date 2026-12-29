@@ -85,7 +85,7 @@ test('Owed by Cosmoprof totals what is owed and credited at the price paid', { s
   assert.deepStrictEqual(errs, []);
   await cx.close();
 });
-test('Needs attention prints with the real net profit, the same as the Top 50 works out', { skip }, async () => {
+test('Needs attention prints net profit as sales − Amazon fees − item cost, nothing else', { skip }, async () => {
   const { cx, pg, errs, tab } = await open('desktop');
   await cx.addInitScript(() => { window.print = () => { window._printed = true; }; });
   await tab('admin'); await pg.fill('#adminPw', 'owner-pw'); await pg.press('#adminPw', 'Enter');
@@ -96,9 +96,9 @@ test('Needs attention prints with the real net profit, the same as the Top 50 wo
   const day = k => new Date(Date.parse(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }) + 'T00:00:00Z') - k * 864e5).toISOString().slice(0, 10);
   const api = await (await fetch(`${app.base}/api/finance/top-sellers?limit=500&from=${day(29)}&to=${day(0)}`, { headers: { 'x-owner-password': 'owner-pw', 'x-app-password': 'app-pw' } })).json();
   const row = api.items.find(i => i.asin === P.shampoo), cells = await w.locator('tbody tr', { hasText: P.shampoo }).locator('td').allInnerTexts();
-  const usd = v => (v < 0 ? '−$' : '$') + Math.abs(Math.round(v)).toLocaleString('en-US');
-  assert.deepStrictEqual([cells[1], cells[2], cells[4]], [String(row.units), usd(row.sales), usd(row.profit)]);
-  assert.strictEqual((await w.locator('tfoot td').allInnerTexts())[4], usd(api.items.filter(i => i.profit != null).reduce((t, i) => t + i.profit, 0)));
+  const net = i => i.sales + (i.breakdown.amazon - i.breakdown.product) * i.units, usd = v => (v < 0 ? '−$' : '$') + Math.abs(Math.round(v)).toLocaleString('en-US');
+  assert.deepStrictEqual([cells[1], cells[2], cells[4], cells[5]], [String(row.units), usd(row.sales), usd(-12.5 * row.units), usd(net(row))]);
+  assert.strictEqual((await w.locator('tfoot td').allInnerTexts())[5], usd(api.items.filter(i => i.profit != null).reduce((t, i) => t + net(i), 0)));
   assert.deepStrictEqual(errs, []);
   await cx.close();
 });

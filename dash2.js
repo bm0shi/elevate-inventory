@@ -656,14 +656,20 @@
       state.need = needRows(); loadNeedProfit(mine); paintNeed();
     } catch (e) { if (state === mine) paintNeed(e.message || String(e)); }
   }
-  // Net profit per listing over the very days "Sold 30d" counts, from the Top
-  // 50's own calculation (lib/top-profit.js), so the two never disagree.
+  // Net per listing over the very days "Sold 30d" counts: sales − Amazon's fees
+  // − what the item cost us, nothing else (owner 12/29: "i dont need payroll or
+  // overhead. just literally for the item its cog - net after amazon fees").
+  // Sales, fees and cost are the Top 50's own (lib/top-profit.js); the Top 50
+  // also takes off supplies, labor and freight, so its profit reads lower.
   // state.np: null while loading, { error } when it failed, else the reply.
   function loadNeedProfit(mine) {
     const to = window._soldNow.endDay, from = to && new Date(Date.parse(to + 'T00:00:00Z') - 29 * 864e5).toISOString().slice(0, 10);
     mine.np = null;
     mine.npReady = (to ? ownerApi('/api/finance/top-sellers?limit=500&from=' + from + '&to=' + to) : Promise.reject(new Error('no sales dates')))
-      .then(r => { if (!r || !r.ok) throw new Error((r && r.error) || 'no reply'); r.by = new Map(r.items.map(i => [i.asin, i])); mine.np = r; })
+      .then(r => { if (!r || !r.ok) throw new Error((r && r.error) || 'no reply'); 
+        const items = r.items.map(i => { const b = i.breakdown, ok = i.profit != null && b && b.amazon != null && b.product != null, net = ok ? i.sales + (b.amazon - b.product) * i.units : null;
+          return Object.assign({}, i, { profit: net, profitPerUnit: ok && i.units ? net / i.units : null }); });
+        r.by = new Map(items.map(i => [i.asin, i])); r.netSum = items.reduce((t, i) => t + (i.profit || 0), 0); mine.np = r; })
       .catch(e => { mine.np = { error: e.message || String(e) }; })
       .then(() => { if (state === mine) paintNeed(); });
   }
@@ -696,7 +702,7 @@
     if (w.closed) return;
     const { view, list } = needList(), np = state.np && state.np.by ? state.np : null, age = naAge();
     const priced = list.map(npOf).filter(x => x && x.profit != null), miss = list.filter(r => { const x = npOf(r); return x && x.profit == null; }).length;
-    const fee = x => x.breakdown && x.breakdown.amazon != null ? x.breakdown.amazon * x.units : null;
+    const cog = x => x.breakdown && x.breakdown.product != null ? -x.breakdown.product * x.units : null, fee = x => x.breakdown && x.breakdown.amazon != null ? x.breakdown.amazon * x.units : null;
     const sum = f => priced.reduce((t, x) => t + (f(x) || 0), 0);
     const title = view === 'top' ? 'Top 25 sellers: stock and net profit' : 'Needs attention: stock and net profit';
     const td = (v, st) => '<td' + (st ? ' style="' + st + '"' : '') + '>' + v + '</td>', n = v => v == null ? '—' : n0(v);
@@ -705,15 +711,15 @@
     w.document.open();
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Elevate ' + (view === 'top' ? 'top 25 sellers' : 'needs attention') + ' ' + day + '</title><style>@page{size:letter landscape;margin:.4in}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,sans-serif;font-size:11px;color:#111;margin:18px}h1{font-size:19px;margin:0 0 3px}p{margin:0 0 10px;color:#444}.big{font-size:14px;color:#111;font-weight:700}table{width:100%;border-collapse:collapse}th{background:#0d4450;color:#fff;font-size:10px;padding:6px 4px}td{padding:5px 4px;border-bottom:1px solid #d9e0e5;text-align:center;font-variant-numeric:tabular-nums}th:first-child,td:first-child{text-align:left}td.a{background:#eef4fa;font-weight:700}tr{break-inside:avoid}a{color:#111!important;text-decoration:none!important;border:0!important;font-weight:700}small{display:block;color:#555;font-size:9.5px}tfoot{display:table-row-group}tfoot td{font-weight:700;background:#f3f6f8;border-top:2px solid #0d4450}@media print{body{margin:0}}</style></head><body><h1>' + title + '</h1>'
       + '<p>' + E(new Date().toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' })) + ' · ' + list.length + ' product' + (list.length === 1 ? '' : 's') + (np ? ' · Sales ' + E(dShort(np.from)) + ' – ' + E(dShort(np.to)) : '') + (age ? ' · Amazon stock counts from ' + E(age) : '') + '</p>'
-      + (np ? '<p class="big">Net profit, these products: ' + usd0(sum(x => x.profit)) + ' &nbsp;·&nbsp; All products sold: ' + usd0(np.profitSum) + '</p>' : '<p class="big" style="color:#b42d2d">Net profit didn’t load' + E(state.np && state.np.error ? ': ' + state.np.error : '') + '</p>')
-      + '<table><thead><tr>' + ['Product', 'Sold 30d', 'Sales', 'Amazon fees', 'Net profit', 'Profit each', 'On hand', 'Prepped', 'On the way', 'At Amazon', 'Days left', 'Status'].map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>'
+      + (np ? '<p class="big">Net profit, these products: ' + usd0(sum(x => x.profit)) + ' &nbsp;·&nbsp; All products sold: ' + usd0(np.netSum) + '</p>' : '<p class="big" style="color:#b42d2d">Net profit didn’t load' + E(state.np && state.np.error ? ': ' + state.np.error : '') + '</p>')
+      + '<table><thead><tr>' + ['Product', 'Sold 30d', 'Sales', 'Amazon fees', 'Item cost', 'Net profit', 'Profit each', 'On hand', 'Prepped', 'On the way', 'At Amazon', 'Days left', 'Status'].map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>'
       + list.map(r => { const x = npOf(r), c = r.need.cover, ok = x && x.profit != null;
-        return '<tr><td>' + (view === 'top' ? r.pos + '. ' : '') + sized(r.asin, r.name) + '<small>' + kind(r) + ' · ' + E(r.asin) + (r.stopped ? ' · Amazon stopped this listing' : '') + '</small></td>' + td(n0(r.sold || 0)) + td(x ? usd0(x.sales) : '—') + td(ok ? usd0(fee(x)) : '—')
+        return '<tr><td>' + (view === 'top' ? r.pos + '. ' : '') + sized(r.asin, r.name) + '<small>' + kind(r) + ' · ' + E(r.asin) + (r.stopped ? ' · Amazon stopped this listing' : '') + '</small></td>' + td(n0(r.sold || 0)) + td(x ? usd0(x.sales) : '—') + td(ok ? usd0(fee(x)) : '—') + td(ok ? usd0(cog(x)) : '—')
           + td(ok ? (x.profitBasis === 'store' ? '≈' : '') + usd0(x.profit) : x ? (x.profitMissing === 'product cost' ? 'no cost yet' : 'no fees yet') : '—', 'font-weight:700' + (ok ? ';color:' + (x.profit < 0 ? '#b42d2d' : '#0b7a0b') : '')) + td(ok ? usd2(x.profitPerUnit) : '—')
           + td(n(r.free) + (r.duo ? '<small>can build</small>' : '')) + td(n(r.prep) + (r.pend ? '<small>+' + n0(r.pend) + ' to prep</small>' : '')) + td(n(r.way)) + '<td class="a">' + n(r.at) + '</td>'
           + td(c == null ? '—' : c > 365 ? '365+' : Math.floor(c) + 'd', 'font-weight:700') + td(E(r.need.label), 'font-weight:700;color:' + TONE[r.need.tone]) + '</tr>'; }).join('')
-      + '</tbody>' + (np ? '<tfoot><tr><td>Total</td>' + td(n0(sum(x => x.units))) + td(usd0(sum(x => x.sales))) + td(usd0(sum(fee))) + td(usd0(sum(x => x.profit))) + '<td colspan="7" style="text-align:left;font-weight:400">' + (miss ? miss + ' product' + (miss === 1 ? '' : 's') + ' with no cost or fees on file ' + (miss === 1 ? 'is' : 'are') + ' left out of the totals' : '') + '</td></tr></tfoot>' : '') + '</table>'
-      + '<p style="margin-top:10px;font-size:10px">Net profit = sales − Amazon’s fees, refunds and promotions − landed cost (product, supplies, labor, freight). Fees come from our own Amazon settlements; sales not settled yet use each listing’s recent rates (≈ = store average). It is before royalty, overhead and charges that aren’t tied to a product, so it won’t match net profit on the P&amp;L. Days left = (prepped + on the way + at Amazon) ÷ our 30-day pace.</p></body></html>');
+      + '</tbody>' + (np ? '<tfoot><tr><td>Total</td>' + td(n0(sum(x => x.units))) + td(usd0(sum(x => x.sales))) + td(usd0(sum(fee))) + td(usd0(sum(cog))) + td(usd0(sum(x => x.profit))) + '<td colspan="7" style="text-align:left;font-weight:400">' + (miss ? miss + ' product' + (miss === 1 ? '' : 's') + ' with no cost or fees on file ' + (miss === 1 ? 'is' : 'are') + ' left out of the totals' : '') + '</td></tr></tfoot>' : '') + '</table>'
+      + '<p style="margin-top:10px;font-size:10px">Net profit = sales − Amazon’s fees, refunds and promotions − item cost (our average price paid). Labor, supplies, freight, royalty and overhead are not taken out. Fees come from our own Amazon settlements; sales not settled yet use each listing’s recent rates (≈ = store average). Days left = (prepped + on the way + at Amazon) ÷ our 30-day pace.</p></body></html>');
     w.document.close(); w.focus(); setTimeout(() => { if (!w.closed) w.print(); }, 250);
   }
   function paintNeed(err) {
@@ -723,7 +729,7 @@
     const { attn, top, view, st, list } = needList(), topLow = top.filter(r => r.need.attn).length;
     tabs.innerHTML = [['attn', 'Needs attention (' + attn.length + ')'], ['top', 'Top 25 sellers' + (topLow ? ' · ' + topLow + ' low' : '')]].map(t => '<button class="d2-nabtn' + (view === t[0] ? ' on' : '') + '" aria-pressed="' + (view === t[0]) + '" data-naview="' + t[0] + '">' + t[1] + '</button>').join('');
     const age = naAge();
-    sub.textContent = 'Days left = prepped + on the way + at Amazon, at our 30-day sales pace' + (age ? ' · Amazon counts from ' + age : '') + '. Net profit is after Amazon fees and landed cost.' + (state.np && state.np.error ? ' Net profit didn’t load: ' + state.np.error + '.' : '');
+    sub.textContent = 'Days left = prepped + on the way + at Amazon, at our 30-day sales pace' + (age ? ' · Amazon counts from ' + age : '') + '. Net profit = sales − Amazon fees − item cost.' + (state.np && state.np.error ? ' Net profit didn’t load: ' + state.np.error + '.' : '');
     if (!list.length) { box.innerHTML = view === 'top' ? empty('chart', 'No sales yet', 'Your 25 best sellers show here once 30 days of sales are saved.', null) : empty('bell', 'All clear', 'Everything that sells has at least three weeks of stock at Amazon and enough here behind it.', null); return; }
     const shown = view === 'top' || state.naAll ? list : list.slice(0, NA_SHOW);
     const TONE = { bad: ['#fdecec', '#b42d2d'], warn: ['#fff5e0', '#a86b00'], ok: ['#e9f7ec', '#0b7a0b'], mute: ['#eef3f6', C.muted] };
