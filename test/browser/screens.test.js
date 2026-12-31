@@ -151,3 +151,29 @@ for (const size of ['desktop', 'phone']) test(`the new owner menu: off by defaul
   assert.deepStrictEqual(errs, []);
   await cx.close();
 });
+// Owner 12/31: tap a period and the graph shows it; what it says must be the table's own numbers.
+for (const size of ['desktop', 'phone']) test(`Home's graph follows the period picked (${size})`, { skip }, async () => {
+  const { cx, pg, errs, tab } = await open(size);
+  // enough days for this and last year, a different amount each day
+  await app.pool.query(`INSERT INTO inv_sales_daily(day,units,sales,est,orders) SELECT d::date, 5, 100 + EXTRACT(DOY FROM d) + 40 * (EXTRACT(YEAR FROM d) - 2024), 0, 5
+    FROM generate_series(make_date(EXTRACT(YEAR FROM CURRENT_DATE)::int - 1, 1, 1)::timestamp, CURRENT_DATE::timestamp, interval '1 day') d ON CONFLICT (day) DO NOTHING`);
+  await tab('admin'); await pg.fill('#adminPw', 'owner-pw'); await pg.press('#adminPw', 'Enter');
+  await pg.waitForSelector('#adminContent', { state: 'visible' });
+  await pg.evaluate(() => ownerMenuSet(true));
+  await pg.waitForSelector('.on tr[data-on="see:ytd"] td b');
+  assert.strictEqual(await pg.getAttribute('.on .picks [aria-pressed=true]', 'data-on'), 'pick:today');
+  const seen = new Set();
+  for (const k of ['7', '30', 'mtd', 'ytd']) for (const how of ['see', 'pick']) {
+    await pg.click('.on .picks [data-on="pick:today"]');
+    await pg.click(`.on button[data-on="${how}:${k}"]`);
+    const r = await pg.evaluate(k => { const t = [...document.querySelectorAll('.on tr[data-on="see:' + k + '"] td')].map(x => x.textContent), q = s => (document.querySelector(s) || {}).textContent;
+      const p = s => { const e = document.querySelector('#onChart ' + s); return e && e.getAttribute('d'); };
+      return { t, big: q('#onSales .big'), before: q('#onSales .key b'), cu: p('.cu'), pv: p('.pv'), on: document.querySelector('.on tr.sel').dataset.on, wide: document.documentElement.scrollWidth > innerWidth }; }, k);
+    assert.strictEqual(r.big, r.t[0], k + ': the total'); assert.strictEqual(r.before, r.t[1], k + ': the period before');
+    assert.ok(r.cu && r.pv && r.big !== '—', k + ' is drawn'); assert.strictEqual(r.on, 'see:' + k); assert.ok(!r.wide);
+    assert.strictEqual(await pg.evaluate(() => getComputedStyle(document.querySelector('.on tr.sel')).display), 'table-row');
+    if (how === 'see') { assert.ok(!seen.has(r.cu), 'each period has its own line'); seen.add(r.cu); await pg.waitForFunction(() => document.getElementById('onSales').getBoundingClientRect().top >= -1); }
+  }
+  assert.deepStrictEqual(errs, []);
+  await cx.close();
+});

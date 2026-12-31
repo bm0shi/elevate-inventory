@@ -79,7 +79,15 @@
   .on .big{font-size:52px;line-height:1.1;font-weight:850;letter-spacing:-1.6px;margin-top:4px}
   .on .vs{font-size:16px;font-weight:750;margin-top:2px}
   .on .up{color:var(--k-good,#0b7a0b)}.on .dn{color:var(--k-crit,#b42d2d)}
-  .on .chart{margin-top:12px}.on .chart svg{display:block}
+  .on .big.long{font-size:44px}
+  .on .key{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:12px;font-size:14px;font-weight:650;color:var(--k-ink2,#45545f)}
+  .on .key span{display:inline-flex;align-items:center;gap:7px}.on .key b{font-weight:800;color:var(--k-ink,#0b1f24)}
+  .on .key i{width:18px;height:0;border-top:4px solid var(--b-purple,#6d3fc0);border-radius:2px}.on .key i.pv{border-top:2px dashed var(--k-muted,#5a6773);border-radius:0}
+  .on .picks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin-top:14px;padding:3px;border-radius:14px;background:var(--b-chip,#f1f5f7)}
+  .on .picks button{min-height:44px;display:grid;place-items:center;border-radius:11px;font-size:14px;font-weight:700;color:var(--k-ink2,#45545f);white-space:nowrap}
+  .on .picks button[aria-pressed=true]{background:var(--b-card,#fff);color:var(--b-teal,#0d4450);font-weight:850;box-shadow:0 1px 3px rgba(16,24,40,.18)}
+  #onSales{scroll-margin-top:12px}
+  .on .chart{margin-top:8px}.on .chart svg{display:block}
   .on .nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:14px 6px}
   .on .nums button{display:flex;flex-direction:column;justify-content:flex-start;padding:4px 10px;border-radius:12px;min-width:0}
   .on .nums button+button{border-left:1px solid var(--k-line,#e3e9ee);border-radius:0}
@@ -101,12 +109,15 @@
   html .on table thead th{border-top:0!important;font-size:13.5px;font-weight:650;color:var(--k-ink2,#45545f)!important}
   html .on table tbody th{font-size:16px!important;letter-spacing:0!important}html .on table th:first-child{text-align:left;font-weight:700;color:var(--k-ink,#0b1f24)!important}
   html .on table td b{font-weight:850}
+  html .on table,html .on table tr,html .on table th,html .on table td{border-radius:0!important;box-shadow:none!important}
+  .on tbody tr{cursor:pointer}.on tbody th button{display:flex;align-items:center;min-height:28px;font-size:16px;font-weight:750;color:var(--b-teal,#0d4450)}
+  .on tbody tr.sel th button{font-weight:850;text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:5px}
   .on .lnk{min-height:44px;display:inline-flex;align-items:center;gap:4px;font-size:15px;font-weight:750;color:var(--b-teal,#0d4450)}.on .lnk svg{width:17px;height:17px}
   .on .foot{display:flex;flex-wrap:wrap;gap:4px 20px;padding:0 6px}
   .on .foot .lnk{color:var(--k-ink2,#45545f)}
   @media (max-width:440px){.on .cmp{display:none}}
   @media (min-width:1000px){
-    .on{gap:18px}.on .card{padding:22px 26px}.on .big{font-size:64px;letter-spacing:-2px}.on .list{padding:10px 26px}
+    .on{gap:18px}.on .card{padding:22px 26px}.on .big,.on .big.long{font-size:64px;letter-spacing:-2px}.on .list{padding:10px 26px}
     .on .two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:18px;align-items:start}
     .on .nums{padding:20px 6px}.on .nums button{padding:2px 22px}.on .nums .cap{font-size:15px}.on .nums .v{font-size:32px}.on .nums .s{font-size:14px}
     .on .foot{display:none}
@@ -114,7 +125,7 @@
   @media (max-width:999px){.on .two{display:contents}.on .nums{order:1}.on .need{order:2}.on .o3{order:3}}
   `;
 
-  let built = false, at = 'ownerhome', sec = 'Home', openSec = null, data = {}, loadNo = 0, autoAsked = false, poll = null, updText = '';
+  let built = false, at = 'ownerhome', sec = 'Home', openSec = null, data = {}, loadNo = 0, autoAsked = false, poll = null, updText = '', pick = 'today';
   const enabled = () => localStorage_get('ownerMenu') === 'new';
   const phone = () => window.innerWidth < 1000;
   const label = sub => { if (NAMES[sub]) return NAMES[sub]; const b = document.querySelector('.subtab[data-sub="' + sub + '"]'); if (!b) return sub; const t = [...b.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').replace(/[^\x20-\x7e’&]/g, '').trim(); return t || sub; };
@@ -165,6 +176,12 @@
     else if (act === 'sec') { sec = arg; openSec = null; showSubTab('ownerhome'); scrollTo(0, 0); }
     else if (act === 'open') { openSec = openSec === arg || (!openSec && at !== 'ownerhome' && sec === arg) ? '-' : arg; nav(); }
     else if (act === 'item') { const it = todo().find(x => x.key === arg); if (it) { if (it.sub) showSubTab(it.sub); else if (window.Attention && Attention.go) Attention.go(it); scrollTo(0, 0); } }
+    else if (act === 'pick' || act === 'see') {
+      pick = arg; draw();
+      const f = document.querySelector('#ownerHome button[data-on="' + act + ':' + arg + '"]'); if (f) f.focus({ preventScroll: true });
+      // a row is far below the graph on a phone: bring the graph into view
+      const c = $('onSales'); if (act === 'see' && c.getBoundingClientRect().top < 0) c.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
     else if (act === 'all') { data.all = !data.all; draw(); }
     else if (act === 'warehouse') { const t = [...document.querySelectorAll('.tab')].find(x => (x.getAttribute('onclick') || '').includes("'pendingprep'")); if (t) t.click(); scrollTo(0, 0); }
     else if (act === 'search') { if (window.Palette) Palette.open(); }
@@ -211,19 +228,35 @@
     return list.map((it, i) => ({ it, i })).sort((a, b) => (a.it.level === 'bad' ? 0 : 1) - (b.it.level === 'bad' ? 0 : 1) || a.i - b.i).map(x => x.it);
   }
 
-  // Today so far against all of yesterday, both added up hour by hour (Pacific, as Amazon counts the day).
-  function chart(st, w) {
-    const H = w > 500 ? 200 : 118, B = H - 18, run = a => { let t = 0; return (a || []).slice(0, 24).map(v => t += (+v || 0)); };
-    const y = run(st.ydayHourly), t = run(st.todayHourly).slice(0, st.nowHour + 1), max = Math.max(1, ...y, ...t);
-    const X = i => (i / 24) * (w - 4) + 2, Y = v => B - 3 - (v / max) * (B - 24), line = a => 'M' + X(0) + ' ' + Y(0) + a.map((v, i) => 'L' + X(i + 1).toFixed(1) + ' ' + Y(v).toFixed(1)).join('');
-    const ex = X(t.length), ey = Y(t[t.length - 1] || 0), yl = y.length ? Y(y[y.length - 1]) : 0, mut = 'var(--k-muted,#5a6773)', pur = 'var(--b-purple,#6d3fc0)';
-    const tx = (x, yy, a, s, f) => '<text x="' + x + '" y="' + yy + '" text-anchor="' + a + '" style="fill:' + f + ';font-size:13px;font-weight:750">' + s + '</text>';
-    const near = ex > w - 150 || ex < 60;
-    return '<svg data-nodark width="' + w + '" height="' + H + '" viewBox="0 0 ' + w + ' ' + H + '" fill="none" role="img" aria-label="Sales today so far against yesterday, hour by hour"><path d="M0 ' + B + 'H' + w + '" style="stroke:var(--k-line,#e3e9ee)"/>'
-      + (y.length ? '<path d="' + line(y) + '" style="stroke:' + mut + '" stroke-width="2" stroke-dasharray="4 5" stroke-linecap="round" stroke-linejoin="round"/>' : '')
-      + '<path d="' + line(t) + '" style="stroke:' + pur + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="' + ex + '" cy="' + ey + '" r="6" stroke-width="3" style="fill:' + pur + ';stroke:var(--b-card,#fff)"/>'
-      + (y.length ? tx(w - 2, Math.max(12, yl - 9), 'end', 'Yesterday', mut) : '') + (near ? '' : tx(ex, Math.max(12, ey - 13), 'middle', 'Today', pur))
-      + tx(0, H - 2, 'start', '12 AM', mut) + tx(w / 2, H - 2, 'middle', 'Noon', mut) + tx(w, H - 2, 'end', '12 AM', mut) + '</svg>';
+  // One graph for every period (owner 12/31: "if click last 7 days, 30 days or
+  // month to date, can we have it show the graph for that time period … also add
+  // a year to date option"): this period and the one before, each added up as it
+  // goes, so a line ends on the total beside it. Today runs by the hour against
+  // all of yesterday (Pacific, as Amazon counts the day); the rest by the day,
+  // over the same days Dash2.sales added up for the table.
+  const PICKS = [['today', 'Today', 'Today'], ['7', '7 days', 'Last 7 days'], ['30', '30 days', 'Last 30 days'], ['mtd', 'Month', 'Month to date'], ['ytd', 'Year', 'Year to date']];
+  const THAN = { 7: 'the 7 days before', 30: 'the 30 days before', mtd: 'last month to date', ytd: 'last year to date' };
+  const day = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  function lines(k, x) {
+    const run = a => { let t = 0; return a.map(v => t += (+v || 0)); };
+    if (k === 'today') {
+      const st = x.hourly; if (!st) return null;
+      return { cur: run(st.todayHourly.slice(0, st.nowHour + 1)), prev: run((st.ydayHourly || []).slice(0, 24)), n: 24, axis: ['12 AM', 'Noon', '12 AM'], names: ['Today', 'Yesterday, all day'], by: 'hour by hour' };
+    }
+    if (x.cur == null || !x.curDays.length) return null;
+    const of = ds => run(ds.map(d => (x.D.M[d] || {}).sales)), c = x.curDays, p = x.prevDays, last = c[c.length - 1];
+    const names = k === 'mtd' ? [mon(last.slice(0, 7)), mon(p[0].slice(0, 7))] : k === 'ytd' ? [last.slice(0, 4), p[0].slice(0, 4)] : ['Last ' + k + ' days', k + ' days before'];
+    const mid = c.length > 2 ? day(c[Math.floor((c.length - 1) / 2)]) : '';
+    return { cur: of(c), prev: x.prev == null ? [] : of(p), n: Math.max(c.length, x.prev == null ? 0 : p.length), axis: c.length > 1 ? [day(c[0]), mid, day(last)] : [day(c[0]), '', ''], names, by: 'day by day' };
+  }
+  function chart(L, w) {
+    const H = w > 500 ? 200 : 118, B = H - 18, max = Math.max(1, ...L.cur, ...L.prev), mut = 'var(--k-muted,#5a6773)', pur = 'var(--b-purple,#6d3fc0)';
+    const X = i => 2 + (i / L.n) * (w - 10), Y = v => B - 3 - (v / max) * (B - 13), line = a => 'M' + X(0) + ' ' + Y(0) + a.map((v, i) => 'L' + X(i + 1).toFixed(1) + ' ' + Y(v).toFixed(1)).join('');
+    const tx = (x, a, t) => t ? '<text x="' + x + '" y="' + (H - 2) + '" text-anchor="' + a + '" style="fill:' + mut + ';font-size:13px;font-weight:750">' + E(t) + '</text>' : '';
+    return '<svg data-nodark width="' + w + '" height="' + H + '" viewBox="0 0 ' + w + ' ' + H + '" fill="none" role="img" aria-label="' + E('Sales added up ' + L.by + ': ' + L.names[0] + (L.prev.length ? ' against ' + L.names[1] : '')) + '"><path d="M0 ' + B + 'H' + w + '" style="stroke:var(--k-line,#e3e9ee)"/>'
+      + (L.prev.length ? '<path class="pv" d="' + line(L.prev) + '" style="stroke:' + mut + '" stroke-width="2" stroke-dasharray="4 5" stroke-linecap="round" stroke-linejoin="round"/>' : '')
+      + '<path class="cu" d="' + line(L.cur) + '" style="stroke:' + pur + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="' + X(L.cur.length) + '" cy="' + Y(L.cur[L.cur.length - 1] || 0) + '" r="6" stroke-width="3" style="fill:' + pur + ';stroke:var(--b-card,#fff)"/>'
+      + tx(0, 'start', L.axis[0]) + tx(w / 2, 'middle', L.axis[1]) + tx(w, 'end', L.axis[2]) + '</svg>';
   }
   const hr = h => { h %= 24; return (h % 12 || 12) + (h < 12 ? ' AM' : ' PM'); };
   const mon = m => new Date(m + '-15T12:00:00Z').toLocaleString('en-US', { month: 'long' });
@@ -234,11 +267,13 @@
     if (sec !== 'Home') { drawSection(box); return; }
     const s = data.sales && data.sales.v, P = s && s.P, by = k => P && P.list.find(x => x.k === k), T = by('today'), H = T && T.hourly;
     const as = s && s.st && s.st.asOf ? 'as of ' + new Date(s.st.asOf).toLocaleString([], Object.assign({ hour: 'numeric', minute: '2-digit' }, H ? {} : { month: 'short', day: 'numeric' })) : '';
-    const d = T && T.cur != null && T.prev != null ? T.cur - T.prev : null;
-    const today = '<section class="card"><div class="head"><h2>Sales today</h2><span class="mut" role="status">' + E(updText || as) + '</span></div>'
-      + '<div class="big">' + (T ? (T.cur == null ? '—' : usd(T.cur)) : wait('sales')) + '</div>'
-      + '<div class="vs ' + (d == null ? 'mut' : d >= 0 ? 'up' : 'dn') + '">' + (d != null ? (Math.round(d) === 0 ? 'Even with ' : usd(Math.abs(d)) + (d > 0 ? ' ahead of ' : ' behind ')) + 'yesterday by ' + hr(T.hourly ? T.hourly.nowHour + 1 : 0) : data.sales && data.sales.err ? 'Sales didn’t load: ' + E(data.sales.err) : T ? 'Today’s orders haven’t been read yet' : '') + '</div>'
-      + '<div class="chart" id="onChart"></div></section>';
+    const x = pick === 'today' ? T : by(pick), L = x ? lines(pick, x) : null, name = PICKS.find(p => p[0] === pick)[2];
+    const d = x && x.cur != null && x.prev != null ? x.cur - x.prev : null, than = pick === 'today' ? 'yesterday by ' + hr(H ? H.nowHour + 1 : 0) : THAN[pick], big = x ? (x.cur == null ? '—' : usd(x.cur)) : wait('sales');
+    const today = '<section class="card" id="onSales"><div class="head"><h2>' + (pick === 'today' ? 'Sales today' : name) + '</h2><span class="mut" role="status">' + E(updText || (pick === 'today' ? as : x ? x.curLbl : '')) + '</span></div>'
+      + '<div class="big' + (x && big.length > 8 ? ' long' : '') + '">' + big + '</div>'
+      + '<div class="vs ' + (d == null ? 'mut' : d >= 0 ? 'up' : 'dn') + '">' + (d != null ? (Math.round(d) === 0 ? 'Even with ' : usd(Math.abs(d)) + (d > 0 ? ' ahead of ' : ' behind ')) + E(than) : data.sales && data.sales.err ? 'Sales didn’t load: ' + E(data.sales.err) : !x ? '' : pick === 'today' ? 'Today’s orders haven’t been read yet' : x.cur == null ? 'Some of these days haven’t been read from Amazon yet' : 'No earlier sales to compare with') + '</div>'
+      + (L ? '<div class="key"><span><i></i>' + E(L.names[0]) + '</span>' + (L.prev.length ? '<span><i class="pv"></i>' + E(L.names[1]) + ' <b>' + usd(L.prev[L.prev.length - 1]) + '</b></span>' : '') + '</div><div class="chart" id="onChart"></div>' : '')
+      + '<div class="picks" role="group" aria-label="Graph period">' + PICKS.map(p => '<button data-on="pick:' + p[0] + '" aria-pressed="' + (p[0] === pick) + '">' + p[1] + '</button>').join('') + '</div></section>';
     const list = todo(), shown = data.all ? list : list.slice(0, phone() ? 3 : 4), un = (window.Attention && Attention.unchecked ? Attention.unchecked() : []);
     const need = '<section class="card need"><h2>Needs your decision</h2>' + (shown.length ? shown.map(it => '<button class="row" data-on="item:' + E(it.key) + '"><span class="dot' + (it.level === 'bad' ? ' bad' : '') + '"></span><span class="t"><b>' + E(it.title) + '</b><span class="mut">' + (it.detailHtml ? E(it.detailText || '') : E(it.detail || '')) + '</span></span>' + GO + '</button>').join('') : '<p class="mut" style="margin:10px 0 4px">' + (un.length ? 'Nothing found so far.' : 'Nothing is waiting on you.') + '</p>')
       + (list.length > shown.length || data.all && list.length > 3 ? '<button class="lnk" data-on="all">' + (data.all ? 'Show fewer' : 'Show all ' + list.length) + '</button>' : '') + (un.length ? '<p class="mut" style="margin:6px 0 0">Could not check: ' + E(un.join(', ')) + '</p>' : '') + '</section>';
@@ -250,10 +285,10 @@
       + num('fcash', 'Safe to draw', c && c.safeToDraw != null ? usd(c.safeToDraw) : wait('cash'), err('cash') ? 'didn’t load' : c ? (c.latest ? 'balances from ' + new Date(String(c.latest.as_of).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'enter your balances') : '')
       + num('dashboard', 'Running low', l ? String(l.low) : wait('low'), err('low') ? 'didn’t load' : l ? 'of your top ' + l.of + ' sellers' : '', l && l.low ? 'dn' : '') + '</section>';
     const row = (k, n) => { const x = by(k); if (!x) return ''; const g = x.cur != null && x.prev > 0 ? (x.cur - x.prev) / x.prev * 100 : null;
-      return '<tr><th scope="row">' + n + '</th><td><b>' + (x.cur == null ? '—' : usd(x.cur)) + '</b></td><td class="cmp mut">' + (x.prev == null ? '—' : usd(x.prev)) + '</td><td class="' + (g == null ? '' : g >= 0 ? 'up' : 'dn') + '"><b>' + (g == null ? '—' : (g >= 0 ? '+' : '−') + Math.abs(g).toFixed(1) + '%') + '</b></td></tr>'; };
+      return '<tr data-on="see:' + k + '"' + (k === pick ? ' class="sel"' : '') + '><th scope="row"><button data-on="see:' + k + '" aria-label="Graph ' + n.toLowerCase() + '">' + n + '</button></th><td><b>' + (x.cur == null ? '—' : usd(x.cur)) + '</b></td><td class="cmp mut">' + (x.prev == null ? '—' : usd(x.prev)) + '</td><td class="' + (g == null ? '' : g >= 0 ? 'up' : 'dn') + '"><b>' + (g == null ? '—' : (g >= 0 ? '+' : '−') + Math.abs(g).toFixed(1) + '%') + '</b></td></tr>'; };
     const past = '<section class="card o3"><table><thead><tr><th scope="col">Gross sales</th><th scope="col">Sales</th><th scope="col" class="cmp">Before</th><th scope="col">Change</th></tr></thead><tbody>' + row('7', 'Last 7 days') + row('30', 'Last 30 days') + row('mtd', 'Month to date') + row('ytd', 'Year to date') + '</tbody></table><button class="lnk" data-on="go:dashboard">Open the full dashboard' + GO + '</button></section>';
     box.innerHTML = '<div class="on"><div class="head"><h1>Home</h1><button class="upd" data-on="update"' + (updText ? ' disabled' : '') + '>' + (updText || 'Update today') + '</button></div><div class="two">' + today + need + '</div>' + nums + past + '<div class="foot o3"><button class="lnk" data-on="old">Use the old menu</button></div></div>';
-    const cb = $('onChart'); if (cb && H) cb.innerHTML = chart(H, cb.clientWidth);
+    const cb = $('onChart'); if (cb && L) cb.innerHTML = chart(L, cb.clientWidth);
   }
   // A section on a phone: its pages, with the answer beside the ones Home has already read.
   function drawSection(box) {
@@ -267,7 +302,7 @@
     home() { build(); at = 'ownerhome'; if (sec !== 'Home' && !phone()) sec = 'Home'; sync(); draw(); if (sec === 'Home' || !data.sales) load(); },
     // any other Admin page opened, from this menu, a link or the search box
     page(name) { at = name; sec = secOf(name); openSec = null; sync(); },
-    start() { sec = 'Home'; data.all = false; },
+    start() { sec = 'Home'; data.all = false; pick = 'today'; },
     sync, SECTIONS,
   };
 })();
