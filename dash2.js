@@ -1321,6 +1321,16 @@
 
   window.Dash2 = {
     render, stockNeed,
+    sales: periods,   // Home (screens/ownerhome.js) shows these same periods
+    // how many of the top 25 sellers the Needs attention table flags as low
+    async lowTop() {
+      const wants = [api('/api/our-sold30?to=today').then(d => { if (d && d.ok) window._soldNow = d; })];
+      if (typeof ssAvg !== 'undefined' && !ssAvg && typeof loadSsAvg === 'function') wants.push(loadSsAvg());
+      await Promise.all(wants);
+      if (!window._soldNow || !(products || []).some(p => p.fba_as_of)) throw new Error('no Amazon stock count yet');
+      const top = needRows().filter(r => r.sold > 0).sort((a, b) => b.sold - a.sold).slice(0, 25);
+      return { of: top.length, low: top.filter(r => r.need.attn && !r.stopped).length };
+    },
     // a cost typed in the "no cost yet" list: redraw the value card with it
     repaintStock() { inventory().then(paintInventory).catch(() => {}); },
     isOn() { return store.get('dashView') !== 'classic'; },

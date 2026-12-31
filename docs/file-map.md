@@ -73,13 +73,13 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
-| `index.html` | 10852 | 244.6k |  |  |
-| `dash2.js` | 1329 | 34.1k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
+| `index.html` | 10862 | 244.8k |  |  |
+| `dash2.js` | 1339 | 34.2k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
 | `onhand2.js` | 857 | 20.2k | On Hand — the new look (owner: "premium, polished, production ready"; Classic stays one click away). |  |
 | `theme3.js` | 261 | 3.6k | BOLD look: light / dark, per device (owner 11/13: "there's a light mode and dark mode right"). |  |
 | `palette.js` | 436 | 7.9k | Search everything (owner's #5): one box, opened with ⌘K / Ctrl+K anywhere, "/" when not typing (On Hand's new look keeps "/" for its own search), or t |  |
 | `tablet.js` | 155 | 2.4k | Tablet mode for the floor (owner's #6), per device: html.tablet, switched with the header's "Tablet" button (localStorage tabletMode='1'; the class is |  |
-| `attention-ui.js` | 182 | 3.1k | Needs attention (owner 12/19: "a persistent Needs attention / Action Center … only actionable items … make the exceptions the first thing people see") |  |
+| `attention-ui.js` | 186 | 3.2k | Needs attention (owner 12/19: "a persistent Needs attention / Action Center … only actionable items … make the exceptions the first thing people see") |  |
 | `sw.js` | 89 | 1.3k | Elevate Inventory's service worker: the app installs to the home screen and still OPENS when the warehouse Wi-Fi drops (owner 11/3, "add to home scree |  |
 
 ## Front end: screens
@@ -90,6 +90,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `screens/finance.js` | 1271 | 29.9k | Finance screens (Admin → Money): P&L, Product Profit, Cash & Draws, Data Sources, the weekly auto-refresh card, the missing-cost worklist, fees from A |  |
 | `screens/money.js` | 368 | 10k | Reimbursements and Stuck at Amazon (Admin → Money), and the hazmat storage request. |  |
 | `screens/orders.js` | 884 | 25.9k | Suggested Orders (Cosmoprof), Smart Scout Orders, the Smart Scout screen and its uploads, Item Locations, and the order sheet / CSV (Admin → Planning) |  |
+| `screens/ownerhome.js` | 271 | 7k | Owner menu and Home (Admin → "Try the new menu"): five sections, a sidebar on desktop, a bar at the bottom on a phone, and Home. |  |
 | `screens/planning.js` | 673 | 19.2k | Products to Add, Brand Finder and Price List Check (Admin → Planning). |  |
 | `screens/proofinv.js` | 138 | 3.5k | Invoices for Amazon (Admin → Planning). |  |
 | `screens/repricer.js` | 304 | 7.8k | Repricer (Admin → Prices): the night price drop. |  |

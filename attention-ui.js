@@ -71,6 +71,7 @@
       return [{ key: 'low-cover', level: w.worst < URGENT_DAYS ? 'bad' : 'warn', icon: '📦',
         title: rows.length + (rows.length === 1 ? ' listing' : ' listings') + ' under 3 weeks at Amazon with stock on the shelf',
         detailHtml: 'Lowest: ' + nm + ' · ' + Math.max(0, Math.round(w.worst)) + ' days left, ' + Number(w.free).toLocaleString() + ' free here. Prep and send these next.',
+        detailText: Math.max(0, Math.round(w.worst)) + ' days left on the lowest, ' + Number(w.free).toLocaleString() + ' on your shelf',
         go: owner ? { tab: 'admin', sub: 'orderwatch' } : { tab: 'onhand', click: '#oh2Lay [data-lay="restock"]' } }];
     } catch (e) { return null; }
   }
@@ -108,7 +109,9 @@
   }
   const isOpen = () => { const v = store.get('attOpen'); return v == null ? window.innerWidth > 760 : v === '1'; };
 
+  let onLoad = null;
   function draw() {
+    if (onLoad) onLoad();
     const b = el(); if (!b) return;
     const list = items(), unchecked = server.unchecked || [];
     if (!signedIn() || (!list.length && !unchecked.length)) { b.style.display = 'none'; b.innerHTML = ''; return; }
@@ -178,5 +181,6 @@
     setInterval(() => load(), 300000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-  window.Attention = { refresh: () => load(true) };
+  // Home (screens/ownerhome.js) lists the same items, by the same rules.
+  window.Attention = { refresh: cb => { if (cb) onLoad = cb; load(!cb); if (cb) cb(); }, items, go, unchecked: () => server.unchecked || [] };
 })();
