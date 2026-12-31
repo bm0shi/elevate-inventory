@@ -65,7 +65,7 @@ async function start({ dir = path.join(__dirname, '..', '..'), db = DB_URL, port
   if (wipe) await wipeDb(db); else await verify(db);
   const pool = new Pool({ connectionString: db });
   const child = spawn(process.execPath, [path.join(dir, 'server.js')], {
-    env: { PATH: process.env.PATH, DATABASE_URL: db, PORT: String(port), APP_PASSWORD: APP_PW, OWNER_PASSWORD: OWNER_PW, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    env: { PATH: process.env.PATH, DATABASE_URL: db, PORT: String(port), APP_PASSWORD: APP_PW, OWNER_PASSWORD: OWNER_PW, SALES_EVERY_MIN: '0', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   await new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('server did not start:\n' + log)), 60000);

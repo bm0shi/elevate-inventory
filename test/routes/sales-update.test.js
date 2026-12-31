@@ -54,3 +54,19 @@ test('a refused orders report ends the update only once the refunds are finished
   assert.ok(j.error);
   assert.ok(log.includes('money page 3'), 'it ended while refunds were still being read: ' + log.join(', '));
 });
+// Owner 12/31: every hour by itself. Here "an hour" is 6 seconds.
+test('it runs by itself, waits after a good one, and a failed one keeps the last numbers', { skip }, async () => {
+  failOrders = false; finPages = 1; readyAfter = 0;
+  await app.stop();
+  const port = amz.address().port; log = [];
+  app = await start({ env: { SPAPI_BASE_URL: `http://127.0.0.1:${port}`, LWA_TOKEN_URL: `http://localhost:${port}/token`, AMAZON_CLIENT_ID: 'c', AMAZON_CLIENT_SECRET: 's', AMAZON_REFRESH_TOKEN: 'r', SALES_EVERY_MIN: '0.1' } });
+  const today = async () => ((await app.pool.query("SELECT data FROM inv_cache WHERE cache_key='sales_today'")).rows[0] || {}).data;
+  const asked = () => log.filter(x => x === 'report asked').length;
+  let t = null; for (let i = 0; i < 100 && !(t = await today()); i++) await wait(200);
+  assert.ok(t && t.todayHourly.concat(t.ydayHourly).some(v => v > 0), 'no one pressed the button');
+  assert.strictEqual(asked(), 1);
+  failOrders = true;
+  for (let i = 0; i < 120 && asked() < 2; i++) await wait(200);
+  assert.ok(asked() >= 2, 'it tried again'); await wait(500);
+  assert.deepStrictEqual(await today(), t, 'the last good numbers stay');
+});

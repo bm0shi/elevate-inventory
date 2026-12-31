@@ -7,7 +7,7 @@ const { P, skip } = T;
 const K = { shampoo: 'FBM-33.8OZ-TEST-BRAND-SHAMPOO', duo: 'FBM-DUO-33.8OZ-TEST-BRAND-SHAMPOO-COND' };
 
 const live = {}, writes = [];              // fake Amazon: sku → listing; every change sent
-let app, fake, fbm, base, template = 'Something else', down = false, drop = false;
+let app, fake, fbm, base, template = 'Something else', down = false, drop = false, orders = [], ordersDown = false;
 const FBA = { 'SKU-SH': P.shampoo, 'SKU-CO': P.cond, 'SKU-DUO': P.duo, 'SKU-SP': P.spray, 'SKU-GEL': P.extra };
 const seedFba = () => { for (const [sku, asin] of Object.entries(FBA)) live[sku] = { asin, price: 34, fba: true }; };
 const show = (sku, l) => ({ sku, summaries: [{ marketplaceId: 'ATVPDKIKX0DER', asin: l.asin, productType: 'SHAMPOO', status: l.fba || l.qty > 0 ? ['BUYABLE'] : ['DISCOVERABLE'] }],
@@ -22,7 +22,7 @@ test.before(async () => {
       if (u.pathname === '/sellers/v1/marketplaceParticipations') return send(200, { payload: [{ marketplace: { id: 'ATVPDKIKX0DER' }, storeName: 'Test Store' }] });
       if (u.pathname.startsWith('/definitions/')) return send(200, { schema: { link: { resource: base + '/schema' } } });
       if (u.pathname === '/schema') return send(200, { properties: { merchant_shipping_group: { items: { properties: { value: { enum: ['legacy', 'mt-1'], enumNames: ['Default', template] } } } } } });
-      if (u.pathname === '/orders/2026-01-01/orders') return send(200, { orders: [] });
+      if (u.pathname === '/orders/2026-01-01/orders') return ordersDown ? send(400, { errors: [{ message: 'down' }] }) : send(200, { orders });
       const m = /^\/listings\/2021-08-01\/items\/ATESTSELLER(?:\/(.+))?$/.exec(u.pathname); if (!m) return send(404, { errors: [{ message: 'not in the fake' }] });
       if (!m[1]) return send(200, { items: Object.entries(live).filter(([, l]) => l.asin === u.searchParams.get('identifiers')).map(([s, l]) => show(s, l)) });
       const sku = decodeURIComponent(m[1]), b = body ? JSON.parse(body) : null, preview = u.searchParams.get('mode') === 'VALIDATION_PREVIEW';
@@ -115,8 +115,24 @@ test('quantity follows free stock, and a duo shares the bottles', { skip }, asyn
 test('quantity goes down but never up while orders can’t be read', { skip }, async () => {
   await sync(P.shampoo); const was = live[K.shampoo].qty; assert.strictEqual(was, 10);
   await q("UPDATE inv_cache SET data=jsonb_set(data,'{at}',to_jsonb('2020-01-01T00:00:00Z'::text)) WHERE cache_key='fbm_poll'");
+  ordersDown = true;
   await post('update', { asin: P.shampoo, maxQty: 20, shipCost: 7 }); assert.strictEqual(live[K.shampoo].qty, 10);
   await post('update', { asin: P.shampoo, maxQty: 5, shipCost: 7 }); assert.strictEqual(live[K.shampoo].qty, 5);
+  ordersDown = false; await sync(P.shampoo);
+});
+// 12/31, when the check went from every 5 minutes to hourly: 4 sell, Amazon drops
+// its own count to 6, then stock here falls to 9. Sending 9 would sell 3 again.
+test('orders not read for an hour are read before a quantity changes', { skip }, async () => {
+  await post('update', { asin: P.shampoo, maxQty: 10, shipCost: 7 }); await sync(P.shampoo); assert.strictEqual(live[K.shampoo].qty, 10);
+  const old = new Date(Date.now() - 55 * 60000).toISOString();
+  await q("UPDATE inv_cache SET data=$1 WHERE cache_key='fbm_poll'", [JSON.stringify({ v: 2, at: old, cursor: old, startedAt: old, wideAt: old })]);
+  orders = [{ orderId: 'NEW-1', createdTime: new Date(Date.now() - 20 * 60000).toISOString(), fulfillment: { fulfillmentStatus: 'UNSHIPPED', fulfilledBy: 'MERCHANT' }, orderItems: [{ quantityOrdered: 4, product: { sellerSku: K.shampoo, asin: P.shampoo } }] }];
+  live[K.shampoo].qty = 6;
+  await q('UPDATE inv_stock SET onhand=9 WHERE asin=$1', [P.shampoo]);
+  await post('update', { asin: P.shampoo, maxQty: 10, shipCost: 7 });
+  assert.strictEqual((await q("SELECT qty FROM inv_fbm_holds WHERE order_id='NEW-1' AND state='held'")).rows[0].qty, 4);
+  assert.ok(live[K.shampoo].qty + (live[K.duo] ? live[K.duo].qty : 0) <= 5, 'units already sold went back up for sale');
+  orders = []; await q("DELETE FROM inv_fbm_holds WHERE order_id='NEW-1'"); await q('UPDATE inv_stock SET onhand=240 WHERE asin=$1', [P.shampoo]);
   await sync(P.shampoo);
 });
 test('price follows FBA, the night drop down and back up; a price changed in Seller Central goes back', { skip }, async () => {

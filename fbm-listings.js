@@ -8,10 +8,10 @@ const L = require('./lib/fbm-listings');
 const { heldSql } = require('./lib/fbm');
 const { skuKey } = require('./lib/reprice');
 
-const PRICE_MS = 10 * 60000, STATUS_MS = 10 * 60000, FRESH_ORDERS_MS = 12 * 60000;
+const PRICE_MS = 10 * 60000, STATUS_MS = 10 * 60000, FRESH_ORDERS_MS = 12 * 60000, READ_FIRST_MS = 5 * 60000;
 const money = n => '$' + Number(n).toFixed(2);
 
-module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, sendAlert, badQty }) => {
+module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, sendAlert, badQty, pollFbmOrders }) => {
   const cache = async k => ((await pool.query('SELECT data FROM inv_cache WHERE cache_key=$1', [k])).rows[0] || {}).data || null;
   const pausedAll = async () => !!((await cache('fbm_paused')) || {}).on;
   // One job at a time talks to Amazon about FBM (the minute's check, a publish, a pause).
@@ -154,8 +154,19 @@ module.exports = (app, { pool, ownerAuth, spapi, requireAccount, saveCache, send
       if (!lockAlerted) { lockAlerted = true; sendAlert('FBM listings are not being updated', e.message + '\n\nAdmin → FBM.', { tags: 'warning' }); }
       return { n: rows.length, failed: rows.length, error: e.message };
     }
-    const poll = (await cache('fbm_poll')) || {}, ordersFresh = Date.now() - Date.parse(poll.at || 0) < FRESH_ORDERS_MS;
-    const want = (await wanted()).qty, old = (t, ms) => !t || Date.now() - new Date(t).getTime() > ms;
+    let poll = (await cache('fbm_poll')) || {}, want = (await wanted()).qty;
+    const old = (t, ms) => !t || Date.now() - new Date(t).getTime() > ms;
+    // The orders are read hourly (12/31), and Amazon lowers a listing itself on
+    // each sale: a quantity worked out without the newest orders would put units
+    // already sold back up. So when one is about to change, read them first (at
+    // most every 5 minutes), then work the quantities out again.
+    const changing = r => { const q = all || r.state === 'paused' ? 0 : want[r.asin] || 0; return q > 0 && r.on_amazon && q !== r.sent_qty && !(r.retry_at && new Date(r.retry_at) > new Date()); };
+    if (pollFbmOrders && old(poll.at, READ_FIRST_MS) && old(poll.errorAt, READ_FIRST_MS) && rows.some(changing)) {
+      await pollFbmOrders();
+      poll = (await cache('fbm_poll')) || {}; want = (await wanted()).qty;
+      rows = (await pool.query("SELECT * FROM inv_fbm_listings WHERE state<>'removed' ORDER BY asin")).rows;
+    }
+    const ordersFresh = Date.now() - Date.parse(poll.at || 0) < FRESH_ORDERS_MS;
     let failed = 0;
     // When the repricer last touched each FBA SKU: FBM follows on the next minute, down and back up.
     const moved = {};
