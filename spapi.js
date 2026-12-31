@@ -372,9 +372,10 @@ async function pullReportWindows(reportType, fromMs, onProgress, label, maxDays 
   const zlib = require('zlib');
   const wins = reportWindows(Math.ceil((Date.now() - fromMs) / 86400000), Date.now(), maxDays);
   let failed = [];
-  // polls: 5 s each. A window that fails is asked again once at the end with
-  // twice the time (owner: a full sales pull kept ~200 orders when one busy
-  // month timed out).
+  // polls: 2 s for the first 40 s (12/31: a small report is often ready between
+  // two 5 s looks; Amazon allows 2 a second), then 5 s each.
+  // A window that fails is asked again once at the end with twice the time
+  // (owner: a full sales pull kept ~200 orders when one busy month timed out).
   const one = async ([start, end], polls = 60) => {
     let reportId = null;
     for (let tries = 0; !reportId; tries++) {
@@ -387,8 +388,8 @@ async function pullReportWindows(reportType, fromMs, onProgress, label, maxDays 
         throw e;
       }
     }
-    for (let i = 0; i < polls; i++) {   // ~5 minutes per report, 10 on the retry
-      await sleep(5000);
+    for (let i = 0; i < polls + 12; i++) {   // ~5 minutes per report, 10 on the retry
+      await sleep(i < 20 ? 2000 : 5000);
       const st = await http.get(`${SP_API_BASE}/reports/2021-06-30/reports/${reportId}`);
       const status = st.data.processingStatus;
       if (status === 'DONE') {
@@ -451,7 +452,7 @@ async function getFinancialEvents(fromMs, onProgress) {
         token = payload.NextToken || null;
         n++;
         if (onProgress) onProgress(`money events: month ${w + 1} of ${wins.length}, page ${n}…`);
-        await sleep(2100);
+        if (token || w < wins.length - 1) await sleep(2100);   // nothing left to pace after the last page
       } while (token);
     } catch (e) {
       failed.push([start, stop, e.response ? e.response.status + ' ' + JSON.stringify(e.response.data || '').slice(0, 160) : e.message]);

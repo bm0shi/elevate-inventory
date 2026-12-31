@@ -480,7 +480,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'clear-errors-camera-1231';
+const BUILD_ID = 'update-bar-1231';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -10361,6 +10361,15 @@ function startSalesPull(full) {
   salesJob = { running: true, mode: full ? 'full' : 'today', progress: full ? 'asking Amazon…' : 'asking Amazon for today’s orders…',
     startedAt: new Date().toISOString(), steps, step: 1, stepAt: new Date().toISOString() };
   const stepTo = (label, text) => { const i = steps.indexOf(label); if (i >= 0) { salesJob.step = i + 1; salesJob.stepAt = new Date().toISOString(); } if (text) salesJob.progress = text; };
+  // Refunds and fees come from another Amazon service, so the quick update reads
+  // them while Amazon builds the orders report (owner 12/31: "takes forever");
+  // one after the other is kept for the full pull. Never rejects.
+  let finNote = null, finSay = null;
+  const readFin = async () => {
+    try { const fr = await pullFinEvents(fromDay, p => { finSay = p; if (salesJob.step === steps.length) salesJob.progress = p; }); if (fr.failed) finNote = fr.failed + ' month(s) of refunds Amazon couldn’t return; saved from ' + fr.from; else salesJob.ready = ['Refunds & fees']; }
+    catch (e) { finNote = 'refunds not read: ' + e.message; }
+  };
+  const finEarly = full ? null : readFin();
   (async () => {
     try {
       const r = await getOrderRecords(fromMs, p => { salesJob.progress = p; });
@@ -10376,19 +10385,22 @@ function startSalesPull(full) {
       const n = await saveSalesDays(r.records, from, skip);
       applyFbmOrders(r.records, full ? 'full sales pull' : 'Update today');
       // the full pull also reads returns over the same stretch
-      let retNote = null, finNote = null;
+      let retNote = null;
       if (full) {
         try { stepTo('Returns', 'reading returns…'); const rr = await pullReturns(fromDay, p => { salesJob.progress = p; }); if (rr.failed) retNote = rr.failed + ' month(s) of returns Amazon couldn’t build'; }
         catch (e) { retNote = 'returns not read: ' + e.message; }
       }
       // refunds and fees, on time (financial events): the same stretch
-      try { stepTo('Refunds & fees', 'reading refunds and fees…'); const fr = await pullFinEvents(fromDay, p => { salesJob.progress = p; }); if (fr.failed) finNote = fr.failed + ' month(s) of refunds Amazon couldn’t return; saved from ' + fr.from; }
-      catch (e) { finNote = 'refunds not read: ' + e.message; }
+      stepTo('Refunds & fees', finSay || 'reading refunds and fees…');
+      await (finEarly || readFin());
       salesJob = { running: false, done: true, mode: salesJob.mode, days: n, from, returnsNote: retNote, refundsNote: finNote, steps, startedAt: salesJob.startedAt,
         orders: r.records.length, gaps,
         note: r.failed.length ? 'Amazon couldn’t build ' + gaps.join(', ') + ' (' + r.failed[0][2] + '); every other day was saved. Pull again later to fill ' + (gaps.length === 1 ? 'it' : 'them') + '.' : null, at: new Date().toISOString() };
       console.log(`[Sales] ${salesJob.mode} pull: ${n} days saved from ${from}.`);
-    } catch (e) { salesJob = { running: false, error: e.message, mode: salesJob.mode, at: new Date().toISOString() }; console.error('[Sales] pull failed:', e.message); }
+    } catch (e) {
+      await finEarly;   // not finished while its other half still writes: a new pull could start beside it
+      salesJob = { running: false, error: e.message, mode: salesJob.mode, at: new Date().toISOString() }; console.error('[Sales] pull failed:', e.message);
+    }
     if (salesFullQueued) { salesFullQueued = false; startSalesPull(true); }
   })();
 }
