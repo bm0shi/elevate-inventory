@@ -8580,7 +8580,7 @@ function sortRows(key, rows, get){
 // avg (Paul Mitchell listings; other brands show their whole-listing sales and
 // no 3P cover). Worst = the sooner of the two, the default sort. Display only.
 let _owF=null;
-function owF(){ if(!_owF){ _owF={nosales:false, amazon:false, q:''}; try{ Object.assign(_owF, JSON.parse(localStorage.getItem('owF')||'{}')); }catch(e){} } return _owF; }
+function owF(){ if(!_owF){ _owF={nosales:false, amazon:false, q:'', min3:'', minUs:'', either:false, slow:false}; try{ Object.assign(_owF, JSON.parse(localStorage.getItem('owF')||'{}')); }catch(e){} } return _owF; }
 function owSave(){ try{ localStorage.setItem('owF', JSON.stringify(owF())); }catch(e){} }
 function loadOrderWatch(){
   const el=document.getElementById('owBody'); if(!el) return;
@@ -8643,14 +8643,60 @@ function owStoppedBox(all){
       +'<td style="text-align:center;font-weight:900;color:'+(x.left?'#c0392b':'#1e8449')+'">'+(x.left==null?'—':x.left?n(x.left)+(x.r.prep>0?'<div class="hint" style="font-size:10.5px;margin:0;color:#c0392b">don\'t send the prepped ones; relabel as singles</div>':''):'✓ sells out')+'</td></tr>').join('')
     +'</tbody></table></div></div>';
 }
-function renderOrderWatch(){
-  const el=document.getElementById('owBody'); if(!el) return;
-  const F=owF(), all=owRows();
+// Minimums (owner 12/31: "a filter here for minimum 3p/avg and our sold qty …
+// if a sku is only selling 2 a month, I don't want to see it certain times when
+// order planning"). Each works alone; with both set a listing has to reach both,
+// or either one: a good seller we ran out of shows 0 sold by us, and "both"
+// would hide the very thing to order. A figure that hasn't loaded hides nothing.
+function owSlow(r){
+  const F=owF(), m3=+F.min3||0, mu=+F.minUs||0;
+  const lo3=m3>0&&!!ssAvg&&Math.round(r.avg!=null?r.avg:r.total||0)<m3, loU=mu>0&&r.sold!=null&&r.sold<mu;
+  return m3>0&&mu>0&&F.either ? lo3&&loU : lo3||loU;
+}
+// What the screen lists, in its order: the PDF prints the top of this same list.
+function owView(){
+  const F=owF(), all=owRows(), q=String(F.q||'').toLowerCase().trim();
   const hidNo=all.filter(r=>r.noSales), hidAmz=all.filter(r=>r.amazonOnly&&!r.noSales);
-  const q=String(F.q||'').toLowerCase().trim();
-  let rows=all.filter(r=>(F.nosales||!r.noSales)&&(F.amazon||!r.amazonOnly)&&(!q||(String(r.name)+' '+r.asin).toLowerCase().includes(q)));
+  const on=all.filter(r=>(F.nosales||!r.noSales)&&(F.amazon||!r.amazonOnly)&&(!q||(String(r.name)+' '+r.asin).toLowerCase().includes(q)));
+  const hidSlow=on.filter(r=>!r.noSales&&owSlow(r));
+  let rows=F.slow?on:on.filter(r=>r.noSales||!owSlow(r));
   sortState('ow','worst',1);
   rows=sortRows('ow', rows, { name:r=>String(r.name||''), prep:r=>r.prep, way:r=>r.way, at:r=>r.at, fba:r=>r.fba, sold:r=>r.sold, avg:r=>r.avg!=null?r.avg:r.total, ours:r=>r.coverOurs, p3:r=>r.cover3p, worst:r=>r.worst, free:r=>r.free });
+  return {F, all, rows, hidNo, hidAmz, hidSlow};
+}
+// Typing in a box redraws the screen after a pause and puts the cursor back.
+function owType(id,k,v){ owF()[k]=v; owSave(); clearTimeout(window._owT); window._owT=setTimeout(()=>{ if(document.activeElement&&document.activeElement.id!==id){ renderOrderWatch(); return; }
+  renderOrderWatch(); const i=document.getElementById(id); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } },350); }
+function owMin(id,k,v){ const n=String(v||'').replace(/\D/g,'').slice(0,5); const i=document.getElementById(id); if(i&&i.value!==n) i.value=n; owType(id,k,+n?String(+n):''); }
+// PRINT / PDF (owner 12/31: "give me a way to print this as pdf and ask me top
+// how many … ie top 23 or top 50"): the top of the list as filtered and sorted.
+let _owAsk=false;
+function owPrintAsk(){ _owAsk=!_owAsk; renderOrderWatch(); if(_owAsk){ const i=document.getElementById('owTop'); if(i) i.scrollIntoView({block:'nearest'}); } }
+function owPrint(top){
+  clearTimeout(window._owT);
+  const {F,rows}=owView(), n=top==='all'?rows.length:Math.floor(+top);
+  if(!(n>0)){ toast('Type how many to print',true); return; }
+  if(!rows.length){ toast('Nothing in the list to print',true); return; }
+  const w=window.open('','_blank'); if(!w){ toast('Allow pop-ups to print',true); return; }
+  const list=rows.slice(0,n), num=v=>v==null?'—':Number(v).toLocaleString('en-US'), td=(v,st)=>'<td'+(st?' style="'+st+'"':'')+'>'+v+'</td>';
+  const cov=d=>td(d==null?'—':Math.round(d).toLocaleString('en-US')+'d','font-weight:700;color:'+(d==null?'#555':d<21?'#b42d2d':d<45?'#8a5700':'#0b7a0b'));
+  const st=sortState('ow'), COL={name:'Listing',free:'On shelf',prep:'Prepped',way:'On the way',at:'At Amazon',fba:'FBA total',sold:'We sold 30d',avg:'3P avg / mo',ours:'Cover · ours',p3:'Cover · 3P',worst:'Worst'};
+  const m3=+F.min3||0, mu=+F.minUs||0, mins=F.slow?[]:[m3?'3P avg at least '+num(m3):'', mu?'we sold at least '+num(mu):''].filter(Boolean);
+  const how=['Sorted by '+COL[st.col]+(st.col==='name'?(st.dir>0?', A to Z':', Z to A'):st.dir>0?', lowest first':', highest first'), mins.join(F.either?' or ':' and '), F.q?'search: '+F.q:''].filter(Boolean).join(' · ');
+  const age=(products||[]).find(p=>p.fba_as_of), day=new Date().toLocaleDateString('en-CA');
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Elevate order watch top '+list.length+' '+day+'</title><style>@page{size:letter landscape;margin:.4in}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Arial,sans-serif;font-size:11px;color:#111;margin:18px}h1{font-size:19px;margin:0 0 3px}p{margin:0 0 10px;color:#444}table{width:100%;border-collapse:collapse}th{background:#0d4450;color:#fff;font-size:10px;padding:6px 4px}td{padding:5px 4px;border-bottom:1px solid #d9e0e5;text-align:center;font-variant-numeric:tabular-nums}th:nth-child(2),td:nth-child(2){text-align:left;width:32%}td.a{background:#eef4fa;font-weight:700}tr{break-inside:avoid}a{color:#111!important;text-decoration:none!important;border:0!important;font-weight:700}small{display:block;color:#555;font-size:9.5px}button{font:700 16px Arial,sans-serif;min-height:46px;padding:0 20px;margin:0 0 14px;border:0;border-radius:10px;background:#0d4450;color:#fff}@media print{body{margin:0}button{display:none}}</style></head><body><button onclick="window.print()">Print or save as PDF</button><h1>Order Watch: top '+list.length+' of '+rows.length+'</h1>'
+    +'<p>'+esc(new Date().toLocaleString('en-US',{dateStyle:'long',timeStyle:'short'}))+(age?' · Amazon stock counts from '+esc(ageText(age.fba_as_of)||''):'')+'<br>'+esc(how)+'</p>'
+    +'<table><thead><tr>'+['#','Listing','On shelf','Prepped','On the way','At Amazon','FBA total','We sold 30d','3P avg / mo','Cover · ours','Cover · 3P','Worst'].map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'
+    +list.map((r,i)=>'<tr>'+td(i+1)+'<td>'+amzLinkSized(r.asin,r.name)+'<small>'+(r.pack?'Pack of '+r.pack:r.duo?'Duo':'Single')+' · '+esc(r.asin)+(r.amazonOnly?' · Amazon only':'')+((window._stopped||{})[r.asin]?' · Amazon stopped this listing':'')+'</small></td>'
+      +td(num(r.free)+(r.duo||r.pack?'<small>can build</small>':''))+td(num(r.prep))+td(num(r.way))+td(num(r.at))+'<td class="a">'+num(r.fba)+'</td>'+td(num(r.sold),'font-weight:700')
+      +td(r.avg!=null?'~'+Math.round(r.avg).toLocaleString('en-US'):r.total!=null?esc(r.totalS)+'<small>whole listing</small>':'—')+cov(r.coverOurs)+cov(r.cover3p)+cov(r.worst)+'</tr>').join('')
+    +'</tbody></table><p style="margin-top:10px;font-size:10px">On shelf = free in the warehouse. FBA total = prepped + on the way + at Amazon. Cover = how many days that lasts at our own pace (last 30 days) and at the 3P average; Worst is the sooner of the two. Red under 21 days, amber under 45.</p></body></html>');
+  w.document.close(); w.focus(); setTimeout(()=>{ if(!w.closed) w.print(); },300);
+  _owAsk=false; renderOrderWatch();
+}
+function renderOrderWatch(){
+  const el=document.getElementById('owBody'); if(!el) return;
+  const {F,all,rows,hidNo,hidAmz,hidSlow}=owView();
   const dayC=d=>d==null?'#8a97a6':d<21?'#c0392b':d<45?'#b7791f':'#1e8449';
   const dayBg=d=>d==null?'':d<21?'#fdecea':d<45?'#fff6e5':'#eef8f1';
   const days=(d,strong)=>'<td style="text-align:center;font-weight:'+(strong?900:700)+';color:'+dayC(d)+';background:'+dayBg(d)+'">'+(d==null?'—':Math.round(d).toLocaleString()+'d')+'</td>';
@@ -8658,12 +8704,22 @@ function renderOrderWatch(){
   const urgent=rows.filter(r=>r.worst!=null&&r.worst<21).length, soon=rows.filter(r=>r.worst!=null&&r.worst>=21&&r.worst<45).length;
   const chip=(k,label,count)=>'<button class="action" onclick="owSet(\''+k+'\','+(!F[k])+')" style="padding:7px 12px;font-size:12.5px;background:'+(F[k]?'#0d4450':'#eef2f6')+';color:'+(F[k]?'#fff':'#1f2733')+'">'+(F[k]?'✓ Showing ':'Show ')+label+' ('+count+')</button>';
   const th=(c,l,cls)=>sortTh('ow',c,l,'renderOrderWatch',cls);
+  const btn='min-height:44px;padding:8px 14px;font-size:14px;background:#eef2f6;color:#1f2733;border:1px solid #c3cdd6';
+  const min=(id,k,label)=>'<label style="font-size:13px;font-weight:700">'+label+'<input id="'+id+'" inputmode="numeric" autocomplete="off" placeholder="any" value="'+esc(F[k]||'')+'" oninput="owMin(\''+id+'\',\''+k+'\',this.value)" style="display:block;width:118px;min-height:44px;margin-top:4px;padding:8px 10px;font-size:16px;text-align:center"></label>';
+  const pick=(v,l)=>'<button class="action" aria-pressed="'+(!!F.either===v)+'" onclick="owSet(\'either\','+v+')" style="'+btn+(!!F.either===v?';background:#0d4450;color:#fff':'')+'">'+l+'</button>';
   let h='<div class="box"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap"><div><b style="font-size:17px">📋 Order Watch</b>'
     +'<div class="hint" style="margin-top:2px">FBA stock = prepped + on the way + at Amazon. Cover = how many days that lasts at our own pace (our units sold, last 30 days) and at the 3P avg. <b>Worst</b> is the sooner of the two. Red under 21 days, amber under 45.</div></div>'
     +'<div style="font-size:13px;font-weight:800;white-space:nowrap"><span style="color:#c0392b">'+urgent+' under 21d</span> · <span style="color:#b7791f">'+soon+' under 45d</span></div></div>'
-    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"><input id="owQ" placeholder="Search name or ASIN" value="'+esc(F.q||'')+'" oninput="owF().q=this.value;owSave();clearTimeout(window._owT);window._owT=setTimeout(()=>{renderOrderWatch();const i=document.getElementById(\'owQ\');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)" style="padding:8px 10px;min-width:220px">'
+    +'<div style="display:flex;gap:10px 14px;flex-wrap:wrap;align-items:flex-end;margin-top:10px">'+min('owMin3','min3','Min 3P avg / mo')+min('owMinUs','minUs','Min we sold 30d')
+    +(+F.min3>0&&+F.minUs>0?'<div role="group" aria-label="Show listings that reach"><div style="font-size:13px;font-weight:700;margin-bottom:4px">Must reach</div><div style="display:flex;gap:6px">'+pick(false,'Both')+pick(true,'Either')+'</div></div>':'')
+    +'<button class="action" id="owPrintBtn" aria-expanded="'+_owAsk+'" onclick="owPrintAsk()" style="min-height:44px;padding:8px 16px;font-size:14px;background:#0d4450;color:#fff">🖨️ Print PDF</button></div>'
+    +(_owAsk?'<div id="owAsk" style="margin-top:10px;padding:12px;border:1px solid #d5dde5;border-radius:12px"><b style="font-size:15px">Print the top how many?</b><div class="hint" style="margin:2px 0 8px">From the top of this list, as filtered and sorted now.</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+      +[25,50,100].filter(n=>n<rows.length).map(n=>'<button class="action" onclick="owPrint('+n+')" style="'+btn+'">Top '+n+'</button>').join('')+'<button class="action" onclick="owPrint(\'all\')" style="'+btn+'">All '+rows.length+'</button>'
+      +'<span style="display:inline-flex;gap:8px;align-items:center"><input id="owTop" inputmode="numeric" autocomplete="off" placeholder="e.g. 23" aria-label="How many to print" oninput="this.value=this.value.replace(/\\D/g,\'\').slice(0,4)" onkeydown="if(event.key===\'Enter\')owPrint(this.value)" style="width:92px;min-height:44px;padding:8px 10px;font-size:16px;text-align:center"><button class="action" id="owTopGo" onclick="owPrint(document.getElementById(\'owTop\').value)" style="min-height:44px;padding:8px 16px;font-size:14px;background:#0d4450;color:#fff">Print</button></span></div></div>':'')
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px"><input id="owQ" placeholder="Search name or ASIN" value="'+esc(F.q||'')+'" oninput="owType(\'owQ\',\'q\',this.value)" style="padding:8px 10px;min-width:220px">'
     +chip('nosales','no sales from us or 3P',hidNo.length)+chip('amazon','Amazon-only listings',hidAmz.length)
-    +'<span class="hint">'+rows.length+' of '+all.length+' listings</span></div>'
+    +(hidSlow.length?chip('slow','listings under the minimum',hidSlow.length):'')
+    +'<span class="hint" id="owCount">'+rows.length+' of '+all.length+' listings</span></div>'
     +owStoppedBox(all)
     +'<div style="overflow-x:auto;margin-top:10px"><table style="width:100%;min-width:980px;border-collapse:collapse;table-layout:fixed;font-size:13.5px"><colgroup><col style="width:30%"><col><col><col><col><col><col><col><col><col><col></colgroup>'
     +'<thead><tr>'+th('name','Listing')+th('free','On shelf')+th('prep','Prepped')+th('way','On the way')+th('at','At Amazon')+th('fba','FBA total')+th('sold','We sold 30d')+th('avg','3P avg / mo')+th('ours','Cover · ours')+th('p3','Cover · 3P')+th('worst','Worst')+'</tr></thead><tbody>'

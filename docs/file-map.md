@@ -73,7 +73,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
-| `index.html` | 10862 | 244.8k |  |  |
+| `index.html` | 10918 | 246.9k |  |  |
 | `dash2.js` | 1355 | 34.5k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
 | `onhand2.js` | 857 | 20.2k | On Hand — the new look (owner: "premium, polished, production ready"; Classic stays one click away). |  |
 | `theme3.js` | 261 | 3.6k | BOLD look: light / dark, per device (owner 11/13: "there's a light mode and dark mode right"). |  |
@@ -90,7 +90,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `screens/finance.js` | 1271 | 29.9k | Finance screens (Admin → Money): P&L, Product Profit, Cash & Draws, Data Sources, the weekly auto-refresh card, the missing-cost worklist, fees from A |  |
 | `screens/money.js` | 368 | 10k | Reimbursements and Stuck at Amazon (Admin → Money), and the hazmat storage request. |  |
 | `screens/orders.js` | 884 | 25.9k | Suggested Orders (Cosmoprof), Smart Scout Orders, the Smart Scout screen and its uploads, Item Locations, and the order sheet / CSV (Admin → Planning) |  |
-| `screens/ownerhome.js` | 359 | 9.5k | Owner menu and Home (Admin → "Try the new menu"): five sections, a sidebar on desktop, a bar at the bottom on a phone, and Home. |  |
+| `screens/ownerhome.js` | 360 | 9.6k | Owner menu and Home (Admin → "Try the new menu"): five sections, a sidebar on desktop, a bar at the bottom on a phone, and Home. |  |
 | `screens/planning.js` | 673 | 19.2k | Products to Add, Brand Finder and Price List Check (Admin → Planning). |  |
 | `screens/proofinv.js` | 138 | 3.5k | Invoices for Amazon (Admin → Planning). |  |
 | `screens/repricer.js` | 304 | 7.8k | Repricer (Admin → Prices): the night price drop. |  |

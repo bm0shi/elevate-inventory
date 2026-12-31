@@ -46,7 +46,9 @@ test('a scan in Receiving finds the product and saving moves stock once', { skip
   await tab('receive'); await pg.fill('#scanIn', '850000000042'); await pg.press('#scanIn', 'Enter');
   await pg.waitForSelector('#matchIn.ok'); await pg.fill('#qtyIn', '7'); await pg.press('#qtyIn', 'Enter');
   for (let i = 0; i < 40 && (await onhand()) === before; i++) await new Promise(r => setTimeout(r, 100));
-  assert.strictEqual(await onhand(), before + 7);
+  // if it ever fails, say what the page showed: an error message, or a save still waiting
+  const said = await pg.evaluate(() => 'waiting: ' + !!window._receiving + ', qty: ' + document.getElementById('qtyIn').value + ', ' + [...document.querySelectorAll('.errMsg, #toast.show')].map(e => e.textContent).join(' | '));
+  assert.strictEqual(await onhand(), before + 7, said);
   await cx.close();
 });
 
@@ -185,10 +187,45 @@ for (const size of ['desktop', 'phone']) test(`Home's graph follows the period p
       assert.ok(Math.abs(g.all.reduce((t, q) => t + q.v, 0) - g.big) <= g.marks, k + ': the marks add up to the total');
       if (k === '7' || k === '30') assert.strictEqual(g.marks, +k);
       if (k === 'ytd') assert.ok(g.all[0].n.startsWith('January'), g.all[0].n);
-      await pg.focus('#onChart'); await pg.keyboard.press('Home'); assert.strictEqual(await pg.textContent('#onTip b'), g.all[0].n);
+      await pg.focus('#onChart'); await pg.press('#onChart', 'Home'); assert.strictEqual(await pg.textContent('#onTip b'), g.all[0].n);
     }
     if (how === 'see') { assert.ok(!seen.has(r.cu), 'each period has its own line'); seen.add(r.cu); await pg.waitForFunction(() => document.getElementById('onSales').getBoundingClientRect().top >= -1); }
   }
+  assert.deepStrictEqual(errs, []);
+  await cx.close();
+});
+// Owner 12/31: hide what barely sells while order planning, and print the top N of what's left.
+for (const size of ['desktop', 'phone']) test(`Order Watch: minimums hide slow sellers, and the PDF prints the top N (${size})`, { skip }, async () => {
+  const { cx, pg, errs, tab } = await open(size);
+  await cx.addInitScript(() => { window.print = () => { window._printed = true; }; });
+  await tab('admin'); await pg.fill('#adminPw', 'owner-pw'); await pg.press('#adminPw', 'Enter');
+  await pg.waitForSelector('#adminContent', { state: 'visible' });
+  await pg.evaluate(() => showSubTab('orderwatch')); await pg.waitForSelector('#owMin3');
+  // made-up sales: 3P avg / ours. E has no 3P figure; F sells nothing at all; G is a total, not an average.
+  await pg.evaluate(() => {
+    const mk = (asin, avg, sold, worst, x) => ({ asin, duo: false, pack: 0, name: 'Clean Beauty Shampoo ' + asin + ', 10 oz', prep: 1, way: 2, at: 3, fba: 6, free: 4, sold, avg, total: null, totalS: null, coverOurs: worst, cover3p: null, worst, noSales: false, amazonOnly: false, ...x });
+    window.owRows = () => [mk('A', 200, 90, 5), mk('B', 2.4, 2, 6), mk('C', 150, 0, 7), mk('D', 9.6, 40, 8), mk('E', null, 30, 9), mk('F', null, 0, null, { noSales: true }), mk('G', null, 1, 10, { total: 300, totalS: '300+' })];
+    ssAvg = ssAvg || { ok: true }; sortState('ow', 'worst', 1); renderOrderWatch();
+  });
+  const ids = () => pg.evaluate(() => [...document.querySelectorAll('#owBody table:last-of-type tbody tr')].map(r => (r.textContent.match(/Shampoo ([A-G])/) || [])[1]).join(''));
+  const type = async (id, v) => { await pg.fill(id, v); await pg.waitForTimeout(450); };
+  assert.strictEqual(await ids(), 'ABCDEG');
+  await type('#owMin3', '10'); assert.strictEqual(await ids(), 'ACDG', '~10 reaches 10');
+  assert.strictEqual(await pg.evaluate(() => document.activeElement.id), 'owMin3', 'the cursor stays in the box');
+  await type('#owMinUs', '10'); assert.strictEqual(await ids(), 'AD', 'both');
+  await pg.click('#owBody button:text-is("Either")'); assert.strictEqual(await ids(), 'ACDEG', 'either: the one we ran out of stays');
+  await pg.click('#owBody button:has-text("under the minimum")'); assert.strictEqual(await ids(), 'ABCDEG');
+  await pg.click('#owBody button:has-text("under the minimum")');
+  await type('#owMin3', ''); assert.strictEqual(await ids(), 'ADE', 'ours alone');
+  await pg.evaluate(() => { const r = owRows(); window.owRows = () => r.map(x => ({ ...x, sold: null })); renderOrderWatch(); }); assert.strictEqual(await ids(), 'ABCDEG', 'not loaded hides nothing');
+  await type('#owMinUs', '');
+  assert.ok(!await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'too wide');
+  await pg.click('#owPrintBtn'); await pg.fill('#owTop', '3');
+  const [w] = await Promise.all([cx.waitForEvent('page'), pg.click('#owTopGo')]);
+  await w.waitForSelector('tbody tr');
+  assert.deepStrictEqual((await w.locator('tbody tr td:nth-child(2) a').allInnerTexts()).map(t => t.slice(-1)), ['A', 'B', 'C']);
+  assert.match(await w.textContent('h1'), /top 3 of 6/); assert.ok((await w.textContent('tbody')).includes('10 oz'));
+  await w.waitForFunction(() => window._printed).catch(() => {});
   assert.deepStrictEqual(errs, []);
   await cx.close();
 });
