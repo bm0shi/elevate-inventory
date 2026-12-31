@@ -12,7 +12,7 @@
 (function () {
   'use strict';
   const C = { blue: '#2a78d6', orange: '#eb6834', aqua: '#1baf7a', yellow: '#eda100', magenta: '#e87ba4',
-              ink: '#0b1f24', ink2: '#4a5a66', muted: '#8a97a6', grid: '#e9eef2', base: '#cfd8df',
+              ink: '#0b1f24', ink2: '#4a5a66', muted: '#5a6773', grid: '#e9eef2', base: '#cfd8df',
               good: '#0ca30c', warn: '#fab219', serious: '#ec835a', crit: '#d03b3b', brand: '#0d4450' };
   const REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -214,80 +214,35 @@
   .d2-per .t10:hover{background:#d6eaee}
   @media (max-width:760px){.d2-t10{font-size:14.5px}.d2-t10 col.crk{width:34px!important}.d2-t10 td{padding:9px 3px}.d2-top10 .body{padding:0 8px 12px}.d2-t10 .rk{width:22px;height:22px;font-size:12px}}
   .d2-pullbar{display:flex;gap:14px;align-items:center;border:1.5px solid #9cc7d0;background:#f0f8fa;border-radius:14px;padding:14px 16px;margin:0 0 14px;font-size:16px;color:${C.ink}}
-  .d2-spin{width:26px;height:26px;flex:0 0 26px;border-radius:50%;border:3px solid #cfe3e8;border-top-color:${C.brand};animation:d2spin 0.9s linear infinite}
-  @keyframes d2spin{to{transform:rotate(360deg)}}
-  .d2-pulltrack{height:6px;border-radius:3px;background:#dcebef;margin-top:9px;overflow:hidden;position:relative}
-  .d2-pulltrack i{position:absolute;top:0;bottom:0;width:30%;border-radius:3px;background:${C.brand};animation:d2slide 1.6s ease-in-out infinite}
-  .d2-pullbar.pro{display:block;padding:14px 16px 12px;box-shadow:0 6px 18px -10px rgba(13,68,80,.35)}
+  /* THE UPDATE BAR (owner 12/31: "the loading bar with the cartoon takes forever
+     … make a better looking loading bar"). It replaced the pixel desert road
+     (11/14): one solid bar, the percent, and what is done / under way / next.
+     Failed and finished cards are the message alone, no bar. The fill slides
+     (transform), so it moves smoothly on a phone. */
+  .d2-pullbar.pro{display:block;padding:16px 18px 14px;box-shadow:0 6px 18px -10px rgba(13,68,80,.35)}
   .d2-pull-head{display:flex;gap:12px;align-items:center}
-  .d2-pull-pct{font-size:20px;font-weight:850;color:${C.brand};font-variant-numeric:tabular-nums;min-width:52px;text-align:right}
-  .d2-pulltrack.det{height:8px;margin-top:11px;border-radius:4px}
-  .d2-pulltrack.det i{position:absolute;left:0;top:0;bottom:0;animation:none;border-radius:4px;transition:width .9s ease;background:linear-gradient(90deg,${C.brand},#1d8a9c);background-size:200% 100%}
-  .d2-pulltrack.det i::after{content:'';position:absolute;inset:0;border-radius:4px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);animation:d2shine 1.4s linear infinite}
-  @keyframes d2shine{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
-  .d2-pull-steps{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;font-size:13px}
-  .d2-pull-steps span{padding:3px 10px;border-radius:999px;background:#e6f0f3;color:${C.muted};font-weight:700}
-  .d2-pull-steps span.now{background:${C.brand};color:#fff}
-  .d2-pull-steps span.done{background:#e3f4ea;color:#1e8449}
-  .d2-pullbar.ok{border-color:#a8d8bb;background:#f1faf4}.d2-pullbar.ok .d2-pulltrack.det i{background:#1e8449}.d2-pullbar.ok .d2-pulltrack.det i::after{display:none}
-  .d2-pullbar.bad{border-color:#f0b7b0;background:#fdf3f2}.d2-pullbar.bad .d2-pulltrack.det i{background:${C.crit}}.d2-pullbar.bad .d2-pulltrack.det i::after{display:none}
+  .d2-pull-tx{flex:1;min-width:0}
+  .d2-pull-tx b,.d2-pull-t{font-size:17px;line-height:1.3}
+  .d2-pullbar .d2-sub{font-size:14px;line-height:1.4;margin:2px 0 0;color:${C.ink2};font-variant-numeric:tabular-nums}
+  .d2-pullbar.run .d2-pull-head{align-items:baseline;justify-content:space-between}
+  .d2-pull-pct{font-size:26px;font-weight:850;line-height:1;letter-spacing:-.5px;color:${C.brand};font-variant-numeric:tabular-nums;text-align:right}
+  .d2-pulltrack{height:12px;border-radius:6px;background:#d3e4e9;margin-top:14px;overflow:hidden;position:relative}
+  .d2-pulltrack i{position:absolute;inset:0;border-radius:6px;overflow:hidden;background:linear-gradient(90deg,${C.brand},#1d8a9c);transform:translateX(calc((100% - 12px) * (var(--p,0) / 100 - 1)));transition:transform 1s linear}
+  .d2-pulltrack i::after{content:'';position:absolute;top:0;bottom:0;right:0;width:120px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);animation:d2shine 1.8s cubic-bezier(.4,0,.2,1) infinite}
+  @keyframes d2shine{0%{transform:translateX(-260px)}70%,100%{transform:translateX(120px)}}
+  .d2-pull-steps{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:12px;font-size:14px;font-weight:650;color:${C.muted}}
+  .d2-pull-steps span{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+  .d2-pull-steps svg{width:16px;height:16px;flex:none}
+  .d2-pull-steps .now{color:${C.ink};font-weight:800}.d2-pull-steps .now svg{color:${C.brand};animation:d2spin 1s linear infinite}
+  @keyframes d2spin{to{transform:rotate(360deg)}}
+  .d2-pull-steps .done{color:#17703a}
+  .d2-pullbar.ok{border-color:#a8d8bb;background:#f1faf4}
+  .d2-pullbar.bad{border-color:#f0b7b0;background:#fdf3f2}
   .d2-pull-ic{width:28px;height:28px;flex:0 0 28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff;background:#1e8449}
+  .d2-pull-ic svg{width:16px;height:16px}
   .d2-pullbar.bad .d2-pull-ic{background:${C.crit}}
-  /* THE SALES BAR (owner 11/14: "a cool interactive loading bar … something cool
-     and fun"; two tries with a runner on / in a thin bar "got a little worse";
-     then a reference: a chunky pill slider filled with a pixel-art scene, lit on
-     one side of a glass knob and night on the other). So the bar is a pill
-     window onto a pixel desert road: our warehouse at the left, the Amazon building
-     at the right. What is still to load is NIGHT; what has loaded is DAY. A
-     glass lens with a dollar coin in it rides the edge between them and our
-     delivery truck drives right behind it. Tap the truck: it hops. Tap the
-     lens: the coin pays out. All our own drawings. Visible at rest; motion
-     stops under Reduce Motion. --p = how far it has got (0-100). */
-  /* .slim, not .mini: .mini is the app's small-button class, and the Bold look's
-     pill rule for it turned this card into an oval that cut off its corners on a
-     phone (owner 11/14). */
-  .d2-pullbar.slim{padding:9px 14px 9px}
-  .d2-pullbar.slim .d2-pull-head{gap:9px}
-  .d2-pullbar.slim .d2-pull-tx{flex:1;min-width:0;display:flex;gap:2px 10px;align-items:baseline;flex-wrap:wrap}
-  .d2-pullbar.slim .d2-pull-tx b{font-size:15px}
-  .d2-pullbar.slim .d2-sub{font-size:13px;margin:0}
-  .d2-pullbar.slim .d2-spin{width:16px;height:16px;flex:0 0 16px;border-width:2px}
-  .d2-pullbar.slim .d2-pull-ic{width:20px;height:20px;flex:0 0 20px;font-size:12px}
-  .d2-pullbar.slim .d2-pull-pct{font-size:16px;min-width:40px}
-  .d2-pullbar.slim .d2-pull-steps{margin-top:7px;font-size:11.5px;gap:5px}
-  .d2-pullbar.slim .d2-pull-steps span{padding:1px 8px}
-  .d2-lane{--p:0;--e:calc(30px + (100% - 60px) * var(--p) / 100);position:relative;height:56px;margin-top:9px;border-radius:28px;overflow:hidden;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;
-    box-shadow:inset 0 2px 5px rgba(0,0,0,.35),0 0 0 3px #fff,0 0 0 4px #cfdde2,0 6px 14px -8px rgba(13,68,80,.5)}
-  .d2-sky{position:absolute;inset:0;image-rendering:pixelated;background-repeat:no-repeat,no-repeat,no-repeat,repeat-x;background-position:left bottom,right bottom,22% 0,left bottom;background-size:auto 100%}
-  .d2-sky.night{background-position:left bottom,right bottom,78% 0,left bottom}
-  .d2-lane.won .d2-sky.day{clip-path:none}
-  .d2-sky.day{clip-path:inset(0 calc(100% - var(--e)) 0 0);transition:clip-path 1s linear}
-  .d2-sky.night::after{content:"";position:absolute;inset:0;background:radial-gradient(circle,#fff 0 1px,transparent 1.5px) 7px 6px/46px 23px,radial-gradient(circle,#fff 0 1px,transparent 1.5px) 29px 13px/61px 19px;opacity:.7;animation:d2twinkle 2.2s ease-in-out infinite alternate;height:45%}
-  .d2-truck,.d2-lens{position:absolute;transition:left 1s linear;will-change:left}
-  .d2-truck{bottom:3px;left:max(4px,calc(var(--e) - 76px));width:48px;height:30px}
-  .d2-rj{display:block;width:100%;height:100%}
-  .d2-rj.jump{animation:d2jump .5s cubic-bezier(.3,.7,.4,1)}
-  .d2-truck svg{display:block;width:100%;height:100%;image-rendering:pixelated;animation:d2bob .22s steps(2) infinite alternate}
-  .d2-lens{top:3px;left:calc(var(--e) - 25px);width:50px;height:50px;border-radius:50%;border:2px solid rgba(255,255,255,.85);display:grid;place-items:center;
-    background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.75),rgba(255,255,255,.12) 38%,rgba(255,255,255,.04) 70%);backdrop-filter:brightness(1.18) saturate(1.35) blur(.4px);-webkit-backdrop-filter:brightness(1.18) saturate(1.35) blur(.4px);
-    box-shadow:0 3px 10px rgba(0,0,0,.35),inset 0 -6px 12px rgba(255,255,255,.18),inset 0 0 0 1px rgba(0,0,0,.08)}
-  .d2-lens svg{width:24px;height:24px;display:block;animation:d2coin 1.1s ease-in-out infinite}
-  .d2-lens.hit svg{animation:d2flip .5s ease-out}
-  .d2-plus{position:absolute;top:2px;transform:translateX(-50%);font-size:14px;font-weight:900;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);pointer-events:none;animation:d2plus .8s ease-out forwards}
-  .d2-lane.won .d2-truck svg{animation:none}
-  .d2-lane.won .d2-rj{animation:d2jump .5s cubic-bezier(.3,.7,.4,1) 2}
-  .d2-burst{position:absolute;right:30px;top:24px;width:0;height:0;pointer-events:none}
-  .d2-burst b{position:absolute;width:7px;height:7px;background:#ffc93c;border:1.5px solid #d99a00;animation:d2burst .9s ease-out forwards;animation-delay:.15s;opacity:0}
-  @keyframes d2bob{from{transform:translateY(0)}to{transform:translateY(-1px)}}
-  @keyframes d2twinkle{from{opacity:.35}to{opacity:.85}}
-  @keyframes d2coin{0%,100%{transform:scaleX(1)}25%,75%{transform:scaleX(.25)}50%{transform:scaleX(1)}}
-  @keyframes d2flip{0%{transform:translateY(0) rotate(0)}50%{transform:translateY(-10px) rotate(180deg)}100%{transform:translateY(0) rotate(360deg)}}
-  @keyframes d2jump{0%,100%{transform:translateY(0)}45%{transform:translateY(-12px) rotate(-6deg)}}
-  @keyframes d2plus{0%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,-18px)}}
-  @keyframes d2burst{0%{opacity:1;transform:translate(0,0) scale(1)}100%{opacity:0;transform:translate(var(--x),var(--y)) scale(.4)}}
-  @media (prefers-reduced-motion:reduce){.d2-lane *,.d2-lane *::after{animation:none!important}.d2-truck,.d2-lens,.d2-sky.day{transition:none}}
+  @media (prefers-reduced-motion:reduce){.d2-pulltrack i::after{animation:none;display:none}.d2-pull-steps .now svg{animation:none!important}}
   .d2-btn.busy{opacity:.6;cursor:progress}
-  @keyframes d2slide{0%{left:-30%}100%{left:100%}}
   @media (prefers-reduced-motion:reduce){.d2 *,.d2 *::before{animation-duration:1ms!important;animation-delay:0ms!important;transition:none!important}}
   `;
   function injectCss() { if (document.getElementById('d2css')) return; const s = document.createElement('style'); s.id = 'd2css'; s.textContent = CSS; document.head.appendChild(s); }
@@ -1186,7 +1141,7 @@
   // toward a typical time, never to 100% until it's done; "3 of 22 months"
   // fills exactly), the elapsed time, and a done line when it finishes.
   const PULL_STEPS = { today: ['Today’s orders', 'Saving sales', 'Refunds & fees'], full: ['Order history', 'Saving sales', 'Returns', 'Refunds & fees'] };
-  const PULL_EXPECT = { today: [75, 4, 25], full: [600, 15, 240, 180] };   // typical seconds per step
+  const PULL_EXPECT = { today: [50, 3, 8], full: [600, 15, 240, 180] };   // typical seconds per step
   function pullView(j) {
     const kind = j.mode === 'full' ? 'full' : 'today', steps = j.steps || PULL_STEPS[kind], n = steps.length;
     const i = Math.max(1, Math.min(n, j.step || 1)) - 1;
@@ -1200,84 +1155,16 @@
     const before = exp.slice(0, i).reduce((a, b) => a + b, 0);
     return { steps, i, pct: Math.max(3, Math.min(99, 100 * (before + within * exp[i]) / total)), waitedInStep: Date.now() - state.pullStep.at };
   }
-  // The sales bar's pixel art, drawn here as rectangles (2px to the unit).
-  // One desert road, two palettes: day for what has loaded, night for what hasn't.
-  const PXR = a => a.map(r => '<rect x="' + r[0] + '" y="' + r[1] + '" width="' + r[2] + '" height="' + r[3] + '" fill="' + r[4] + '"/>').join('');
-  const pxUri = (w, h, body) => 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + ' ' + h + '" shape-rendering="crispEdges">' + body + '</svg>') + '")';
-  const PAL = {
-    day: { sky: '#aedff3', glow: '#fbe3bd', far: '#e2a878', mesa: '#c96f43', shade: '#a95631', sand: '#ecd29a', sand2: '#d8b671', road: '#5b6570', line: '#f4f6f8', cac: '#3f9d56', cac2: '#63bd77', shrub: '#a3a552', cloud: '#ffffff', sun: '#ffd34d',
-      wh: '#e9a23b', wh2: '#c9822a', roof: '#7a4a1e', door: '#cfd6db', doorL: '#aab4bb', lit: '#fff4c2', hub: '#3b82c4', hub2: '#2f6aa3', hubRoof: '#1f4a78', coin: '#ffc93c', coin2: '#d99a00' },
-    night: { sky: '#121836', glow: '#2f2763', far: '#3b3577', mesa: '#2a2560', shade: '#1d1947', sand: '#463e63', sand2: '#373051', road: '#232838', line: '#69708c', cac: '#17503a', cac2: '#1f6248', shrub: '#3a4234', moon: '#f3f1d8',
-      wh: '#7a5a2a', wh2: '#5e4520', roof: '#3a2712', door: '#59606e', doorL: '#444b58', lit: '#ffd966', hub: '#1f3f73', hub2: '#18325c', hubRoof: '#0f2342', coin: '#e0ad2e', coin2: '#a67800' },
-  };
-  // The Sonoran desert, since the warehouse is in Phoenix (owner 11/14: the first
-  // street was a city skyline, "make it more desert"): a warm band on the
-  // horizon, far mountains, red-rock buttes, saguaros, sand, the road.
-  function pxTile(c, night) {     // 96 x 28, repeats along the road; nothing crosses the tile's edge
-    const r = [[0, 0, 96, 28, c.sky], [0, 15, 96, 7, c.glow]];
-    if (!night) r.push([44, 3, 9, 2, c.cloud], [46, 2, 5, 1, c.cloud]);
-    // far mountains: one humped like Camelback, one low ridge
-    r.push([3, 19, 24, 3, c.far], [6, 17, 17, 2, c.far], [9, 15, 9, 2, c.far], [16, 16, 5, 1, c.far], [11, 14, 4, 1, c.far]);
-    r.push([50, 19, 28, 3, c.far], [55, 17, 18, 2, c.far], [60, 16, 9, 1, c.far]);
-    // red-rock buttes: flat tops, a banded face, the right side in shade
-    r.push([28, 18, 20, 4, c.mesa], [31, 10, 14, 8, c.mesa], [31, 13, 14, 1, c.shade], [31, 16, 14, 1, c.shade], [42, 10, 3, 8, c.shade], [45, 18, 3, 4, c.shade]);
-    r.push([79, 19, 13, 3, c.mesa], [81, 13, 9, 6, c.mesa], [81, 16, 9, 1, c.shade], [88, 13, 2, 6, c.shade]);
-    r.push([0, 22, 96, 2, c.sand]);
-    [[5, 23], [14, 22], [37, 23], [53, 22], [63, 23], [76, 22], [93, 23]].forEach(d => r.push([d[0], d[1], 2, 1, c.sand2]));
-    r.push([0, 24, 96, 4, c.road]);
-    for (let x = 2; x < 96; x += 8) r.push([x, 26, 4, 1, c.line]);
-    // saguaros: a tall one with both arms up, a younger one, a barrel cactus, a shrub
-    r.push([20, 10, 2, 12, c.cac], [20, 10, 1, 12, c.cac2], [17, 13, 1, 5, c.cac], [17, 17, 3, 1, c.cac], [24, 11, 1, 5, c.cac], [22, 15, 3, 1, c.cac]);
-    r.push([68, 14, 2, 8, c.cac], [68, 14, 1, 8, c.cac2], [66, 16, 1, 3, c.cac], [66, 18, 2, 1, c.cac], [71, 15, 1, 3, c.cac], [70, 17, 2, 1, c.cac]);
-    r.push([49, 20, 3, 2, c.cac], [50, 19, 1, 1, c.cac2], [58, 21, 2, 1, c.shade], [8, 20, 3, 2, c.shrub], [9, 19, 2, 1, c.shrub], [93, 20, 2, 2, c.shrub]);
-    return pxUri(96, 28, PXR(r));
-  }
-  function pxWarehouse(c) {       // ours, at the left end
-    return pxUri(40, 28, PXR([[2, 9, 34, 15, c.wh], [2, 21, 34, 3, c.wh2], [0, 6, 38, 3, c.roof], [7, 13, 12, 11, c.door], [7, 15, 12, 1, c.doorL], [7, 18, 12, 1, c.doorL], [7, 21, 12, 1, c.doorL],
-      [24, 12, 8, 5, c.lit], [27, 12, 1, 5, c.wh2], [24, 14, 8, 1, c.wh2], [0, 24, 40, 4, c.road]]));
-  }
-  function pxHub(c) {             // the Amazon building, at the right end (no logo: a plain blue hub with a coin sign)
-    return pxUri(46, 28, PXR([[4, 5, 40, 19, c.hub], [4, 20, 40, 4, c.hub2], [2, 3, 44, 3, c.hubRoof], [8, 14, 7, 10, c.door], [18, 14, 7, 10, c.door], [28, 14, 7, 10, c.door],
-      [8, 17, 7, 1, c.doorL], [18, 17, 7, 1, c.doorL], [28, 17, 7, 1, c.doorL], [37, 7, 5, 5, c.coin], [38, 6, 3, 7, c.coin], [36, 8, 7, 3, c.coin], [39, 8, 1, 3, c.coin2], [0, 24, 46, 4, c.road]]));
-  }
-  // one sun, one moon (in the street tile they repeated: five suns in a row)
-  const pxOrb = (c, night) => pxUri(9, 28, PXR(night ? [[2, 3, 5, 5, c.moon], [3, 2, 3, 7, c.moon], [1, 4, 7, 3, c.moon], [5, 3, 2, 2, c.sky]] : [[2, 2, 5, 5, c.sun], [3, 1, 3, 7, c.sun], [1, 3, 7, 3, c.sun]]));
-  const PXBG = {};
-  const pxBg = k => PXBG[k] || (PXBG[k] = pxWarehouse(PAL[k]) + ',' + pxHub(PAL[k]) + ',' + pxOrb(PAL[k], k === 'night') + ',' + pxTile(PAL[k], k === 'night'));
-  const CHASE_TRUCK = '<svg viewBox="0 0 24 15" shape-rendering="crispEdges" aria-hidden="true">' + PXR([[0, 1, 15, 10, '#f7f3e8'], [0, 1, 15, 1, '#d9d2bf'], [0, 8, 15, 3, '#1e8449'],
-    [6, 3, 3, 1, '#1e8449'], [6, 4, 1, 1, '#1e8449'], [6, 5, 3, 1, '#1e8449'], [8, 6, 1, 1, '#1e8449'], [6, 7, 3, 1, '#1e8449'], [7, 2, 1, 7, '#1e8449'],
-    [15, 4, 7, 7, '#1e8449'], [17, 5, 4, 3, '#bfe6f5'], [22, 8, 2, 3, '#145c33'], [23, 8, 1, 1, '#ffe58a'], [0, 11, 24, 1, '#2a323b'],
-    [3, 11, 4, 4, '#20262d'], [4, 12, 2, 2, '#9aa6b1'], [16, 11, 4, 4, '#20262d'], [17, 12, 2, 2, '#9aa6b1']]) + '</svg>';
-  const CHASE_COIN = '<svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11.5" fill="#ffc93c" stroke="#d99a00" stroke-width="2"/>'
-    + '<circle cx="13" cy="13" r="8" fill="none" stroke="#f0b21b" stroke-width="1.2"/><text x="13" y="18.2" text-anchor="middle" font-size="15" font-weight="900" font-family="Arial,sans-serif" fill="#9a6a00">$</text></svg>';
-  function chaseHtml(pct, won) {
-    return '<div class="d2-lane' + (won ? ' won' : '') + '" data-nodark style="--p:' + pct.toFixed(1) + '" title="Tap the truck to make it hop. Tap the lens to cash the coin.">'
-      + '<div class="d2-sky night" style=\'background-image:' + pxBg('night') + '\'></div><div class="d2-sky day" style=\'background-image:' + pxBg('day') + '\'></div>'
-      + '<div class="d2-truck"><span class="d2-rj">' + CHASE_TRUCK + '</span></div>'
-      + '<div class="d2-lens d2-coin">' + CHASE_COIN + '</div>'
-      + (won ? '<div class="d2-burst">' + [[-22, -16], [-8, -20], [10, -18], [20, -8], [-26, 4], [22, 8]].map(v => '<b style="--x:' + v[0] + 'px;--y:' + v[1] + 'px"></b>').join('') + '</div>' : '')
-      + '</div>';
-  }
-  function chaseTap(e) {
-    const ch = e.currentTarget, coin = e.target.closest('.d2-coin');
-    if (coin) {   // the coin flips and pays out
-      coin.classList.remove('hit'); void coin.offsetWidth; coin.classList.add('hit');
-      const p = document.createElement('span'); p.className = 'd2-plus'; p.textContent = '+$'; p.style.left = (coin.offsetLeft + coin.offsetWidth / 2) + 'px'; ch.appendChild(p);
-      setTimeout(() => p.remove(), 800); return;
-    }
-    const rj = ch.querySelector('.d2-rj'); if (!rj) return;
-    rj.classList.remove('jump'); void rj.offsetWidth; rj.classList.add('jump');
-  }
+  const stepIc = k => '<svg' + (k === 'done' ? ' data-nodark' : '') + ' viewBox="0 0 16 16" fill="none" aria-hidden="true">' + (k === 'done' ? '<circle cx="8" cy="8" r="8" fill="#1e8449"/><path d="M4.6 8.3l2.3 2.3 4.5-4.9" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+    : k === 'now' ? '<circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="2.5" opacity=".22"/><path d="M8 1.5A6.5 6.5 0 0 1 14.5 8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>' : '<circle cx="8" cy="8" r="3" fill="currentColor" opacity=".55"/>') + '</svg>';
   const clock = ms => { const s2 = Math.max(0, Math.round(ms / 1000)); return Math.floor(s2 / 60) + ':' + String(s2 % 60).padStart(2, '0'); };
   function paintPull(j) {
     const box = document.getElementById('d2pull'); if (!box) return;
     clearInterval(state.pullTick); state.pullTick = null;
     if (!j) { box.innerHTML = ''; state.pullJob = null; state.pullStart = null; return; }
-    if (j.doneView) {   // finished: a full bar and what happened, then it goes away
-      // done well: the box has the coin; a failure keeps the plain red bar
-      box.innerHTML = '<div class="d2-pullbar pro ' + (j.ok ? 'ok slim' : 'bad') + '"><div class="d2-pull-head"><span class="d2-pull-ic">' + (j.ok ? '✓' : '!') + '</span><div class="d2-pull-tx" style="flex:1;min-width:0"><b>' + E(j.title) + '</b><div class="d2-sub">' + E(j.text || '') + '</div></div></div>'
-        + (j.ok ? chaseHtml(100, true) : '<div class="d2-pulltrack det"><i style="width:100%"></i></div>') + '</div>';
-      const won = box.querySelector('.d2-lane'); if (won) won.addEventListener('click', chaseTap);
+    if (j.doneView) {   // finished: what happened, then it goes away
+      box.innerHTML = '<div class="d2-pullbar pro ' + (j.ok ? 'ok' : 'bad') + '" role="' + (j.ok ? 'status' : 'alert') + '"><div class="d2-pull-head"><span class="d2-pull-ic">' + (j.ok ? '<svg data-nodark viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.4l3.2 3.2L13 4.6" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '!')
+        + '</span><div class="d2-pull-tx"><b>' + E(j.title) + '</b><div class="d2-sub">' + E(j.text || '') + '</div></div></div></div>';
       state.pullJob = null; state.pullStart = null;
       if (j.ok) setTimeout(() => { if (!state.pullJob && box.querySelector('.d2-pullbar.ok')) box.innerHTML = ''; }, 6000);
       return;
@@ -1287,23 +1174,25 @@
     const v = pullView(j);
     const title = waiting ? 'Finishing today’s update, then your full history' : j.mode === 'full' ? 'Reading your order history from Amazon' : 'Updating today’s sales';
     // Amazon builds the orders report before sending it; say so while it does
-    const say = j.mode !== 'full' && v.i === 0 && v.waitedInStep > 6000 ? 'Amazon is preparing today’s orders report…' : (j.progress || 'asking Amazon…');
+    const say = j.mode !== 'full' && v.i === 0 && v.waitedInStep > 6000 ? 'Amazon is preparing the report…' : (j.progress || 'asking Amazon…');
     const sub = say.charAt(0).toUpperCase() + say.slice(1) + ' · ' + clock(Date.now() - state.pullStart)
-      + (j.mode === 'full' ? ' · takes several minutes, keeps going if you leave' : ' · usually about a minute');
-    const stepsHtml = v.steps.map((l, k) => '<span class="' + (k < v.i ? 'done' : k === v.i ? 'now' : '') + '">' + (k < v.i ? '✓ ' : '') + E(l) + '</span>').join('');
+      + (j.mode === 'full' ? ' · takes several minutes, keeps going if you leave' : '');
+    // j.ready: steps that finished out of turn (refunds are read beside the orders)
+    // The quick update shows its two halves, which run side by side; saving takes a moment and isn't listed.
+    const ready = j.ready || [], quick = j.mode !== 'full', last = v.steps.length - 1;
+    const stepsHtml = v.steps.map((l, k) => { if (quick && k === 1) return ''; const c = ready.includes(l) || k < v.i && !(quick && v.i === 1) ? 'done' : k === v.i || quick && (k === last || v.i === 1) ? 'now' : ''; return '<span class="' + c + '">' + stepIc(c) + E(l) + '</span>'; }).join('');
     // Built once, then only the numbers move: redrawing the card every second
-    // (as it used to) would restart the chase's animation each time.
+    // would restart the bar's movement each time.
     let bar = box.querySelector('.d2-pullbar.run');
     if (!bar) {
-      box.innerHTML = '<div class="d2-pullbar pro run slim" role="status" aria-live="polite"><div class="d2-pull-head"><div class="d2-spin"></div><div class="d2-pull-tx"><b class="d2-pull-t"></b><div class="d2-sub"></div></div><div class="d2-pull-pct"></div></div>'
-        + chaseHtml(v.pct, false) + '<div class="d2-pull-steps"></div></div>';
+      box.innerHTML = '<div class="d2-pullbar pro run"><div class="d2-pull-head"><b class="d2-pull-t"></b><div class="d2-pull-pct"></div></div><div class="d2-sub"></div>'
+        + '<div class="d2-pulltrack" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Sales update"><i style="--p:' + v.pct.toFixed(1) + '"></i></div><div class="d2-pull-steps" role="status"></div></div>';
       bar = box.querySelector('.d2-pullbar.run');
-      bar.querySelector('.d2-lane').addEventListener('click', chaseTap);
     }
     const set = (q, t) => { const e = bar.querySelector(q); if (e && e.textContent !== t) e.textContent = t; };
     set('.d2-pull-t', title); set('.d2-sub', sub); set('.d2-pull-pct', Math.round(v.pct) + '%');
-    const lane = bar.querySelector('.d2-lane'); lane.style.setProperty('--p', v.pct.toFixed(1));
-    const st = bar.querySelector('.d2-pull-steps'); if (st.innerHTML !== stepsHtml) st.innerHTML = stepsHtml;
+    const tr = bar.querySelector('.d2-pulltrack'); tr.setAttribute('aria-valuenow', Math.round(v.pct)); tr.firstChild.style.setProperty('--p', v.pct.toFixed(1));
+    const st = bar.querySelector('.d2-pull-steps'); if (st.dataset.h !== stepsHtml) { st.dataset.h = stepsHtml; st.innerHTML = stepsHtml; }
     // keep the bar and clock moving between server checks
     state.pullTick = setInterval(() => { if (state.pullJob && document.getElementById('d2pull')) paintPull(state.pullJob); else { clearInterval(state.pullTick); state.pullTick = null; } }, 1000);
   }
@@ -1337,7 +1226,7 @@
         state.pullNote = { ok: !j.note, text: j.note || ('Order history read: ' + n0(j.orders || 0) + ' order lines since ' + dShort(j.from) + ', ' + n0(j.days || 0) + ' days saved.') };
       } else {
         paintPull({ doneView: true, ok: !(j && j.note), title: j && j.note ? 'Updated, with a gap' : 'Today’s sales are up to date',
-          text: j && j.note ? j.note : (n0((j && j.orders) || 0) + ' order lines read' + took) });
+          text: j && j.note ? j.note : (n0((j && j.orders) || 0) + ' order line' + ((j && j.orders) === 1 ? '' : 's') + ' read' + took) });
       }
       ownerApi('/api/dash2').then(x => { paintSales(x); if (!wantFull) settle(document.getElementById('d2sales')); });
     }).catch(() => setTimeout(poll, 6000));
