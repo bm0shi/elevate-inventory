@@ -316,6 +316,7 @@
   function draw() {
     const box = $('ownerHome'); if (!box) return;
     if (sec !== 'Home') { drawSection(box); return; }
+    const onGraph = !!document.activeElement && document.activeElement.id === 'onChart';   // fresh data must not take the keyboard off the graph
     const s = data.sales && data.sales.v, P = s && s.P, by = k => P && P.list.find(x => x.k === k), T = by('today'), H = T && T.hourly;
     const as = s && s.st && s.st.asOf ? 'as of ' + new Date(s.st.asOf).toLocaleString([], Object.assign({ hour: 'numeric', minute: '2-digit' }, H ? {} : { month: 'short', day: 'numeric' })) : '';
     const x = pick === 'today' ? T : by(pick), L = x ? lines(pick, x) : null, name = PICKS.find(p => p[0] === pick)[2];
@@ -339,7 +340,7 @@
       return '<tr data-on="see:' + k + '"' + (k === pick ? ' class="sel"' : '') + '><th scope="row"><button data-on="see:' + k + '" aria-label="Graph ' + n.toLowerCase() + '">' + n + '</button></th><td><b>' + (x.cur == null ? '—' : usd(x.cur)) + '</b></td><td class="cmp mut">' + (x.prev == null ? '—' : usd(x.prev)) + '</td><td class="' + (g == null ? '' : g >= 0 ? 'up' : 'dn') + '"><b>' + (g == null ? '—' : (g >= 0 ? '+' : '−') + Math.abs(g).toFixed(1) + '%') + '</b></td></tr>'; };
     const past = '<section class="card o3"><table><thead><tr><th scope="col">Gross sales</th><th scope="col">Sales</th><th scope="col" class="cmp">Before</th><th scope="col">Change</th></tr></thead><tbody>' + row('7', 'Last 7 days') + row('30', 'Last 30 days') + row('mtd', 'Month to date') + row('ytd', 'Year to date') + '</tbody></table><button class="lnk" data-on="go:dashboard">Open the full dashboard' + GO + '</button></section>';
     box.innerHTML = '<div class="on"><div class="head"><h1>Home</h1><button class="upd" data-on="update"' + (updText ? ' disabled' : '') + '>' + (updText || 'Update today') + '</button></div><div class="two">' + today + need + '</div>' + nums + past + '<div class="foot o3"><button class="lnk" data-on="old">Use the old menu</button></div></div>';
-    const cb = $('onChart'); if (cb && L) { paint(cb, L); wire(cb, L); }
+    const cb = $('onChart'); if (cb && L) { paint(cb, L); wire(cb, L); if (onGraph) cb.focus({ preventScroll: true }); }
   }
   // A section on a phone: its pages, with the answer beside the ones Home has already read.
   function drawSection(box) {
