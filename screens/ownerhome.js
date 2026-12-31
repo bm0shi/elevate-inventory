@@ -87,7 +87,9 @@
   .on .picks button{min-height:44px;display:grid;place-items:center;border-radius:11px;font-size:14px;font-weight:700;color:var(--k-ink2,#45545f);white-space:nowrap}
   .on .picks button[aria-pressed=true]{background:var(--b-card,#fff);color:var(--b-teal,#0d4450);font-weight:850;box-shadow:0 1px 3px rgba(16,24,40,.18)}
   #onSales{scroll-margin-top:12px}
-  .on .chart{margin-top:8px}.on .chart svg{display:block}
+  .on .tip{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;min-height:26px;margin-top:10px;font-size:15px;font-weight:650;color:var(--k-ink2,#45545f)}
+  .on .tip b{font-weight:800;color:var(--k-ink,#0b1f24)}.on .tip .amt{font-size:19px;font-weight:850;color:var(--b-purple,#6d3fc0)}
+  .on .chart{margin-top:4px;cursor:pointer;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;border-radius:8px}.on .chart svg{display:block}
   .on .nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:14px 6px}
   .on .nums button{display:flex;flex-direction:column;justify-content:flex-start;padding:4px 10px;border-radius:12px;min-width:0}
   .on .nums button+button{border-left:1px solid var(--k-line,#e3e9ee);border-radius:0}
@@ -125,7 +127,7 @@
   @media (max-width:999px){.on .two{display:contents}.on .nums{order:1}.on .need{order:2}.on .o3{order:3}}
   `;
 
-  let built = false, at = 'ownerhome', sec = 'Home', openSec = null, data = {}, loadNo = 0, autoAsked = false, poll = null, updText = '', pick = 'today';
+  let built = false, at = 'ownerhome', sec = 'Home', openSec = null, data = {}, loadNo = 0, autoAsked = false, poll = null, updText = '', pick = 'today', spot = null;
   const enabled = () => localStorage_get('ownerMenu') === 'new';
   const phone = () => window.innerWidth < 1000;
   const label = sub => { if (NAMES[sub]) return NAMES[sub]; const b = document.querySelector('.subtab[data-sub="' + sub + '"]'); if (!b) return sub; const t = [...b.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').replace(/[^\x20-\x7e’&]/g, '').trim(); return t || sub; };
@@ -177,7 +179,7 @@
     else if (act === 'open') { openSec = openSec === arg || (!openSec && at !== 'ownerhome' && sec === arg) ? '-' : arg; nav(); }
     else if (act === 'item') { const it = todo().find(x => x.key === arg); if (it) { if (it.sub) showSubTab(it.sub); else if (window.Attention && Attention.go) Attention.go(it); scrollTo(0, 0); } }
     else if (act === 'pick' || act === 'see') {
-      pick = arg; draw();
+      pick = arg; spot = null; draw();
       const f = document.querySelector('#ownerHome button[data-on="' + act + ':' + arg + '"]'); if (f) f.focus({ preventScroll: true });
       // a row is far below the graph on a phone: bring the graph into view
       const c = $('onSales'); if (act === 'see' && c.getBoundingClientRect().top < 0) c.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -234,29 +236,78 @@
   // goes, so a line ends on the total beside it. Today runs by the hour against
   // all of yesterday (Pacific, as Amazon counts the day); the rest by the day,
   // over the same days Dash2.sales added up for the table.
+  // Each line is marked in steps (hours, days, or months for the year) and a tap
+  // shows that step's own sales (owner 12/31: "click the graph and it shows the
+  // day and sales for that day … ytd we click the month"). A step is
+  // { a, b: where it starts and ends on the line, t: axis label, n / pn: its
+  // name now and before, v / pv: its sales now and before }.
   const PICKS = [['today', 'Today', 'Today'], ['7', '7 days', 'Last 7 days'], ['30', '30 days', 'Last 30 days'], ['mtd', 'Month', 'Month to date'], ['ytd', 'Year', 'Year to date']];
   const THAN = { 7: 'the 7 days before', 30: 'the 30 days before', mtd: 'last month to date', ytd: 'last year to date' };
   const day = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const wday = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+  const months = ds => { const o = new Map(); ds.forEach((d, i) => { const m = d.slice(0, 7); if (!o.has(m)) o.set(m, { a: i, b: i, ds: [] }); const g = o.get(m); g.b = i + 1; g.ds.push(d); }); return o; };
   function lines(k, x) {
     const run = a => { let t = 0; return a.map(v => t += (+v || 0)); };
     if (k === 'today') {
       const st = x.hourly; if (!st) return null;
-      return { cur: run(st.todayHourly.slice(0, st.nowHour + 1)), prev: run((st.ydayHourly || []).slice(0, 24)), n: 24, axis: ['12 AM', 'Noon', '12 AM'], names: ['Today', 'Yesterday, all day'], by: 'hour by hour' };
+      const c = st.todayHourly.slice(0, st.nowHour + 1), p = (st.ydayHourly || []).slice(0, 24);
+      return { cur: run(c), prev: run(p), n: 24, names: ['Today', 'Yesterday, all day'], by: 'hour', ends: ['12 AM', '6 AM', 'Noon', '6 PM', '12 AM'],
+        steps: c.map((v, i) => ({ a: i, b: i + 1, n: hr(i) + ' to ' + (i === st.nowHour ? 'now' : hr(i + 1)), v: +v || 0, pn: 'Yesterday', pv: p.length > i ? +p[i] || 0 : null })) };
     }
     if (x.cur == null || !x.curDays.length) return null;
-    const of = ds => run(ds.map(d => (x.D.M[d] || {}).sales)), c = x.curDays, p = x.prevDays, last = c[c.length - 1];
+    const one = d => +(x.D.M[d] || {}).sales || 0, sum = ds => ds.reduce((t, d) => t + one(d), 0), of = ds => run(ds.map(one)), c = x.curDays, p = x.prevDays, last = c[c.length - 1];
     const names = k === 'mtd' ? [mon(last.slice(0, 7)), mon(p[0].slice(0, 7))] : k === 'ytd' ? [last.slice(0, 4), p[0].slice(0, 4)] : ['Last ' + k + ' days', k + ' days before'];
-    const mid = c.length > 2 ? day(c[Math.floor((c.length - 1) / 2)]) : '';
-    return { cur: of(c), prev: x.prev == null ? [] : of(p), n: Math.max(c.length, x.prev == null ? 0 : p.length), axis: c.length > 1 ? [day(c[0]), mid, day(last)] : [day(c[0]), '', ''], names, by: 'day by day' };
+    const had = x.prev != null, pm = had && k === 'ytd' ? [...months(p)] : [];
+    const steps = k === 'ytd'
+      ? [...months(c)].map(([m, g]) => { const q = pm.find(e => e[0].slice(5) === m.slice(5)), full = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate() === g.ds.length;
+          return { a: g.a, b: g.b, t: mon(m).slice(0, 3), n: mon(m) + (full ? '' : ' so far'), v: sum(g.ds), pn: q ? mon(m).slice(0, 3) + ' ' + q[0].slice(0, 4) : '', pv: q ? sum(q[1].ds) : null }; })
+      : c.map((d, i) => ({ a: i, b: i + 1, t: c.length <= 7 ? wday(d) : day(d), n: wday(d) + ', ' + day(d), v: one(d), pn: p[i] ? day(p[i]) : '', pv: had && p[i] ? one(p[i]) : null }));
+    return { cur: of(c), prev: had ? of(p) : [], n: Math.max(c.length, had ? p.length : 0), names, by: k === 'ytd' ? 'month' : 'day', steps };
   }
   function chart(L, w) {
-    const H = w > 500 ? 200 : 118, B = H - 18, max = Math.max(1, ...L.cur, ...L.prev), mut = 'var(--k-muted,#5a6773)', pur = 'var(--b-purple,#6d3fc0)';
+    const H = w > 500 ? 220 : 150, B = H - 24, max = Math.max(1, ...L.cur, ...L.prev), mut = 'var(--k-muted,#5a6773)', pur = 'var(--b-purple,#6d3fc0)', rule = 'var(--k-line,#e3e9ee)', month = L.by === 'month';
     const X = i => 2 + (i / L.n) * (w - 10), Y = v => B - 3 - (v / max) * (B - 13), line = a => 'M' + X(0) + ' ' + Y(0) + a.map((v, i) => 'L' + X(i + 1).toFixed(1) + ' ' + Y(v).toFixed(1)).join('');
-    const tx = (x, a, t) => t ? '<text x="' + x + '" y="' + (H - 2) + '" text-anchor="' + a + '" style="fill:' + mut + ';font-size:13px;font-weight:750">' + E(t) + '</text>' : '';
-    return '<svg data-nodark width="' + w + '" height="' + H + '" viewBox="0 0 ' + w + ' ' + H + '" fill="none" role="img" aria-label="' + E('Sales added up ' + L.by + ': ' + L.names[0] + (L.prev.length ? ' against ' + L.names[1] : '')) + '"><path d="M0 ' + B + 'H' + w + '" style="stroke:var(--k-line,#e3e9ee)"/>'
+    const fs = month && w < 400 ? 12 : 13;
+    const tx = (x, a, t, on) => '<text x="' + x.toFixed(1) + '" y="' + (H - 3) + '" text-anchor="' + a + '" style="fill:' + (on ? 'var(--k-ink,#0b1f24)' : mut) + ';font-size:' + fs + 'px;font-weight:' + (on ? 850 : 700) + '">' + E(t) + '</text>';
+    const at = (i, r, sw, c) => '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(c[i - 1] || 0).toFixed(1) + '" r="' + r + '" stroke-width="' + sw + '" style="fill:' + (c === L.cur ? pur : mut) + ';stroke:var(--b-card,#fff)"/>';
+    const S = L.steps, sel = S[spot], last = L.cur.length;
+    // a month is named under its own stretch; days under their own mark, as many as fit
+    let names = '';
+    if (L.ends) names = L.ends.map((t, i) => tx(i === 0 ? 0 : i === 4 ? w : X(i * 6), i === 0 ? 'start' : i === 4 ? 'end' : 'middle', t)).join('');
+    else if (month) names = S.map((q, i) => X(q.b) - X(q.a) < 24 ? '' : tx((X(q.a) + X(q.b)) / 2, 'middle', q.t, i === spot)).join('');
+    else { const every = Math.ceil((S.length > 7 ? 62 : 46) / (X(1) - X(0))); for (let i = S.length - 1; i >= 0; i -= every) names += tx(Math.max(22, Math.min(w - 22, X(S[i].b))), 'middle', S[i].t, i === spot); }
+    return '<svg data-nodark width="' + w + '" height="' + H + '" viewBox="0 0 ' + w + ' ' + H + '" fill="none" aria-hidden="true">'
+      + (sel ? (month ? '<rect class="at" x="' + X(sel.a) + '" y="0" width="' + (X(sel.b) - X(sel.a)) + '" height="' + B + '" style="fill:var(--b-chip,#f1f5f7)"/>' : '<path class="at" d="M' + X(sel.b) + ' 0V' + B + '" style="stroke:' + mut + '" stroke-width="1.5"/>') : '')
+      + '<path d="M0 ' + B + 'H' + w + '" style="stroke:' + rule + '"/><path class="mk" d="' + S.map(q => 'M' + X(q.b).toFixed(1) + ' ' + (month ? 6 : B) + 'V' + (B + 5)).join('') + '" style="stroke:' + (month ? rule : mut) + '"/>'
       + (L.prev.length ? '<path class="pv" d="' + line(L.prev) + '" style="stroke:' + mut + '" stroke-width="2" stroke-dasharray="4 5" stroke-linecap="round" stroke-linejoin="round"/>' : '')
-      + '<path class="cu" d="' + line(L.cur) + '" style="stroke:' + pur + '" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="' + X(L.cur.length) + '" cy="' + Y(L.cur[L.cur.length - 1] || 0) + '" r="6" stroke-width="3" style="fill:' + pur + ';stroke:var(--b-card,#fff)"/>'
-      + tx(0, 'start', L.axis[0]) + tx(w / 2, 'middle', L.axis[1]) + tx(w, 'end', L.axis[2]) + '</svg>';
+      + '<path class="cu" d="' + line(L.cur) + '" style="stroke:' + pur + '" stroke-width="' + (S.length > 12 ? 2.5 : 4) + '" stroke-linecap="round" stroke-linejoin="round"/>'
+      + S.map(q => q.b < last ? at(q.b, S.length > 12 ? 3 : 5, S.length > 12 ? 0 : 1.5, L.cur) : '').join('') + at(last, 6, 3, L.cur)
+      + (sel ? at(sel.b, 8, 3, L.cur) : '') + names + '</svg>';
+  }
+  const tip = L => { const q = L.steps[spot]; return q ? '<b>' + E(q.n) + '</b><b class="amt">' + usd(q.v) + '</b>' + (q.pv == null ? '' : '<span>' + E(q.pn) + ' <b>' + usd(q.pv) + '</b></span>') : '<span>Tap the graph to see one ' + L.by + '</span>'; };
+  // Only the graph and its line of text are redrawn while a finger moves along it.
+  function paint(cb, L) {
+    cb.innerHTML = chart(L, cb.clientWidth); $('onTip').innerHTML = tip(L);
+    const q = L.steps[spot], last = L.steps.length;
+    cb.setAttribute('aria-valuemin', 1); cb.setAttribute('aria-valuemax', last); cb.setAttribute('aria-valuenow', q ? spot + 1 : last);
+    cb.setAttribute('aria-valuetext', q ? q.n + ', ' + usd(q.v) + (q.pv == null ? '' : '. ' + q.pn + ', ' + usd(q.pv)) : 'No ' + L.by + ' picked');
+  }
+  function wire(cb, L) {
+    const go = i => { i = Math.max(0, Math.min(L.steps.length - 1, i)); if (i !== spot) { spot = i; paint(cb, L); } };
+    const to = e => {
+      const b = cb.getBoundingClientRect(), p = ((e.clientX - b.left) / b.width * cb.clientWidth - 2) / (cb.clientWidth - 10) * L.n;
+      if (L.by === 'month') { const i = L.steps.findIndex(q => p < q.b); go(i < 0 ? L.steps.length : i); } else go(Math.round(p) - 1);
+    };
+    cb.addEventListener('click', to);
+    let x0 = null;
+    cb.addEventListener('pointerdown', e => { x0 = e.clientX; });
+    // a mouse just points; a finger has to slide sideways, so scrolling past picks nothing
+    cb.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || x0 != null && Math.abs(e.clientX - x0) > 8) to(e); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => cb.addEventListener(n, () => { x0 = null; }));
+    cb.addEventListener('keydown', e => {
+      const n = L.steps.length, i = { ArrowLeft: spot == null ? n - 1 : spot - 1, ArrowDown: spot == null ? n - 1 : spot - 1, ArrowRight: spot == null ? n - 1 : spot + 1, ArrowUp: spot == null ? n - 1 : spot + 1, Home: 0, End: n - 1 }[e.key];
+      if (i != null) { e.preventDefault(); go(i); }
+    });
   }
   const hr = h => { h %= 24; return (h % 12 || 12) + (h < 12 ? ' AM' : ' PM'); };
   const mon = m => new Date(m + '-15T12:00:00Z').toLocaleString('en-US', { month: 'long' });
@@ -272,7 +323,7 @@
     const today = '<section class="card" id="onSales"><div class="head"><h2>' + (pick === 'today' ? 'Sales today' : name) + '</h2><span class="mut" role="status">' + E(updText || (pick === 'today' ? as : x ? x.curLbl : '')) + '</span></div>'
       + '<div class="big' + (x && big.length > 8 ? ' long' : '') + '">' + big + '</div>'
       + '<div class="vs ' + (d == null ? 'mut' : d >= 0 ? 'up' : 'dn') + '">' + (d != null ? (Math.round(d) === 0 ? 'Even with ' : usd(Math.abs(d)) + (d > 0 ? ' ahead of ' : ' behind ')) + E(than) : data.sales && data.sales.err ? 'Sales didn’t load: ' + E(data.sales.err) : !x ? '' : pick === 'today' ? 'Today’s orders haven’t been read yet' : x.cur == null ? 'Some of these days haven’t been read from Amazon yet' : 'No earlier sales to compare with') + '</div>'
-      + (L ? '<div class="key"><span><i></i>' + E(L.names[0]) + '</span>' + (L.prev.length ? '<span><i class="pv"></i>' + E(L.names[1]) + ' <b>' + usd(L.prev[L.prev.length - 1]) + '</b></span>' : '') + '</div><div class="chart" id="onChart"></div>' : '')
+      + (L ? '<div class="key"><span><i></i>' + E(L.names[0]) + '</span>' + (L.prev.length ? '<span><i class="pv"></i>' + E(L.names[1]) + ' <b>' + usd(L.prev[L.prev.length - 1]) + '</b></span>' : '') + '</div><div class="tip" id="onTip"></div><div class="chart" id="onChart" role="slider" tabindex="0" aria-label="' + E('Sales by ' + L.by + ', ' + L.names[0]) + '"></div>' : '')
       + '<div class="picks" role="group" aria-label="Graph period">' + PICKS.map(p => '<button data-on="pick:' + p[0] + '" aria-pressed="' + (p[0] === pick) + '">' + p[1] + '</button>').join('') + '</div></section>';
     const list = todo(), shown = data.all ? list : list.slice(0, phone() ? 3 : 4), un = (window.Attention && Attention.unchecked ? Attention.unchecked() : []);
     const need = '<section class="card need"><h2>Needs your decision</h2>' + (shown.length ? shown.map(it => '<button class="row" data-on="item:' + E(it.key) + '"><span class="dot' + (it.level === 'bad' ? ' bad' : '') + '"></span><span class="t"><b>' + E(it.title) + '</b><span class="mut">' + (it.detailHtml ? E(it.detailText || '') : E(it.detail || '')) + '</span></span>' + GO + '</button>').join('') : '<p class="mut" style="margin:10px 0 4px">' + (un.length ? 'Nothing found so far.' : 'Nothing is waiting on you.') + '</p>')
@@ -288,7 +339,7 @@
       return '<tr data-on="see:' + k + '"' + (k === pick ? ' class="sel"' : '') + '><th scope="row"><button data-on="see:' + k + '" aria-label="Graph ' + n.toLowerCase() + '">' + n + '</button></th><td><b>' + (x.cur == null ? '—' : usd(x.cur)) + '</b></td><td class="cmp mut">' + (x.prev == null ? '—' : usd(x.prev)) + '</td><td class="' + (g == null ? '' : g >= 0 ? 'up' : 'dn') + '"><b>' + (g == null ? '—' : (g >= 0 ? '+' : '−') + Math.abs(g).toFixed(1) + '%') + '</b></td></tr>'; };
     const past = '<section class="card o3"><table><thead><tr><th scope="col">Gross sales</th><th scope="col">Sales</th><th scope="col" class="cmp">Before</th><th scope="col">Change</th></tr></thead><tbody>' + row('7', 'Last 7 days') + row('30', 'Last 30 days') + row('mtd', 'Month to date') + row('ytd', 'Year to date') + '</tbody></table><button class="lnk" data-on="go:dashboard">Open the full dashboard' + GO + '</button></section>';
     box.innerHTML = '<div class="on"><div class="head"><h1>Home</h1><button class="upd" data-on="update"' + (updText ? ' disabled' : '') + '>' + (updText || 'Update today') + '</button></div><div class="two">' + today + need + '</div>' + nums + past + '<div class="foot o3"><button class="lnk" data-on="old">Use the old menu</button></div></div>';
-    const cb = $('onChart'); if (cb && L) cb.innerHTML = chart(L, cb.clientWidth);
+    const cb = $('onChart'); if (cb && L) { paint(cb, L); wire(cb, L); }
   }
   // A section on a phone: its pages, with the answer beside the ones Home has already read.
   function drawSection(box) {
@@ -302,7 +353,7 @@
     home() { build(); at = 'ownerhome'; if (sec !== 'Home' && !phone()) sec = 'Home'; sync(); draw(); if (sec === 'Home' || !data.sales) load(); },
     // any other Admin page opened, from this menu, a link or the search box
     page(name) { at = name; sec = secOf(name); openSec = null; sync(); },
-    start() { sec = 'Home'; data.all = false; pick = 'today'; },
+    start() { sec = 'Home'; data.all = false; pick = 'today'; spot = null; },
     sync, SECTIONS,
   };
 })();
