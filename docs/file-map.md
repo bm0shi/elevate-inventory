@@ -12,13 +12,13 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `autorun.js` | 243 | 3.5k | WEEKLY AUTO-REFRESH — every Sunday 11:59 PM Arizona time. (5 routes) |  |
 | `claims.js` | 228 | 4.2k | REIMBURSEMENTS (Admin → Money → Reimbursements, /api/claims/*, ownerAuth): what Amazon owes for short shipments and refunds with nothing returned, wha (5 routes) |  |
 | `fbm-access.js` | 99 | 1.6k | FBM access check: which Amazon account the app is connected to, whether it may create FBM listings, and the account lock. (3 routes) |  |
-| `fbm-listings.js` | 282 | 5.7k | FBM listings: send a product to FBM, keep its quantity on free stock and its price on the FBA price, pause, remove, and its sales. (7 routes) |  |
-| `fbm-orders.js` | 247 | 4.9k | FBM orders: held when they come in, taken off On Hand once when they ship, released when cancelled. (3 routes) | `routes/fbm-orders.test.js` |
+| `fbm-listings.js` | 293 | 6k | FBM listings: send a product to FBM, keep its quantity on free stock and its price on the FBA price, pause, remove, and its sales. (7 routes) |  |
+| `fbm-orders.js` | 250 | 4.9k | FBM orders: held when they come in, taken off On Hand once when they ship, released when cancelled. (3 routes) | `routes/fbm-orders.test.js` |
 | `finance.js` | 1372 | 21.4k | FINANCE — one engine behind four screens: Monthly P&L · Product Profit · Cash & Draws · Data Sources (23 routes) |  |
 | `keepa.js` | 265 | 3.4k | keepa.js — Keepa API integration (corrected per official docs) https://keepa.com/api-docs/product-object.html |  |
 | `repricer.js` | 347 | 5.4k | REPRICER — the owner's night price drop, brought in from the separate amazon-pricing bot (Admin → Planning → Repricer, owner only). (3 routes) |  |
 | `research.js` | 277 | 5.4k | PLANNING RESEARCH (Admin → Planning, ownerAuth): Price List Check (/api/price-check/*, lib/price-list.js) and Brand Finder (/api/brand-finder/*, lib/b (9 routes) |  |
-| `server.js` | 11638 | 185.2k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (280 routes) |  |
+| `server.js` | 11667 | 185.7k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (280 routes) |  |
 | `spapi.js` | 1611 | 22.4k | spapi.js — SP-API integration for the inventory app Reads FBA inbound shipments; clears in-transit when Amazon checks them in (status RECEIVED / CLOSE | `fbm-listings.test.js` |
 
 ## Pure helpers (unit-tested, no database)
@@ -74,7 +74,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
 | `index.html` | 10862 | 244.8k |  |  |
-| `dash2.js` | 1339 | 34.2k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
+| `dash2.js` | 1355 | 34.5k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
 | `onhand2.js` | 857 | 20.2k | On Hand — the new look (owner: "premium, polished, production ready"; Classic stays one click away). |  |
 | `theme3.js` | 261 | 3.6k | BOLD look: light / dark, per device (owner 11/13: "there's a light mode and dark mode right"). |  |
 | `palette.js` | 436 | 7.9k | Search everything (owner's #5): one box, opened with ⌘K / Ctrl+K anywhere, "/" when not typing (On Hand's new look keeps "/" for its own search), or t |  |
@@ -90,7 +90,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `screens/finance.js` | 1271 | 29.9k | Finance screens (Admin → Money): P&L, Product Profit, Cash & Draws, Data Sources, the weekly auto-refresh card, the missing-cost worklist, fees from A |  |
 | `screens/money.js` | 368 | 10k | Reimbursements and Stuck at Amazon (Admin → Money), and the hazmat storage request. |  |
 | `screens/orders.js` | 884 | 25.9k | Suggested Orders (Cosmoprof), Smart Scout Orders, the Smart Scout screen and its uploads, Item Locations, and the order sheet / CSV (Admin → Planning) |  |
-| `screens/ownerhome.js` | 271 | 7k | Owner menu and Home (Admin → "Try the new menu"): five sections, a sidebar on desktop, a bar at the bottom on a phone, and Home. |  |
+| `screens/ownerhome.js` | 273 | 7.1k | Owner menu and Home (Admin → "Try the new menu"): five sections, a sidebar on desktop, a bar at the bottom on a phone, and Home. |  |
 | `screens/planning.js` | 673 | 19.2k | Products to Add, Brand Finder and Price List Check (Admin → Planning). |  |
 | `screens/proofinv.js` | 138 | 3.5k | Invoices for Amazon (Admin → Planning). |  |
 | `screens/repricer.js` | 304 | 7.8k | Repricer (Admin → Prices): the night price drop. |  |

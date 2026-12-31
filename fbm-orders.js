@@ -13,7 +13,7 @@ module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrd
   // stock, then pre-labeled, then Pending Prep, then Prepped & Ready. A unit
   // found nowhere is not taken (no count below zero) and is logged for a hand
   // fix. Runs on every orders pull (morning sync, Update today, the full pull)
-  // and on the 5-minute check below, from fbm_since on. Shipped only: an
+  // and on the hourly check below, from fbm_since on. Shipped only: an
   // Unshipped order can still be cancelled, so it is HELD instead (below).
   // ============================================================
   async function bottleFree(db, asin) {
@@ -31,7 +31,7 @@ module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrd
   const productOf = async (db, r) => (await db.query(`SELECT asin, name FROM inv_products WHERE asin=$1 OR ($2<>'' AND UPPER(sku)=UPPER($2)) ORDER BY (asin=$1) DESC LIMIT 1`, [r.asin || '', r.sku || ''])).rows[0];
   async function applyFbmLine(db, r) {
     const key = [r.order, r.sku || '', r.asin || ''];
-    // Two readers see each order now (the sales report and the 5-minute check):
+    // Two readers see each order now (the sales report and the hourly check):
     // one at a time per order, and the same SKU counts as the same line even if
     // one of them gives no ASIN, so it can never come off twice.
     await lockOrder(db, r.order);
@@ -123,14 +123,17 @@ module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrd
   }, 3 * 60 * 1000).unref();
   // ============================================================
   // HELD WHEN ORDERED (owner 12/23: "Hold units when ordered, take them off On
-  // Hand once when shipped, release them if canceled"). Every 5 minutes the FBM
+  // Hand once when shipped, release them if canceled"). Every hour the FBM
   // orders changed since the last check are read from the Orders API. An order
   // not shipped yet holds its units (inv_fbm_holds): On Hand itself doesn't move,
   // but they stop being free, so prep can't take them (lib/fbm.js heldSql is in
   // every free-stock sum). Shipped: applyFbmLine, once. Cancelled: released.
-  // Amazon allows about one of these reads every 3 minutes, so not faster.
+  // Hourly since 12/31 (owner: every 5 minutes "that's too often"). A new order
+  // can wait up to an hour to be held, so fbm-listings.js reads the orders first
+  // whenever it is about to change a quantity on Amazon. Amazon allows about one
+  // of these reads every 3 minutes, so never faster than that.
   // ============================================================
-  const POLL_MS = 5 * 60 * 1000, OVERLAP_MS = 15 * 60 * 1000, DAY = 86400000;
+  const POLL_MS = 60 * 60 * 1000, OVERLAP_MS = 15 * 60 * 1000, DAY = 86400000;
   // Amazon lowers a listing's quantity itself on every order (and doesn't raise it
   // on a cancel), so what we last sent no longer stands: send it again.
   const resend = (db, sku) => db.query('UPDATE inv_fbm_listings SET sent_qty=NULL WHERE UPPER(fbm_sku)=UPPER($1)', [sku]);
@@ -200,7 +203,7 @@ module.exports = (app, { pool, auth, withTx, saveCache, sendAlert, spapi, getOrd
     } catch (e) {
       console.error('[FBM] order check failed:', e.message);
       failingSince = failingSince || now;
-      if (!alerted && now - failingSince > 3600000) { alerted = true; try { sendAlert('FBM orders are not being read', 'The 5-minute FBM order check has failed for over an hour, so new FBM orders are not holding stock: ' + e.message, { tags: 'warning' }); } catch (_) {} }
+      if (!alerted && now - failingSince > 50 * 60000) { alerted = true; try { sendAlert('FBM orders are not being read', 'The hourly FBM order check has failed twice, so new FBM orders are not holding stock: ' + e.message, { tags: 'warning' }); } catch (_) {} }
       await saveCache('fbm_poll', { ...prev, startedAt: new Date(startedAt).toISOString(), error: e.message, errorAt: new Date().toISOString() }).catch(() => {});
       return { error: e.message };
     }

@@ -10561,7 +10561,7 @@ function renderFbm(){
           +'<td style="padding:4px 6px;text-align:center;font-weight:800">'+r.qty+'</td><td style="padding:4px 6px;white-space:nowrap">'+when(r.ordered_at)+'</td>'
           +'<td style="padding:4px 6px;font-family:monospace;font-size:11.5px">'+esc(r.order_id)+'</td></tr>'; }).join('')+'</table>'
         :'<div class="hint" style="margin-top:6px">No FBM orders waiting.</div>')
-      +'<div class="hint" style="margin-top:6px">Amazon is checked every 5 minutes. These units are held: still in On Hand, but not available for prep. They come off when the order ships, and are freed if it is canceled.</div></div>';
+      +'<div class="hint" style="margin-top:6px">Amazon is checked every hour (Check now reads it at once). These units are held: still in On Hand, but not available for prep. They come off when the order ships, and are freed if it is canceled.</div></div>';
     el.innerHTML=wait+'<div class="box" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'
       +'<div><b>📦 FBM orders taken off stock</b> <span class="hint">'+(st.at?'checked '+when(st.at)+(st.error?' — <span style="color:#c0392b">failed: '+esc(st.error)+'</span>':''):'not checked yet')+' · counted from '+(st.since?new Date(st.since).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'one week back')+'</span></div>'
       +'<button class="mini" onclick="fbmCheck(this)"'+(d.running?' disabled':'')+'>'+(d.running?'Checking Amazon…':'↻ Check now')+'</button></div>'
@@ -10573,7 +10573,7 @@ function renderFbm(){
           +'<td style="padding:4px 6px">'+esc(r.where||'')+(r.short>0?' <b style="color:#c0392b">'+r.short+' not found</b>':'')+'</td>'
           +'<td style="padding:4px 6px;font-family:monospace;font-size:11.5px">'+esc(r.order_id)+'</td></tr>').join('')+'</table>'
         :'<div class="hint" style="margin-top:6px">No FBM orders taken off in the last 14 days.</div>')
-      +'<div class="hint" style="margin-top:6px">Each shipped FBM order comes off On Hand once, from the shelf first, then pre-labeled, then Pending Prep, then Prepped &amp; Ready. Checked every 5 minutes and with every sales update.</div></div>';
+      +'<div class="hint" style="margin-top:6px">Each shipped FBM order comes off On Hand once, from the shelf first, then pre-labeled, then Pending Prep, then Prepped &amp; Ready. Checked every hour and with every sales update.</div></div>';
     if(d.running) setTimeout(renderFbm, 8000);
   }).catch(()=>{});
 }

@@ -44,6 +44,7 @@ and shown in the UI so you can confirm the deploy is live.
 - `SELLER_ID`: our Amazon seller id (Merchant Token). The repricer needs it to change prices; without it the app tries to learn it from our offers.
 - `RECONCILE_LOOKBACK_DAYS`: the minimum look-back for shipment check-ins; the check reaches back to the oldest open app shipment anyway (`reconcileLookbackDays`, max 180).
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `REPORT_EMAIL_TO`: the Sunday summary email (`lib/weekly-email.js`).
+- `SALES_EVERY_MIN`: minutes between automatic sales updates (default 60; 0 = off). The dashboard's quick update, run by the server (`hourlySales`).
 - `BACKUP_EMAIL_TO`: where the Sunday 3 AM backup goes (defaults to `REPORT_EMAIL_TO`, then `SMTP_USER`). Backups are every `inv_*`/`fin_*` table as gzipped JSON; download from Admin → Data Sources; restore with `scripts/restore-backup.js` (read its header first).
 - `SPAPI_BASE_URL`, `LWA_TOKEN_URL`: local testing only (point the SP-API client at a fake Amazon). Never set in Railway. The two must differ, or the login call loops.
 - `ANTHROPIC_API_KEY`: Ask Elevate (ask.js) and reading paper invoices in Order Check-In (`lib/invoice-photo.js`). `ANTHROPIC_BASE_URL` can point it at a fake for local testing only (never in Railway).

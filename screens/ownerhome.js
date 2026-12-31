@@ -131,6 +131,8 @@
     const top = mk('div', 'onTop'), bar = mk('nav', 'onBar', 'Admin sections'), side = mk('nav', 'onSide', 'Admin sections');
     app.insertBefore(top, app.firstChild); app.appendChild(bar); app.appendChild(side);
     [top, bar, side, $('ownerHome')].forEach(e => e.addEventListener('click', onClick));
+    // left open: pick up the server's hourly sales by itself
+    setInterval(() => { const s = data.sales && data.sales.v; if (!s || at !== 'ownerhome' || updText || document.hidden || !document.documentElement.classList.contains('onav')) return; Dash2.newerSales(s.x).then(x => { if (x) load(); }).catch(() => {}); }, 120000);
     let t = null, w = window.innerWidth; window.addEventListener('resize', () => { if (window.innerWidth === w) return; w = window.innerWidth; clearTimeout(t); t = setTimeout(() => { if (at === 'ownerhome') draw(); }, 150); });
   }
   // Shown only while the Admin tab is open and unlocked; the warehouse keeps its own header and tabs.
@@ -178,8 +180,8 @@
     const own = u => ownerApi(u).then(d => { if (!d || d.ok === false || d.error) throw new Error((d && d.error) || 'no reply'); return d; });
     put('sales', Promise.all([own('/api/dash2'), dash2Load()]).then(([x]) => {
       const st = x.salesToday, age = st && st.asOf ? Date.now() - Date.parse(st.asOf) : Infinity;
-      if (x.salesJob && x.salesJob.running) watch(); else if (age > 3600000 && !autoAsked) { autoAsked = true; update(); }   // the dashboard's own rule: over an hour old
-      return { P: Dash2.sales(x), st };
+      if (x.salesJob && x.salesJob.running) watch(); else if (age > 75 * 60000 && !autoAsked) { autoAsked = true; update(); }   // the dashboard's own rule: the hourly update was missed
+      return { P: Dash2.sales(x), st, x };
     }));
     put('pnl', own('/api/finance/pnl?months=2').then(d => (d.months || []).filter(m => m.hasData).sort((a, b) => a.month < b.month ? 1 : -1)[0] || null));
     put('cash', own('/api/finance/cash'));

@@ -480,7 +480,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'owner-home-1231';
+const BUILD_ID = 'hourly-sales-1231';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -10132,6 +10132,9 @@ async function saveSalesDays(recs, fromDay, skip) {
     });
   }
   // today vs yesterday, hour by hour (for "Today so far vs. yesterday by now")
+  // A window Amazon couldn't build leaves today out: keep the last good hours
+  // rather than showing $0 (12/31, when this began running every hour).
+  if (skip && skip.has(today)) return ks.length;
   const yday = salesDay(Date.now() - 86400000);
   await saveCache('sales_today', { asOf: new Date().toISOString(), today, yday,
     nowHour: velocity.zoneParts(Date.now(), 'America/Los_Angeles').hour,
@@ -10349,7 +10352,7 @@ let salesJob = { running: false };
 // owner's "Pull full history" looked like it did nothing.
 let salesFullQueued = false;
 // FBM orders: held when ordered, off On Hand when shipped (fbm-orders.js)
-const { applyFbmOrders } = require('./fbm-orders')(app, { pool, auth, withTx, saveCache, sendAlert, spapi: require('./spapi'), getOrderRecords });
+const { applyFbmOrders, pollFbmOrders } = require('./fbm-orders')(app, { pool, auth, withTx, saveCache, sendAlert, spapi: require('./spapi'), getOrderRecords });
 
 function startSalesPull(full) {
   const y = new Date().getUTCFullYear();
@@ -10396,14 +10399,40 @@ function startSalesPull(full) {
       salesJob = { running: false, done: true, mode: salesJob.mode, days: n, from, returnsNote: retNote, refundsNote: finNote, steps, startedAt: salesJob.startedAt,
         orders: r.records.length, gaps,
         note: r.failed.length ? 'Amazon couldn’t build ' + gaps.join(', ') + ' (' + r.failed[0][2] + '); every other day was saved. Pull again later to fill ' + (gaps.length === 1 ? 'it' : 'them') + '.' : null, at: new Date().toISOString() };
+      if (!r.failed.length) { salesFails = 0; salesAlerted = false; } else salesFailed(salesJob.note);
       console.log(`[Sales] ${salesJob.mode} pull: ${n} days saved from ${from}.`);
     } catch (e) {
       await finEarly;   // not finished while its other half still writes: a new pull could start beside it
       salesJob = { running: false, error: e.message, mode: salesJob.mode, at: new Date().toISOString() }; console.error('[Sales] pull failed:', e.message);
+      salesFailed(e.message);
     }
     if (salesFullQueued) { salesFullQueued = false; startSalesPull(true); }
   })();
 }
+// EVERY HOUR (owner 12/31: "can we get the sales including daily to update once
+// an hour automatically"): the same quick update as the button, day and night.
+// Counted from the last good one, whoever started it, so pressing Update today
+// moves the next one back; a failed hour keeps the last good numbers and waits
+// for the next. Not while the morning sync runs, which reads the same reports.
+// SALES_EVERY_MIN changes the hour; 0 turns it off (the tests do).
+const SALES_EVERY_MS = (process.env.SALES_EVERY_MIN == null || process.env.SALES_EVERY_MIN === '' ? 60 : Math.max(0, Number(process.env.SALES_EVERY_MIN) || 0)) * 60000;
+let salesFails = 0, salesAlerted = false, salesTriedAt = 0;
+function salesFailed(why) {
+  salesFails++;
+  if (salesFails < 3 || salesAlerted) return;
+  salesAlerted = true;
+  sendAlert('Sales are not updating', 'The last ' + salesFails + ' sales updates failed, so Home and the dashboard show older numbers: ' + why + '\n\nThe app keeps trying every hour.', { tags: 'warning' }).catch(() => {});
+}
+async function hourlySales() {
+  if (salesJob.running || amazonSync.running || Date.now() - salesTriedAt < SALES_EVERY_MS) return;
+  const t = (await pool.query("SELECT data->>'asOf' AS at FROM inv_cache WHERE cache_key='sales_today'")).rows[0];
+  if (t && t.at && Date.now() - Date.parse(t.at) < SALES_EVERY_MS) return;
+  if (salesJob.running || amazonSync.running) return;
+  salesTriedAt = Date.now();
+  startSalesPull(false);
+}
+if (SALES_EVERY_MS > 0 && (process.env.AMAZON_REFRESH_TOKEN_FM || process.env.AMAZON_REFRESH_TOKEN))
+  setInterval(() => hourlySales().catch(e => console.error('[Sales] hourly check failed:', e.message)), Math.min(60000, SALES_EVERY_MS)).unref();
 app.post('/api/sales/history', ownerAuth, async (req, res) => {
   const full = req.body && req.body.mode === 'full';
   if (salesJob.running) {
@@ -11597,7 +11626,7 @@ initDb().then(() => {
   // FBM: which Amazon account we are on, may we list, and the account lock (fbm-access.js)
   const { requireAccount } = require('./fbm-access')(app, { pool, ownerAuth, spapi: require('./spapi'), ourSellerId });
   // FBM listings: publish, quantity and price kept right, pause, sales (fbm-listings.js)
-  require('./fbm-listings')(app, { pool, ownerAuth, spapi: require('./spapi'), requireAccount, saveCache, sendAlert, badQty });
+  require('./fbm-listings')(app, { pool, ownerAuth, spapi: require('./spapi'), requireAccount, saveCache, sendAlert, badQty, pollFbmOrders });
   // Needs attention: the exceptions strip on every screen (attention.js; the rules are lib/attention.js)
   require('./attention')(app, { pool, auth, ownerAuth, port: PORT });
   app.use(errorHandler);

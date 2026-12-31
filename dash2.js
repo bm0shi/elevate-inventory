@@ -907,7 +907,7 @@
     drawSales(p, METRICS.find(z => z.k === mSel) || METRICS[0]);
     paintTop10(p);
     const st = x.salesToday, age = st && st.asOf ? Date.now() - Date.parse(st.asOf) : Infinity;
-    if (!(job && job.running) && age > 3600000 && !state.autoPulled) { state.autoPulled = true; salesPull('today'); }
+    if (!(job && job.running) && age > 75 * 60000 && !state.autoPulled) { state.autoPulled = true; salesPull('today'); }
   }
   // Top 50 sellers for the chosen period (owner: a drop-down under each
   // period; 10 → 20 → 50, net profit, margin, and a worth-reordering rank by
@@ -1317,10 +1317,26 @@
     ownerApi('/api/dash2').then(ok).then(x => { if (x && x.fbaDaily && x.fbaDaily.length > 1) state.spark = x.fbaDaily.map(r => r.onhand + r.inbound); paintSales(x); paintFbaTrend(x); paintTop(x); paintWeekly(x); paintFlow(x); paintDeposits(x); })
       .catch(() => { paintSales(null); paintFbaTrend(null); paintTop(null); paintWeekly(null); paintFlow(null); paintDeposits(null); });
     ownerApi('/api/finance/pnl?months=6').then(ok).then(paintPnl).catch(() => paintPnl(null));
+    // Left open: pick up the server's hourly sales by itself.
+    clearInterval(fresh);
+    fresh = setInterval(() => {
+      const b = document.getElementById('d2sasof'); if (!b || state !== mine) { clearInterval(fresh); return; }
+      if (document.hidden || !b.offsetParent || state.watching) return;
+      newerSales(state.sales).then(x => { if (x && state === mine && !state.watching) paintSales(x); }).catch(() => {});
+    }, 120000);
+  }
+  let fresh = null;
+  // The sales reply again, only when an update finished since `x` was read.
+  async function newerSales(x) {
+    const j = await ownerApi('/api/sales/history/status'), had = x && x.salesToday && x.salesToday.asOf;
+    if (!j || j.running || !j.done || (had && Date.parse(j.at) - Date.parse(had) < 5 * 60000)) return null;
+    const n = await ownerApi('/api/dash2');
+    return n && !n.error && n.salesToday && n.salesToday.asOf !== had ? n : null;
   }
 
   window.Dash2 = {
     render, stockNeed,
+    newerSales,
     sales: periods,   // Home (screens/ownerhome.js) shows these same periods
     // how many of the top 25 sellers the Needs attention table flags as low
     async lowTop() {
