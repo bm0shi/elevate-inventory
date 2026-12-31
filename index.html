@@ -835,7 +835,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
     <div id="adminContent" style="display:none">
       <div class="subtabs">
         <!-- Lock sits top right (owner: it was "in a weird random spot" at the end of the Dashboard row). -->
-        <div class="subtop"><span>Owner admin</span><span><button class="subtab" id="adminFaceSetup" onclick="adminFaceSetup()" style="display:none" title="Unlock Admin with Face ID / Touch ID on this device">🙂 Set up Face ID</button><button class="subtab sublock" onclick="adminLock()">🔒 Lock</button></span></div>
+        <div class="subtop"><span>Owner admin</span><span><button class="subtab" onclick="ownerMenuSet(true)" title="Home and a shorter menu, on this device only. You can switch back any time.">Try the new menu</button><button class="subtab" id="adminFaceSetup" onclick="adminFaceSetup()" style="display:none" title="Unlock Admin with Face ID / Touch ID on this device">🙂 Set up Face ID</button><button class="subtab sublock" onclick="adminLock()">🔒 Lock</button></span></div>
         <!-- One card per group, all the same size, in a grid (owner: the two columns of rows "weren't aligned"). -->
         <div class="subgrid">
           <div class="subcard"><div class="subgroup-label">📊 Dashboard</div><div class="subgroup-btns"><button class="subtab active" data-sub="dashboard" onclick="showSubTab('dashboard',event)">Dashboard</button></div></div>
@@ -1024,6 +1024,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
     </div>
     <div id="mapHealthBody"><div class="hint" style="padding:16px">Hit “Check mappings” to audit every link.</div></div>
   </div>
+<div id="sub-ownerhome" class="subpanel"><div id="ownerHome"></div></div>
 <div id="sub-dashboard" class="subpanel active">
     <div id="dashBody"><div class="hint">Loading dashboard...</div></div>
   </div>
@@ -3571,10 +3572,11 @@ function loadProducts(){ loadSsPicks(); loadStopped(); return api('/api/products
   if(!Array.isArray(d)){ toast('Could not refresh products: '+((d&&(d.error||d.message))||'server error'),true); return; }
   products=d; renderOnhand(); sellRepaint(); }); }
 
-function showTab(t,ev){ document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active')); document.querySelectorAll('.tab').forEach(p=>p.classList.remove('active')); document.getElementById(t).classList.add('active'); (ev.currentTarget||ev.target).classList.add('active'); if(t==='onhand'){ renderOnhand(); _bundles=null; loadProducts(); pollSync(); } if(t==='prod'){ prodOpen(); } if(t==='admin'){ if(sessionStorage_get('adminUnlocked')==='1'){ OWNER_PW=sessionStorage_get('adminPw')||''; document.getElementById('adminGate').style.display='none'; document.getElementById('adminContent').style.display='block'; adminFaceButtons(); showSubTab('dashboard'); } else adminTryRemembered(); }
+function showTab(t,ev){ document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active')); document.querySelectorAll('.tab').forEach(p=>p.classList.remove('active')); document.getElementById(t).classList.add('active'); (ev.currentTarget||ev.target).classList.add('active'); if(t==='onhand'){ renderOnhand(); _bundles=null; loadProducts(); pollSync(); } if(t==='prod'){ prodOpen(); } if(t==='admin'){ if(sessionStorage_get('adminUnlocked')==='1'){ OWNER_PW=sessionStorage_get('adminPw')||''; document.getElementById('adminGate').style.display='none'; document.getElementById('adminContent').style.display='block'; adminFaceButtons(); showSubTab(adminStart()); } else adminTryRemembered(); }
   if(t==='pendingprep'){loadPendingPrep();loadFnskuWarn();} if(t==='prep'){loadPrepList();loadFnskuWarn();} if(t==='reconcile'){loadInvoiceList(); refreshShortBadge();}
   if(t==='log'){ try{ renderLog(); }catch(e){ console.error(e); } try{ loadPrepPerformance(); }catch(e){ console.error(e); } }
   if(t==='receive')setTimeout(()=>{const s=document.getElementById('scanIn'); if(s)s.focus();},100);
+  if(window.OwnerMenu) OwnerMenu.sync();
 }
 
 // RECEIVING
@@ -5055,7 +5057,7 @@ function adminOpen(key, msg){
   document.getElementById('adminContent').style.display='block';
   sessionStorage_set('adminUnlocked','1'); sessionStorage_set('adminPw',key);
   adminFaceButtons();
-  showSubTab('dashboard');
+  showSubTab(adminStart());
   loadFreshness();
   if(msg) toast(msg);
 }
@@ -5065,6 +5067,11 @@ function adminFaceButtons(){
   const b=document.getElementById('adminFaceBtn'); if(b) b.style.display=pkOk()&&has?'block':'none';
   const s=document.getElementById('adminFaceSetup'); if(s){ s.style.display=pkOk()?'':'none'; s.textContent=has?'🙂 Face ID on':'🙂 Set up Face ID'; }
 }
+// The new owner menu and Home (screens/ownerhome.js), per device, off until the
+// owner turns it on; adminStart is the page Admin opens on.
+function ownerMenuOn(){ return localStorage_get('ownerMenu')==='new'; }
+function adminStart(){ if(!ownerMenuOn()) return 'dashboard'; if(window.OwnerMenu) OwnerMenu.start(); return 'ownerhome'; }
+function ownerMenuSet(on){ localStorage_set('ownerMenu', on?'new':'old'); if(window.OwnerMenu) OwnerMenu.sync(); showSubTab(adminStart()); window.scrollTo(0,0); }
 function adminUnlock(){
   const pw=(document.getElementById('adminPw')||{}).value||'';
   const remember=!!(document.getElementById('adminRemember')||{}).checked;
@@ -5129,6 +5136,7 @@ function adminLock(){
   OWNER_PW='';
   sessionStorage_set('adminPw','');
   adminFaceButtons();
+  if(window.OwnerMenu) OwnerMenu.sync();
   toast('Admin locked'+(localStorage_get('ownerPasskey')?' — Face ID still unlocks it':''));
 }
 function sessionStorage_get(k){ try { return window.sessionStorage.getItem(k); } catch(e){ return window['_ss_'+k]||''; } }
@@ -5161,6 +5169,8 @@ function withScreen(name, fn){
   return needScreen(name).then(fn, ()=>toast('Could not load this screen. Check the connection and open it again.', true));
 }
 function showSubTab(name, ev){
+  if(name==='ownerhome') needScreen('ownerhome').then(()=>OwnerMenu.home(), ()=>{ toast('The new menu didn\'t load. Showing the old one.', true); showSubTab('dashboard'); });
+  else if(window.OwnerMenu) OwnerMenu.page(name);
   if(['restock','sendnext','orders','count'].includes(name)) setBeta(true);
   if(name==='count') countInit();
   if(name==='shortages') loadShortages();

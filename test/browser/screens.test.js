@@ -122,3 +122,32 @@ for (const size of ['tablet', 'phone']) test(`an error stays until tapped, and t
   assert.deepStrictEqual(errs, []);
   await cx.close();
 });
+// Owner 12/31: the new menu is his to turn on, inside Admin, and employees never see it.
+for (const size of ['desktop', 'phone']) test(`the new owner menu: off by default, every page reachable, gone in the warehouse and when locked (${size})`, { skip }, async () => {
+  const { cx, pg, errs, tab } = await open(size), nav = () => pg.evaluate(() => document.documentElement.classList.contains('onav'));
+  assert.strictEqual(await pg.locator('.panel.active').getAttribute('id'), 'pendingprep');
+  await tab('admin'); await pg.fill('#adminPw', 'owner-pw'); await pg.press('#adminPw', 'Enter');
+  await pg.waitForSelector('#adminContent', { state: 'visible' });
+  assert.ok(!(await nav()) && await pg.isVisible('#sub-dashboard'), 'the old menu is the default');
+  await pg.click('text=Try the new menu');
+  await pg.waitForFunction(() => /\$/.test((document.querySelector('.on .nums .v') || {}).textContent || ''));
+  assert.ok(await nav()); assert.ok(!(await pg.isVisible('.tabs')) && !(await pg.isVisible('.subtabs')));
+  const net = await (await fetch(`${app.base}/api/finance/pnl?months=2`, { headers: { 'x-owner-password': 'owner-pw', 'x-app-password': 'app-pw' } })).json();
+  const m = net.months.filter(x => x.hasData).sort((a, b) => a.month < b.month ? 1 : -1)[0];
+  assert.strictEqual(await pg.locator('.on .nums .v').first().textContent(), (m.net < 0 ? '−$' : '$') + Math.abs(Math.round(m.net)).toLocaleString('en-US'));
+  // each page of the old menu is in the new one, once, and opens
+  const all = await pg.evaluate(() => [...new Set([...document.querySelectorAll('.subtab[data-sub]')].map(b => b.dataset.sub))].sort());
+  assert.deepStrictEqual(await pg.evaluate(() => OwnerMenu.SECTIONS.flatMap(s => s[2]).sort()), all);
+  if (size === 'phone') { await pg.click('#onBar >> text=Money'); await pg.click('.on >> text=Cash & Draws'); } else { await pg.click('#onSide >> text=Money'); await pg.click('#onSide >> text=Cash & Draws'); }
+  await pg.waitForSelector('#sub-fcash', { state: 'visible' });
+  assert.ok(await pg.evaluate(() => document.getElementById('sub-fcash').getBoundingClientRect().top < 140), 'the page starts at the top');
+  await pg.evaluate(() => { showSubTab('ownerhome'); });
+  assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
+  await tab('receive'); assert.ok(!(await nav()) && await pg.isVisible('.tabs'));
+  await tab('admin'); await pg.waitForFunction(() => document.documentElement.classList.contains('onav'));
+  await pg.evaluate(() => adminLock()); assert.ok(!(await nav()) && await pg.isVisible('#adminGate') && await pg.isVisible('.tabs'));
+  await pg.fill('#adminPw', 'owner-pw'); await pg.press('#adminPw', 'Enter'); await pg.waitForFunction(() => document.documentElement.classList.contains('onav'));
+  await pg.evaluate(() => ownerMenuSet(false)); assert.ok(!(await nav()) && await pg.isVisible('.subtabs') && await pg.isVisible('#sub-dashboard'));
+  assert.deepStrictEqual(errs, []);
+  await cx.close();
+});
