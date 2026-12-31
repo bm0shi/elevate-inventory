@@ -172,6 +172,21 @@ for (const size of ['desktop', 'phone']) test(`Home's graph follows the period p
     assert.strictEqual(r.big, r.t[0], k + ': the total'); assert.strictEqual(r.before, r.t[1], k + ': the period before');
     assert.ok(r.cu && r.pv && r.big !== '—', k + ' is drawn'); assert.strictEqual(r.on, 'see:' + k); assert.ok(!r.wide);
     assert.strictEqual(await pg.evaluate(() => getComputedStyle(document.querySelector('.on tr.sel')).display), 'table-row');
+    // owner 12/31: tap a day (a month, for the year) and it shows that one's sales. Sliding across every
+    // mark must add up to the total, and the first and last must be the right day.
+    if (how === 'pick') {
+      const g = await pg.evaluate(async () => {
+        const c = document.getElementById('onChart'), b = c.getBoundingClientRect(), money = t => +t.replace(/[^\d-]/g, ''), all = [];
+        for (let x = 0; x <= b.width; x += 1) { c.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: b.left + x, clientY: b.top + 20 }));
+          const n = document.querySelector('#onTip b').textContent, v = money(document.querySelector('#onTip .amt').textContent); if (!all.length || all[all.length - 1].n !== n) all.push({ n, v }); }
+        return { all, marks: (document.querySelector('#onChart .mk').getAttribute('d').match(/M/g) || []).length, big: money(document.querySelector('#onSales .big').textContent), at: !!document.querySelector('#onChart .at') };
+      });
+      assert.strictEqual(g.all.length, g.marks, k + ': every mark can be tapped'); assert.ok(g.at);
+      assert.ok(Math.abs(g.all.reduce((t, q) => t + q.v, 0) - g.big) <= g.marks, k + ': the marks add up to the total');
+      if (k === '7' || k === '30') assert.strictEqual(g.marks, +k);
+      if (k === 'ytd') assert.ok(g.all[0].n.startsWith('January'), g.all[0].n);
+      await pg.focus('#onChart'); await pg.keyboard.press('Home'); assert.strictEqual(await pg.textContent('#onTip b'), g.all[0].n);
+    }
     if (how === 'see') { assert.ok(!seen.has(r.cu), 'each period has its own line'); seen.add(r.cu); await pg.waitForFunction(() => document.getElementById('onSales').getBoundingClientRect().top >= -1); }
   }
   assert.deepStrictEqual(errs, []);
