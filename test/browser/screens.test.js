@@ -102,3 +102,23 @@ test('Needs attention prints net profit as sales − Amazon fees − item cost, 
   assert.deepStrictEqual(errs, []);
   await cx.close();
 });
+// Owner 12/31: errors faded after 1.8 s, and the camera reader came from an outside site.
+for (const size of ['tablet', 'phone']) test(`an error stays until tapped, and the camera reader comes from the app (${size})`, { skip }, async () => {
+  const { cx, pg, errs, tab } = await open(size);
+  if (size === 'tablet') await pg.evaluate(() => document.documentElement.classList.add('tablet'));
+  assert.strictEqual(await pg.evaluate(() => typeof ZXing.BrowserMultiFormatReader), 'function');   // outside sites are blocked here
+  await tab('receive'); await pg.focus('#scanIn');
+  await pg.evaluate(() => { toast('Not saved', true); toast('Not saved', true); toast('Saved 7'); });
+  const box = q => pg.locator(q).boundingBox(), ok = await box('#toast'), er = await box('#errStack');
+  assert.ok(ok.y + ok.height <= er.y, 'an error covers the Saved message');
+  await pg.waitForTimeout(2300);
+  assert.strictEqual(await pg.locator('.errMsg').count(), 1);
+  assert.ok(!(await pg.getAttribute('#toast', 'class')).includes('show'), 'the ordinary message still fades');
+  await pg.evaluate(() => { for (const t of 'abcd') toast('Problem ' + t, true); });
+  assert.deepStrictEqual(await pg.locator('.errMsg span').allTextContents(), ['Problem b', 'Problem c', 'Problem d']);
+  for (let i = 0; i < 3; i++) await pg.locator('.errMsg').first().click();
+  assert.strictEqual(await pg.locator('.errMsg').count(), 0);
+  assert.strictEqual(await pg.evaluate(() => document.activeElement.id), 'scanIn', 'the scan box keeps the cursor');
+  assert.deepStrictEqual(errs, []);
+  await cx.close();
+});

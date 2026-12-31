@@ -21,7 +21,7 @@
    ============================================================ */
 html.n3 {
   /* look2's tokens, retuned */
-  --k-ink:#0e1418; --k-ink2:#47535e; --k-muted:#6f7c88; --k-line:rgba(14,20,24,.08); --k-line2:rgba(14,20,24,.05);
+  --k-ink:#0e1418; --k-ink2:#47535e; --k-muted:#5a6773; --k-line:rgba(14,20,24,.08); --k-line2:rgba(14,20,24,.05);
   --k-page:#e9edf0; --k-sunk:#f3f5f7; --k-brand:#0f766e; --k-brand2:#0c5f59;
   --k-shadow:0 2px 0 rgba(14,20,24,.04); --k-lift:0 22px 40px -26px rgba(14,20,24,.45);
   /* Bold's own */

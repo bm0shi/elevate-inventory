@@ -70,11 +70,11 @@ const RP_CSS = `
 #sub-reprice .rp-chip{font-size:14px;font-weight:700;padding:6px 12px;border-radius:20px;background:#eef3f6;color:#33424d}
 #sub-reprice .rp-chip b{color:var(--rp-ink)}
 #sub-reprice .rp-tbl{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--rp-line);border-radius:14px;overflow:hidden;font-size:15px;table-layout:fixed}
-#sub-reprice .rp-tbl th{font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:#7d8b97;background:#f8fafb;padding:10px;text-align:center;font-weight:800}
+#sub-reprice .rp-tbl th{font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:#5a6773;background:#f8fafb;padding:10px;text-align:center;font-weight:800}
 #sub-reprice .rp-tbl th:first-child,#sub-reprice .rp-tbl td:first-child{text-align:left}
 #sub-reprice .rp-tbl td{padding:11px 10px;border-top:1px solid #eef2f5;text-align:center;vertical-align:middle;overflow-wrap:anywhere}
 #sub-reprice .rp-tbl td.n{font-variant-numeric:tabular-nums;font-weight:700}
-#sub-reprice .rp-tbl .sku{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:#7d8b97}
+#sub-reprice .rp-tbl .sku{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:#5a6773}
 #sub-reprice .rp-pill{display:inline-block;font-size:13px;font-weight:800;padding:4px 10px;border-radius:20px}
 @media (max-width:820px){
   #sub-reprice .rp-hero,#sub-reprice .rp-set{grid-template-columns:1fr}

@@ -541,7 +541,7 @@ function finBreakdown(x) {
     + line('Amazon fees', fp == null ? '—' : fin$(fp, 2), { c: '#c0392b' })
     + line('Product cost', x.unitCost == null ? '<span style="color:#c0392b">no cost</span>' : '-' + fin$(x.unitCost, 2), { c: '#c0392b' })
     + line('Supplies', x.suppliesPerUnit == null ? per(null) : '-' + fin$(x.suppliesPerUnit, 2), { c: '#c0392b' })
-    + line('Labor' + (x.laborByPrepTime ? ' <span style="font-size:11px;color:#7d8b97">(by its prep time)</span>' : ''), x.laborPerUnit == null ? per(null) : '-' + fin$(x.laborPerUnit, 2), { c: '#c0392b' })
+    + line('Labor' + (x.laborByPrepTime ? ' <span style="font-size:11px;color:#5a6773">(by its prep time)</span>' : ''), x.laborPerUnit == null ? per(null) : '-' + fin$(x.laborPerUnit, 2), { c: '#c0392b' })
     + line('Inbound freight', x.carrierPerUnit == null ? per(null) : '-' + fin$(x.carrierPerUnit, 2), { c: '#c0392b' })
     + line('Placement fee', x.placementPerUnit == null ? per(null) : '-' + fin$(x.placementPerUnit, 2), { c: '#c0392b' })
     + line('Profit per unit', x.profitPerUnit == null ? '—' : fin$(x.profitPerUnit, 2), { b: 1, c: (x.profitPerUnit || 0) >= 0 ? '#1e8449' : '#c0392b' })
