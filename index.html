@@ -160,6 +160,19 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
   /* A hidden toast still covered the bottom-center of the screen and ate clicks
      ("Delete This Invoice" at the bottom of Order Check-In did nothing). */
   .toast { pointer-events: none; }
+  /* Errors (12/31): each stays until it is tapped; they used to fade after 1.8 s,
+     so a "Not saved" was easy to miss. Only the messages themselves take taps
+     (see the note above), and the Saved message and the Undo bar move up so
+     nothing is covered. Over the pop-up windows (z-index 9999). */
+  #errStack { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:10002; display:flex; flex-direction:column; align-items:center; gap:8px; width:max-content; max-width:min(92vw,620px); pointer-events:none; }
+  .errMsg { all:unset; box-sizing:border-box; pointer-events:auto; cursor:pointer; display:flex; align-items:center; gap:14px; min-height:48px; max-width:100%; padding:12px 18px; border-radius:16px; background:#b4232a; color:#fff; font:700 16px/1.35 'Plus Jakarta Sans',-apple-system,'Segoe UI',sans-serif; box-shadow:0 12px 32px rgba(0,0,0,.35); }
+  .errMsg span { min-width:0; overflow-wrap:anywhere; }
+  .errMsg small { flex:none; font-size:12.5px; font-weight:700; color:#fff; text-align:right; }
+  .errMsg:focus-visible { outline:3px solid #fff; outline-offset:-6px; }
+  html.tablet .errMsg { font-size:20px; padding:16px 22px; }
+  html body.hasErr .toast { bottom:calc(28px + var(--errH,0px)) !important; }
+  body.hasErr #undoBar { bottom:calc(86px + var(--errH,0px)) !important; }
+  @media print { #errStack { display:none; } }
   .mini { background:#fff; border:1px solid #cfd8e3; color:#1a2a3a; border-radius:6px; padding:5px 10px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; }
   .mini:hover { background:#f1f5f9; border-color:#9db0c9; }
   .cards { display: flex; gap: 12px; margin-bottom: 16px; }
@@ -196,12 +209,12 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
   .grabTile{background:#fff;border:1px solid #f1e0dd;border-radius:8px;padding:7px 10px;min-width:0;text-align:center}
   .grabTile .gn{font-size:13px;font-weight:650;line-height:1.3;color:#0b1f24}
   .grabTile .gm{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 10px;margin-top:5px;font-size:12px}
-  .grabTile .gc{font-weight:800;color:#0d4450;white-space:nowrap}.grabTile .gc small{font-weight:600;color:#7d8b97}
+  .grabTile .gc{font-weight:800;color:#0d4450;white-space:nowrap}.grabTile .gc small{font-weight:600;color:#5a6773}
   .grabTile .ga{font-weight:800;white-space:nowrap}
   .idLine{display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px}
   .idLine > span{display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;background:#f3f6f8;border:1px solid #e3e9ee;border-radius:7px;padding:3px 9px;font-size:12.5px;line-height:1.3}
   .idLine > span:hover{border-color:#c6d4dc;background:#fff}
-  .idLine b{font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#7d8b97}
+  .idLine b{font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:#5a6773}
   .idLine i{font-style:normal;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#0b1f24;font-weight:650;letter-spacing:.2px}
   .idLine > span:hover i{color:#0d4450}
   .printBtn{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:#0d4450;background:#fff;border:1px solid #cfdbe1;border-radius:7px;padding:4px 10px;cursor:pointer;white-space:nowrap;line-height:1.3}
@@ -229,7 +242,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
   .h-crit{box-shadow:inset 0 0 0 999px rgba(180,35,24,.08)!important}.h-warn{box-shadow:inset 0 0 0 999px rgba(201,130,0,.09)!important}.h-good{box-shadow:inset 0 0 0 999px rgba(24,121,78,.06)!important}
   .ss-b{flex:1;display:flex;flex-direction:column;align-items:center;min-width:0}
   .ss-b b{font-size:14px;line-height:1.25;color:#0b1f24;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .ss-b em{font-style:normal;font-size:9.5px;font-weight:700;color:#7d8b97;text-transform:uppercase;letter-spacing:.3px;white-space:nowrap}
+  .ss-b em{font-style:normal;font-size:9.5px;font-weight:700;color:#5a6773;text-transform:uppercase;letter-spacing:.3px;white-space:nowrap}
   .pcard .pc-name { font-weight:600; font-size:15px; line-height:1.3; color:#1f2733; }
   .pcard .pc-meta { font-size:11px; color:#5a6472; margin-top:3px; font-family:monospace; }
   .pcard .pc-meta b { color:#2563a8; }
@@ -435,7 +448,9 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
   .subcard .subgroup-btns { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   .subtop { display:flex; align-items:center; justify-content:space-between; padding-bottom:8px; margin-bottom:10px; border-bottom:1px solid #eef2f6; }
 </style>
-<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+<!-- Camera scanning, from the app itself (12/31): it came from an outside site,
+     so the camera could not scan when that site or the Wi-Fi was down. -->
+<script src="/vendor/zxing.min.js"></script>
 <script src="/palette.js" defer></script>
 <script src="/tablet.js" defer></script>
 <script src="/attention-ui.js" defer></script>
@@ -587,7 +602,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
       <button class="action full" onclick="document.getElementById('photoInvFile').click()" id="photoInvBtn" style="background:#2563a8;margin-top:8px">📷 Paper invoice (photo or scan)</button>
       <div class="hint" style="margin-top:4px">For paper slips: take a photo or pick a scanned PDF (several pages at once is fine). You'll see what was read before anything is added.</div>
       <div id="photoInvBox"></div>
-      <div id="invPasteWrap"><div style="text-align:center;color:#9db0c9;font-size:12px;margin:12px 0">— or paste text as backup —</div>
+      <div id="invPasteWrap"><div style="text-align:center;color:#5a6773;font-size:12px;margin:12px 0">— or paste text as backup —</div>
       <textarea id="invoiceText" placeholder="Paste Cosmoprof invoice text here (backup option)..."></textarea>
       <div style="height:10px"></div>
       <button class="action full" onclick="addInvoiceMulti()" style="background:#5a6472">Add from Pasted Text</button></div>
@@ -753,7 +768,7 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
       <input type="file" id="reconcileFile" accept=".tsv,.txt,.csv" style="display:none" onchange="reconcileShipment()">
       <button class="action" onclick="document.getElementById('reconcileFile').click()" id="reconcileBtn" style="background:#b7791f;width:100%;margin-top:8px;font-size:14px;padding:12px">🔧 Fix/Reconcile a Shipment (add only missing units)</button>
       <div class="hint" style="margin-top:6px">If a shipment processed but some items (like duos) are missing, upload the same plan here. It adds ONLY what's missing — never double-deducts.</div>
-      <div style="text-align:center;color:#9db0c9;font-size:12px;margin:14px 0">— or enter manually below —</div>
+      <div style="text-align:center;color:#5a6773;font-size:12px;margin:14px 0">— or enter manually below —</div>
       <label>Amazon Shipment ID (required)</label>
       <input type="text" id="shipmentId" placeholder="FBA18XRL8GV5" autocomplete="off">
       <div style="height:10px"></div>
@@ -1301,7 +1316,8 @@ try { var _lk = localStorage.getItem('appLook'); if (_lk !== 'classic' && _lk !=
     <div id="logBody"></div>
   </div>
 </div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
+<div id="errStack" role="alert"></div>
 <div id="offlineBadge" onclick="flushOffline(true)" title="Tap to send now" style="display:none;position:fixed;top:10px;right:10px;z-index:10001;background:#b7791f;color:#fff;border-radius:18px;padding:7px 13px;font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,0.25)"></div>
 <div id="undoBar" style="display:none;position:fixed;left:50%;bottom:78px;transform:translateX(-50%);z-index:10000;background:#0d4450;color:#fff;border-radius:10px;padding:10px 12px 10px 16px;box-shadow:0 6px 24px rgba(0,0,0,0.3);align-items:center;gap:14px;max-width:calc(100vw - 32px);font-size:14px">
   <span id="undoText" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
@@ -3191,7 +3207,30 @@ function doUndo(){
     else toast('Could not undo: '+((d&&d.error)||'unknown'),true);
   }).catch(()=>toast('Could not undo — connection problem',true));
 }
-function toast(m, err) { const t=document.getElementById('toast'); t.textContent=m; t.className='toast show'+(err?' err':''); setTimeout(()=>t.className='toast',1800); }
+let _toastT=null;
+function toast(m, err) {
+  if(err) return errToast(m);
+  const t=document.getElementById('toast'); t.textContent=m; t.className='toast show';
+  // one timer: the last message's used to cut the next one short
+  clearTimeout(_toastT); _toastT=setTimeout(()=>t.className='toast',1800);
+}
+// An error stays until it is tapped. It carries its time, so one left up after
+// the retry worked reads as the older message, not as a second failure. The
+// same error again only updates the time; the newest 3 are kept.
+function errToast(m) {
+  const box=document.getElementById('errStack'), text=String(m==null||m===''?'Something went wrong':m);
+  const size=()=>{ document.body.classList.toggle('hasErr',!!box.children.length); document.body.style.setProperty('--errH',box.offsetHeight+'px'); };
+  let b=[...box.children].find(x=>x.firstChild.textContent===text);
+  if(!b){
+    b=document.createElement('button'); b.type='button'; b.className='errMsg'; b.title='Tap to close';
+    b.append(document.createElement('span'), document.createElement('small')); b.firstChild.textContent=text;
+    b.onmousedown=e=>e.preventDefault();   // the scan box keeps the cursor
+    b.onclick=e=>{ e.stopPropagation(); b.remove(); size(); };
+  }
+  b.lastChild.textContent=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+' ✕';
+  box.append(b); while(box.children.length>3) box.firstChild.remove();
+  size();
+}
 
 // Drop the login screen and start the app.
 function enterApp(pw){
@@ -8454,7 +8493,7 @@ const ST_CSS = `
 #sub-status .st-c .f{font-size:12.5px;color:#0b1f24;margin-top:8px;padding:8px 10px;border-radius:10px;background:#f6f9fb;line-height:1.45}
 #sub-status .st-sec{font-size:15px;font-weight:800;color:#0b1f24;margin:6px 2px 10px}
 #sub-status .st-tbl{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e3e9ee;border-radius:14px;overflow:hidden;font-size:13px;margin-bottom:16px}
-#sub-status .st-tbl th{text-align:left;font-size:11px;letter-spacing:.6px;color:#7d8b97;background:#f8fafb;padding:9px 12px}
+#sub-status .st-tbl th{text-align:left;font-size:11px;letter-spacing:.6px;color:#5a6773;background:#f8fafb;padding:9px 12px}
 #sub-status .st-tbl td{padding:9px 12px;border-top:1px solid #eef2f5;vertical-align:top;overflow-wrap:anywhere}
 #sub-status .st-tbl td.n{white-space:nowrap;color:#45545f}
 #sub-status .st-sk{height:92px;border-radius:14px;background:linear-gradient(90deg,#eef2f5,#f6f9fb,#eef2f5);background-size:200% 100%;animation:stsk 1.2s infinite}
@@ -8479,7 +8518,7 @@ function loadStatus(){
     h+='<div class="st-sec">Data age</div><table class="st-tbl"><tr><th>Data</th><th>Updated</th><th>Refresh after</th></tr>'
       +FRESH_SETS.map(f=>{ const c=cs&&cs[f.key], ts=c&&c.updated_at, hrs=ts?(Date.now()-new Date(ts))/3600000:null, stale=!ts||hrs>f.warnHrs;
         return '<tr><td>'+esc(f.label)+'</td><td class="n" style="color:'+(stale?'#b42d2d':'#0b7a0b')+';font-weight:700">'+(ts?ageText(ts):'never')+'</td><td class="n">'+(f.warnHrs>=48?Math.round(f.warnHrs/24)+' days':f.warnHrs+' hours')+'</td></tr>'; }).join('')+'</table>';
-    h+='<div class="st-sec">Recent server errors <span style="font-weight:600;color:#7d8b97;font-size:12.5px">since the last restart</span></div>';
+    h+='<div class="st-sec">Recent server errors <span style="font-weight:600;color:#5a6773;font-size:12.5px">since the last restart</span></div>';
     h+=d.errors.length
       ? '<table class="st-tbl"><tr><th style="width:150px">When</th><th style="width:30%">Where</th><th>What went wrong</th></tr>'+d.errors.map(e=>'<tr><td class="n">'+new Date(e.at).toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'})+'</td><td><code>'+esc(e.method+' '+e.path)+'</code></td><td>'+esc(e.message)+'</td></tr>').join('')+'</table>'
       : '<div class="box hint" style="text-align:center">No errors. Every request since the last restart went through.</div>';
@@ -10557,7 +10596,7 @@ function fbmSendBtn(p, cls){
   const L=window._fbmLive||{}, rows=listingRows(p), on=rows.filter(r=>L[r.asin]), left=rows.length-on.length, live=on.some(r=>L[r.asin].state==='live');
   // solid green once live (owner 12/23: "make that box green so it stands out more"); on FBM but not live keeps its status colour
   const c=on.length?(live?['#18794e','#fff','#18794e']:FBM_LOOK[L[on[0].asin].state]||FBM_LOOK.waiting):null, sel=window._fbmSel&&_fbmSel.has(p.asin);
-  return (left?'<label class="fbmPick" title="Pick this and others, then send them to FBM together" onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;font-size:14px;padding:6px 4px"><input type="checkbox" data-fbmsel="'+esc(p.asin)+'" onchange="fbmPick(\''+jsq(p.asin)+'\',this)"'+(sel?' checked':'')+' style="width:20px;height:20px;accent-color:#18794e;margin:0">Select</label>':'')
+  return (left?'<label class="fbmPick" title="Pick this and others, then send them to FBM together" onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--k-ink2,#45545f);font-weight:700;font-size:14px;padding:6px 4px"><input type="checkbox" data-fbmsel="'+esc(p.asin)+'" onchange="fbmPick(\''+jsq(p.asin)+'\',this)"'+(sel?' checked':'')+' style="width:20px;height:20px;accent-color:#18794e;margin:0">Select</label>':'')
     +'<button class="'+cls+'"'+(c?' style="background:'+c[0]+';color:'+c[1]+';border-color:'+c[2]+'"':'')+' onclick="event.stopPropagation();fbmOpen(\''+jsq(p.asin)+'\')" title="'+(!left?'Already on FBM: see it in Admin → FBM':on.length?'Part of this card is on FBM. Tap to add the rest':'List this on Amazon shipped by us, at the FBA price')+'">'+(!on.length?'🚚 Send to FBM':'✓ On FBM'+(left?' · add more':''))+'</button>';
 }
 // Many at once (owner 12/23: "a check box that lets me do as many as i select at once").

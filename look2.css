@@ -15,13 +15,13 @@
    button into red-on-red once (see the Classic theme notes in index.html).
 
    Tokens (same as onhand2.js):
-     ink #0b1f24 / ink-2 #45545f / muted #7d8b97, surface #fff, page #f4f7f9,
+     ink #0b1f24 / ink-2 #45545f / muted #5a6773, surface #fff, page #f4f7f9,
      hairlines #e3e9ee / #eef2f5, brand #0d4450, Amazon orange #ff9900 with
      dark text for the one primary action, status: good #0b7a0b, warn
      #a86b00, crit #b42d2d, info #1f5fae, each on its own tint.
    ============================================================ */
 html.nl {
-  --k-ink:#0b1f24; --k-ink2:#45545f; --k-muted:#7d8b97; --k-line:#e3e9ee; --k-line2:#eef2f5;
+  --k-ink:#0b1f24; --k-ink2:#45545f; --k-muted:#5a6773; --k-line:#e3e9ee; --k-line2:#eef2f5;
   --k-page:#f4f7f9; --k-sunk:#f8fafb; --k-brand:#0d4450; --k-brand2:#145c6c; --k-amz:#ff9900;
   --k-good:#0b7a0b; --k-goodBg:#e8f6ea; --k-warn:#a86b00; --k-warnBg:#fff4dc;
   --k-crit:#b42d2d; --k-critBg:#fdecec; --k-info:#1f5fae; --k-infoBg:#e8f1fc;

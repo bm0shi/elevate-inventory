@@ -138,6 +138,7 @@
 "GET /tablet.js open",
 "GET /theme3.js open",
 "GET /vendor/bwip-js.min.js open",
+"GET /vendor/zxing.min.js open",
 "POST /api/add-product staff",
 "POST /api/alerts/test owner",
 "POST /api/amazon-sync/start staff",

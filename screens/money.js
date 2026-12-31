@@ -27,9 +27,9 @@ const CL_CSS = `
 #sub-claims .cl-how li{margin:3px 0}
 #sub-claims .cl-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
 #sub-claims .cl-sec{font-size:15px;font-weight:800;color:#0b1f24;margin:16px 2px 4px}
-#sub-claims .cl-sub{font-size:12.5px;color:#7d8b97;margin:0 2px 10px}
+#sub-claims .cl-sub{font-size:12.5px;color:#5a6773;margin:0 2px 10px}
 #sub-claims .cl-tbl{width:100%;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid #e3e9ee;border-radius:14px;overflow:hidden;font-size:13px;table-layout:fixed}
-#sub-claims .cl-tbl th{font-size:11px;letter-spacing:.6px;color:#7d8b97;background:#f8fafb;padding:9px 10px;text-align:center;font-weight:750}
+#sub-claims .cl-tbl th{font-size:11px;letter-spacing:.6px;color:#5a6773;background:#f8fafb;padding:9px 10px;text-align:center;font-weight:750}
 #sub-claims .cl-tbl th:first-child,#sub-claims .cl-tbl td:first-child{text-align:left}
 #sub-claims .cl-tbl td{padding:10px;border-top:1px solid #eef2f5;text-align:center;vertical-align:middle}
 #sub-claims .cl-tbl td.num{font-variant-numeric:tabular-nums;font-weight:700}
@@ -38,7 +38,7 @@ const CL_CSS = `
 #sub-claims .cl-acts{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
 #sub-claims .cl-empty{background:#fff;border:1px dashed #cdd8df;border-radius:14px;padding:26px;text-align:center;color:#45545f;font-size:13.5px}
 @media (max-width:900px){#sub-claims .cl-hero{grid-template-columns:1fr}#sub-claims .cl-tbl{table-layout:auto}#sub-claims .cl-wrap{overflow-x:auto}#sub-claims .cl-tbl{min-width:760px}}`;
-const CL_STATUS = { open:['To file','#a86b00','#fff4dc'], filed:['Filed','#1f5fae','#e8f1fc'], paid:['Paid','#0b7a0b','#e8f6ea'], dismissed:['Dismissed','#7d8b97','#eef2f5'] };
+const CL_STATUS = { open:['To file','#a86b00','#fff4dc'], filed:['Filed','#1f5fae','#e8f1fc'], paid:['Paid','#0b7a0b','#e8f6ea'], dismissed:['Dismissed','#5a6773','#eef2f5'] };
 let _claims=null, _claimsFilter='open', _claimsPoll=null;
 function loadClaims(){
   if(!document.getElementById('clCss')){ const st=document.createElement('style'); st.id='clCss'; st.textContent=CL_CSS; document.head.appendChild(st); }
@@ -91,19 +91,19 @@ function renderClaims(){
     +'<li><b>▶ File them</b>: one case at a time, about 30 seconds each. Copy, paste into Seller Central, type the case ID, next.</li>'
     +'<li><b>Copy case</b> on any row below to file just that one.</li>'
     +'<li><b>Let Claude do it</b>: on your computer, Claude in Chrome files them in your browser while you watch. <a href="#" onclick="claimsClaude();return false">How</a></li></ol>'
-    +'<div style="margin-top:8px;font-size:12.5px;color:#7d8b97">One case covers a whole shipment (every short product in it) or one order. When Amazon pays a case it turns <b>Paid</b> by itself. File soon: Amazon only accepts these for a limited time. Values are estimates.</div></div></div>';
+    +'<div style="margin-top:8px;font-size:12.5px;color:#5a6773">One case covers a whole shipment (every short product in it) or one order. When Amazon pays a case it turns <b>Paid</b> by itself. File soon: Amazon only accepts these for a limited time. Values are estimates.</div></div></div>';
   // FILE FIRST (owner 12/19: "surface the highest-value open claims more
   // prominently"): the three open cases worth the most once how sure we are
   // and how close Amazon's deadline is are counted (lib/claims.js assess).
   const W=d.windows||{};
-  const leftChip=g=>g.daysLeft==null?'':g.daysLeft<0?'<span class="cl-st" style="color:#7d8b97;background:#eef2f5" title="Past the window you set for Amazon. It may still pay: file it last.">'+(-g.daysLeft)+' d past window</span>'
+  const leftChip=g=>g.daysLeft==null?'':g.daysLeft<0?'<span class="cl-st" style="color:#5a6773;background:#eef2f5" title="Past the window you set for Amazon. It may still pay: file it last.">'+(-g.daysLeft)+' d past window</span>'
     :'<span class="cl-st" style="color:'+(g.daysLeft<=14?'#b42d2d':g.daysLeft<=30?'#a86b00':'#0b7a0b')+';background:'+(g.daysLeft<=14?'#fdecea':g.daysLeft<=30?'#fff4dc':'#e8f6ea')+'">'+g.daysLeft+' d left</span>';
   const readyChip=g=>g.readiness==='ready'?'<span class="cl-st" style="color:#0b7a0b;background:#e8f6ea">✅ Ready to file</span>'
     :g.readiness==='needs'?'<span class="cl-st" style="color:#a86b00;background:#fff4dc" title="'+esc((g.needs||[]).join(' · '))+'">⚠ '+esc(((g.needs||[])[0]||'check first').replace(/:.*$/,''))+'</span>':'';
   const top=open.filter(g=>g.readiness!=='late'&&(g.value||0)>0).slice(0,3);
   if(top.length) h+='<div class="cl-sec" style="margin-top:4px">File these first</div><div class="cl-sub">Ranked by what it\'s worth, how sure the numbers are and how close Amazon\'s deadline is.</div>'
     +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-bottom:14px">'+top.map((g,k)=>{ const i=G.indexOf(g);
-      return '<div style="background:#fff;border:1px solid #e3e9ee;border-left:5px solid #ff9900;border-radius:14px;padding:12px 14px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:12px;font-weight:800;color:#7d8b97">#'+(k+1)+' · '+(g.type==='inbound'?'SHIPMENT SHORT':'REFUND, NOT RETURNED')+'</span>'+leftChip(g)+'</div>'
+      return '<div style="background:#fff;border:1px solid #e3e9ee;border-left:5px solid #ff9900;border-radius:14px;padding:12px 14px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="font-size:12px;font-weight:800;color:#5a6773">#'+(k+1)+' · '+(g.type==='inbound'?'SHIPMENT SHORT':'REFUND, NOT RETURNED')+'</span>'+leftChip(g)+'</div>'
         +'<div style="font-size:26px;font-weight:850;margin:4px 0 0">'+money(g.value)+'</div>'
         +'<div class="mono" style="font-family:ui-monospace,Menlo,monospace;font-size:12.5px;color:#1f5fae">'+esc(g.type==='inbound'?g.shipment_id:g.order)+'</div>'
         +'<div class="hint" style="margin:3px 0 8px">'+g.owed+' unit'+(g.owed===1?'':'s')+' · '+g.items.length+' product'+(g.items.length===1?'':'s')+' · '+Math.round((g.confidence||0)*100)+'% sure</div>'
@@ -190,12 +190,12 @@ function claimsQPaint(){
   const g=q.list[q.i], left=q.list.slice(q.i).reduce((n,x)=>n+(x.value||0),0);
   const pct=Math.round(q.i/q.list.length*100);
   m.innerHTML='<div style="'+box+'">'
-    +'<div style="display:flex;align-items:center;gap:12px"><div style="font-size:14px;font-weight:800;color:#7d8b97;letter-spacing:.6px">CASE '+(q.i+1)+' OF '+q.list.length+'</div>'
+    +'<div style="display:flex;align-items:center;gap:12px"><div style="font-size:14px;font-weight:800;color:#5a6773;letter-spacing:.6px">CASE '+(q.i+1)+' OF '+q.list.length+'</div>'
     +'<div style="flex:1;height:8px;border-radius:999px;background:#eef2f5;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:#ff9900"></div></div>'
     +'<div style="font-size:14px;color:#45545f">'+money(left)+' left</div><button class="mini" onclick="claimsQClose()" title="Stop (you can come back any time)">✕</button></div>'
     +'<div style="margin:16px 0 4px;font-size:13px;font-weight:800;color:'+(g.type==='inbound'?'#1f5fae':'#a86b00')+'">'+(g.type==='inbound'?'SHIPMENT SHORT AT AMAZON':'REFUNDED, NOTHING RETURNED')+'</div>'
     +'<div style="font-size:22px;font-weight:800;font-family:ui-monospace,Menlo,monospace">'+esc(g.type==='inbound'?g.shipment_id:'Order '+g.order)+'</div>'
-    +'<div style="font-size:15px;color:#45545f;margin:4px 0 10px">'+g.items.length+' product'+(g.items.length===1?'':'s')+' · '+g.owed+' unit'+(g.owed===1?'':'s')+' · worth about '+money(g.value)+(g.daysLeft!=null?(g.daysLeft<0?' · <b style="color:#7d8b97">'+(-g.daysLeft)+' days past the usual window</b>':' · <b style="color:'+(g.daysLeft<=14?'#b42d2d':'#45545f')+'">'+g.daysLeft+' days left to file</b>'):'')+'</div>'
+    +'<div style="font-size:15px;color:#45545f;margin:4px 0 10px">'+g.items.length+' product'+(g.items.length===1?'':'s')+' · '+g.owed+' unit'+(g.owed===1?'':'s')+' · worth about '+money(g.value)+(g.daysLeft!=null?(g.daysLeft<0?' · <b style="color:#5a6773">'+(-g.daysLeft)+' days past the usual window</b>':' · <b style="color:'+(g.daysLeft<=14?'#b42d2d':'#45545f')+'">'+g.daysLeft+' days left to file</b>'):'')+'</div>'
     +((g.needs||[]).length?'<div style="font-size:13.5px;font-weight:700;color:#a86b00;background:#fff4dc;border-radius:10px;padding:8px 12px;margin-bottom:10px">⚠ Before filing: '+esc(g.needs.join(' · '))+'</div>':'')
     +'<textarea readonly id="clQText" style="width:100%;height:190px;font:13.5px/1.5 ui-monospace,Menlo,monospace;border:1px solid #e3e9ee;border-radius:12px;padding:12px;background:#f8fafb;color:#0b1f24">'+esc(g.text)+'</textarea>'
     +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px">'
@@ -204,7 +204,7 @@ function claimsQPaint(){
     +'<div style="font-size:13.5px;color:#45545f;margin-top:8px;line-height:1.5">In Seller Central: Get support → Fulfillment by Amazon → '+(g.type==='inbound'?'the inbound shipment / missing units issue (if the shipment\'s own page has a Reconcile tab, that works too)':'the customer return / refund issue')+'. Paste, attach the Cosmoprof invoice it names, submit.</div>'
     +'<div style="display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap"><input id="clQCase" placeholder="3 · Case ID from Amazon" style="flex:1;min-width:200px;font-size:18px;padding:14px 16px;border:1.5px solid #c6d4dc;border-radius:12px" onkeydown="if(event.key===\'Enter\')claimsQSave()">'
     +'<button class="action" onclick="claimsQSave()" style="font-size:17px!important;padding:15px 22px!important">Save & next →</button></div>'
-    +'<div style="display:flex;gap:16px;margin-top:12px;font-size:14px"><a href="#" onclick="claimsQSkip();return false">Skip for now</a><a href="#" onclick="claimsQDismiss();return false" style="color:#7d8b97">Not worth filing</a></div></div>';
+    +'<div style="display:flex;gap:16px;margin-top:12px;font-size:14px"><a href="#" onclick="claimsQSkip();return false">Skip for now</a><a href="#" onclick="claimsQDismiss();return false" style="color:#5a6773">Not worth filing</a></div></div>';
   setTimeout(()=>{ const b=document.getElementById('clQCopy'); if(b) b.focus(); },50);
 }
 function claimsQSave(){
@@ -238,7 +238,7 @@ function claimsClaude(){
     +'<li>In Chrome, log in to Seller Central and to this app.</li><li>Open Claude in Chrome, paste the instructions below, and watch it work. You can stop it at any time.</li></ol>'
     +'<textarea readonly id="clClaude" style="width:100%;height:220px;font:13.5px/1.5 ui-monospace,Menlo,monospace;border:1px solid #e3e9ee;border-radius:12px;padding:12px;background:#f8fafb">'+esc(text)+'</textarea>'
     +'<div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="action" onclick="claimsCopyText(document.getElementById(\'clClaude\').value,this)">📋 Copy instructions</button><button class="action" style="background:#fff!important;color:#0d4450!important;border:1px solid #e3e9ee!important" onclick="claimsQClose()">Close</button></div>'
-    +'<div style="font-size:13px;color:#7d8b97;margin-top:10px">It works in your own browser with your own logins, while you watch; no one is given access to your account. Claude reads the pages it works on to do the job.</div></div>';
+    +'<div style="font-size:13px;color:#5a6773;margin-top:10px">It works in your own browser with your own logins, while you watch; no one is given access to your account. Claude reads the pages it works on to do the job.</div></div>';
 }
 
 // ---- STUCK AT AMAZON (Admin → Money): stock that can't sell, fees coming ----

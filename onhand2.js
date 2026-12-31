@@ -7,7 +7,7 @@
 // how stock moves changes.
 //
 // Design system (scoped under .oh2):
-//   ink #0b1f24 / ink-2 #45545f / muted #7d8b97 on surface #fff, page #f4f7f9,
+//   ink #0b1f24 / ink-2 #45545f / muted #5a6773 on surface #fff, page #f4f7f9,
 //   sunken #f6f9fb; hairlines #e3e9ee / #eef2f5. Brand teal #0d4450 for
 //   chrome and secondary buttons; Amazon orange #ff9900 (dark text, 9:1) for
 //   the one primary action per card (Prep). Status only for status: good
@@ -18,7 +18,7 @@
 //   30 the Available number. Radius 14 cards / 10 controls / 999 pills.
 (function () {
   'use strict';
-  const K = { ink: '#0b1f24', ink2: '#45545f', muted: '#7d8b97', line: '#e3e9ee', line2: '#eef2f5', brand: '#0d4450', amz: '#ff9900',
+  const K = { ink: '#0b1f24', ink2: '#45545f', muted: '#5a6773', line: '#e3e9ee', line2: '#eef2f5', brand: '#0d4450', amz: '#ff9900',
               good: '#0b7a0b', goodBg: '#e8f6ea', warn: '#a86b00', warnBg: '#fff4dc', crit: '#b42d2d', critBg: '#fdecec', info: '#1f5fae', infoBg: '#e8f1fc',
               // One colour per meaning across the app (owner 11/5, readability):
               // warehouse = teal family, Amazon = blue family, sales = purple;

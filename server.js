@@ -480,7 +480,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'needs-attention-pdf-1229';
+const BUILD_ID = 'clear-errors-camera-1231';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -11545,6 +11545,12 @@ app.get('/onhand2.js', (req, res) => { res.set('Cache-Control', 'no-cache'); res
 app.get('/vendor/bwip-js.min.js', (req, res) => {
   res.set('Cache-Control', 'public, max-age=86400');
   res.sendFile(path.join(__dirname, 'node_modules', 'bwip-js', 'dist', 'bwip-js-min.js'));
+});
+
+// Camera barcode reading, from the app itself for the same reason.
+app.get('/vendor/zxing.min.js', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.sendFile(path.join(__dirname, 'node_modules', '@zxing', 'library', 'umd', 'index.min.js'));
 });
 
 // Install to the home screen (PWA, owner 11/3): the app's manifest, icons and

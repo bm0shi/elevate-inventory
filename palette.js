@@ -10,7 +10,7 @@
 // prodLoad via _prodGoto, nsPlan, loadInvoice), so nothing changes stock.
 (function () {
   'use strict';
-  const K = { ink: '#0b1f24', ink2: '#45545f', muted: '#7d8b97', line: '#e3e9ee', line2: '#eef2f5', brand: '#0d4450', amz: '#ff9900', sel: '#eef6f8' };
+  const K = { ink: '#0b1f24', ink2: '#45545f', muted: '#5a6773', line: '#e3e9ee', line2: '#eef2f5', brand: '#0d4450', amz: '#ff9900', sel: '#eef6f8' };
   const E = s => (typeof esc === 'function' ? esc(String(s == null ? '' : s)) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
   const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
   const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
