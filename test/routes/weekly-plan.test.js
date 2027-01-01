@@ -61,3 +61,10 @@ test('the screen does not warn about a shipment its own list already has', { ski
   const d = (await get()).body;
   assert.ok(d.plan.send.some(r => r.asin === P.spray)); assert.ok(!d.alerts.some(a => a.key === 'runout:' + P.spray));
 });
+test('bottles held for a customer order are left out of what can be sent', { skip }, async () => {
+  const sent = async () => ((await get()).body.plan.send.find(r => r.asin === P.spray) || { qty: 0 }).qty;
+  const before = await sent(), on = (await q('SELECT onhand FROM inv_stock WHERE asin=$1', [P.spray])).rows[0].onhand;
+  assert.ok(before > 0);
+  await q(`INSERT INTO inv_fbm_holds(order_id, product_asin, qty, state) VALUES('TEST-1', $1, $2, 'held')`, [P.spray, on]);
+  assert.equal(await sent(), 0);
+});

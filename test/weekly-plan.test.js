@@ -157,3 +157,17 @@ test('sale: the cash limit covers the sale order too', () => {
   const p = plan(ls, [bottle(), bottle({ asin: 'B2' })], { sale: { start: ASOF, discount: 0.2 }, cashLimit: 15000 });
   assert.deepEqual(p.saleOrder.map(b => b.asin), ['B2']); assert.deepEqual(p.saleLeftOut.map(b => b.asin), ['B1']); assert.equal(p.totals.sale, 14400);
 });
+test('sell rate: a new listing with one day of stock on record is not "no demand"', () => {
+  const r = wp.sellRate({ sales: {}, stock: { [dayAgo(0)]: 40 }, asOf: ASOF, peerAvg: 120 });
+  near(r.perDay, 3); assert.equal(r.src, 'others');
+});
+test('sell rate: in stock for weeks and nothing sold is a real zero', () => {
+  const r = wp.sellRate({ ...hist(56, () => 0, () => 40), asOf: ASOF, peerAvg: 120 });
+  assert.equal(r.perDay, 0); assert.equal(r.src, 'own');
+});
+test('plan: bottles promised to a customer order are not sent or counted as stock', () => {
+  const ls = [listing({ atAmazon: 100, queued: 10 })];
+  const p = plan(ls, [bottle({ onhand: 50, free: 15 })]);   // 10 in prep, 25 promised
+  assert.equal(p.send[0].qty, 15); assert.equal(p.buy[0].held, 125); assert.equal(p.buy[0].qty, 415);
+  assert.equal(plan(ls, [bottle({ onhand: 20, free: 0 })]).send.length, 0);
+});

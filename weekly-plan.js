@@ -46,7 +46,7 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
         free: Math.min(...l.components.map(c => Math.floor((free[c.asin] || 0) / c.per))),
         amazonSelling: sellsNow[l.asin] ?? null, amazonWasSelling: was[l.asin] ?? null };
     });
-    const bottles = d.bottles.map(b => ({ asin: b.asin, name: b.name, image: b.image, cosmo: b.cosmo, onhand: b.onhand, onOrder: onOrder[b.asin] || 0, unitCost: b.unitCost }));
+    const bottles = d.bottles.map(b => ({ asin: b.asin, name: b.name, image: b.image, cosmo: b.cosmo, onhand: b.onhand, free: b.free, onOrder: onOrder[b.asin] || 0, unitCost: b.unitCost }));
     return { asOf, listings, bottles, sellsNow, watch: watch || {}, amazonDays: d.checkIn && d.checkIn.typical };
   }
   const options = (g, st) => Object.assign({ cashLimit: st.cashLimit, sale: st.sale ? { start: st.sale.start, discount: st.sale.discount / 100 } : null },
