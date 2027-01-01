@@ -24,7 +24,7 @@
     ['Home', 'M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z', ['dashboard']],
     ['Money', 'M4 7h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h12M16 13h.01', ['fpnl', 'fprod', 'fcash', 'labor', 'claims', 'stuck', 'fsrc']],
     ['Inventory', 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9', ['fbainv', 'value', 'transit', 'shipments', 'fbm', 'itemlocs', 'velocity', 'bundles']],
-    ['Planning', 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 3v4M16 3v4M4 10h16M9 15l2 2 4-4', ['orderwatch', 'orders', 'sendnext', 'restock', 'toadd', 'brands', 'pricecheck', 'smartscout', 'ssorders', 'market', 'reprice', 'proofinv']],
+    ['Planning', 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 3v4M16 3v4M4 10h16M9 15l2 2 4-4', ['weeklyplan', 'orderwatch', 'orders', 'sendnext', 'restock', 'toadd', 'brands', 'pricecheck', 'smartscout', 'ssorders', 'market', 'reprice', 'proofinv']],
     ['Checks', 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4', ['status', 'shortages', 'audit', 'maphealth', 'history', 'count', 'hzstore']],
   ];
   // Shorter or plainer than the old button, where the old one needed its group to make sense.

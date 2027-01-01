@@ -127,6 +127,7 @@
 "GET /api/transit-shipments/:asin staff",
 "GET /api/transit-view staff",
 "GET /api/velocity owner",
+"GET /api/weekly-plan owner",
 "GET /attention-ui.js open",
 "GET /dash2.js open",
 "GET /look2.css open",
@@ -337,4 +338,6 @@
 "POST /api/sync-fnskus staff",
 "POST /api/timesheets/import owner",
 "POST /api/undo/:id staff",
-"POST /api/upc-precheck staff"]
+"POST /api/upc-precheck staff",
+"POST /api/weekly-plan/make owner",
+"POST /api/weekly-plan/settings owner"]

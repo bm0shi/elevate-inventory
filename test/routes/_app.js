@@ -59,8 +59,14 @@ async function seed(pool) {
     ('261600001','570001','TEST BRAND SHAMPOO 33.8OZ',$1,24,0,12.5,24),('261600001','570002','TEST BRAND COND 33.8OZ',$2,24,0,13.25,30),('261600001','579999','UNKNOWN MASK 6OZ',NULL,6,0,9,6)`, [P.shampoo, P.cond]);
 }
 
+// Node's fetch and browsers refuse some ports whatever is listening: 4045 and
+// 4190 are in this range. A run that drew 4190 failed three tests with "fetch
+// failed" while the server was fine (1/1). start() may also use the next port.
+const REFUSED = [4045, 4190];
+function freePort() { let p; do p = 3990 + Math.floor(Math.random() * 900); while (REFUSED.includes(p) || REFUSED.includes(p + 1)); return p; }
+
 // dir: which checkout to run (the comparison harness runs an older one too).
-async function start({ dir = path.join(__dirname, '..', '..'), db = DB_URL, port = 3990 + Math.floor(Math.random() * 900), env = {}, wipe = true, withSeed = true, again = false } = {}) {
+async function start({ dir = path.join(__dirname, '..', '..'), db = DB_URL, port = freePort(), env = {}, wipe = true, withSeed = true, again = false } = {}) {
   // Even without a wipe the server and the seed write to it: always check.
   if (wipe) await wipeDb(db); else await verify(db);
   const pool = new Pool({ connectionString: db });
