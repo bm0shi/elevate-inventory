@@ -42,7 +42,7 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
   async function gather() {
     // Yesterday: today isn't over, and half a day reads as a slow one.
     const asOf = salesDay(Date.now() - 86400000), back = wp.CFG.window * 2 + 14;
-    const [d, sales, stock, due, mkt, watch, partRows, stoppedRows, readRows, fbmRows] = await Promise.all([
+    const [d, sales, stock, due, mkt, watch, partRows, stoppedRows, readRows, fbmRows, labelRows] = await Promise.all([
       buildPlanData(),
       pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, units FROM inv_sales_asin_daily WHERE day > $1::date - $2::int AND day <= $1::date`, [asOf, back]),
       pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, fulfillable FROM inv_fba_daily WHERE day > $1::date - $2::int AND day <= $1::date`, [asOf, back]),
@@ -79,6 +79,10 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
             SELECT 'o', COALESCE(NULLIF(asin,''), product_asin), order_id, MIN((ordered_at AT TIME ZONE 'America/Los_Angeles')::date), SUM(qty)
               FROM inv_fbm_orders GROUP BY 2, 3) t GROUP BY asin, order_id) x
         WHERE day > $1::date - $2::int AND day <= $1::date GROUP BY asin, day`, [asOf, back]),
+      // Pre-labeled: set aside for its listing but for no shipment, so it isn't
+      // going anywhere yet (buildPlanData's queued counts it with the rest).
+      pool.query(`SELECT asin, SUM(n)::int AS n FROM (SELECT asin, prelabel_qty AS n FROM inv_prepped
+        UNION ALL SELECT asin, qty FROM inv_pending_prep WHERE prelabel) x GROUP BY asin HAVING SUM(n) > 0`),
     ]);
     const ours = group(fbmRows.rows, r => r.n), sold = group(sales.rows, r => Math.max(0, r.units - ((ours[r.asin] || {})[r.day] || 0))), had = group(stock.rows, r => r.fulfillable || 0);
     const onOrder = {}; for (const r of due.rows) onOrder[r.asin] = r.n;
@@ -89,6 +93,7 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
     // for what its kits sell.
     const parts = new Set(partRows.rows.map(r => r.asin));
     const left = await notYetListed(d.listings);
+    const labeled = {}; for (const r of labelRows.rows) labeled[r.asin] = r.n;
     const stopped = new Set(stoppedRows.rows.map(r => r.asin)), read = new Set(readRows.rows.map(r => r.day));
     // The days we read in the window, for what we ship ourselves a day.
     const winFrom = new Date(Date.parse(asOf + 'T00:00:00Z') - (wp.CFG.window - 1) * 86400000).toISOString().slice(0, 10);
@@ -96,10 +101,10 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
     const fbmPerDay = asin => (ours[asin] && win.length ? win.reduce((n, x) => n + (ours[asin][x] || 0), 0) / win.length : 0);
     const listings = d.listings.filter(l => !parts.has(l.asin)).map(l => {
       const s = sold[l.asin] || {}, k = had[l.asin] || {}, dm = l.demand || {};
-      return { asin: l.asin, name: l.name, image: l.image, components: l.components, atAmazon: l.atAmazon, onTheWay: l.onTheWay + left[l.asin], queued: l.queued,
+      return { asin: l.asin, name: l.name, image: l.image, components: l.components, atAmazon: l.atAmazon, onTheWay: l.onTheWay + left[l.asin], queued: Math.max(0, l.queued - (labeled[l.asin] || 0)), labeled: labeled[l.asin] || 0,
         stopped: stopped.has(l.asin), fbmPerDay: fbmPerDay(l.asin), sales: s, stock: k, read, rate: wp.sellRate({ sales: s, stock: k, read, asOf, peerAvg: dm.peerAvg, fallbackMonthly: dm.blend ?? dm.monthly }),
         ruleMonthly: dm.monthly ?? null,       // what Suggested Orders plans on, to show beside ours
-        free: Math.min(...l.components.map(c => Math.floor((free[c.asin] || 0) / c.per))),
+        free: (labeled[l.asin] || 0) + Math.min(...l.components.map(c => Math.floor((free[c.asin] || 0) / c.per))),
         amazonSelling: sellsNow[l.asin] ?? null, amazonWasSelling: was[l.asin] ?? null };
     });
     const bottles = d.bottles.map(b => ({ asin: b.asin, name: b.name, image: b.image, cosmo: b.cosmo, onhand: b.onhand, free: b.free, onOrder: onOrder[b.asin] || 0, unitCost: b.unitCost }));

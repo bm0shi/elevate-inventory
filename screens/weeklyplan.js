@@ -64,7 +64,7 @@ function renderWeeklyPlan(){
     +tab('stop',wpMoney(t.stuck),'Stop buying, '+P.stop.length+' products')+tab('sale',d.settings.sale?wpMoney(t.sale):'No date','Next sale order')+'</div>';
   if(!rows.length) h+='<div class="box hint">'+esc(T.empty)+'</div>';
   else h+='<div class="wscroll"><table><thead><tr>'+sortTh('wp_'+_wpTab,'name','Product','renderWeeklyPlan','')+T.cols.map(c=>sortTh('wp_'+_wpTab,c[0],c[1],'renderWeeklyPlan',c[3]?'hm':'')).join('')+'</tr></thead><tbody>'
-    +rows.map(r=>'<tr><td>'+amzLinkSized(r.asin,r.name)+(r.waitForSale?'<small>Just enough to reach the sale</small>':'')+'</td>'+T.cols.map(c=>'<td class="'+(c[3]?'hm ':'')+(c[4]||'')+'">'+c[2](r)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+    +rows.map(r=>'<tr><td>'+amzLinkSized(r.asin,r.name)+(r.waitForSale?'<small>Just enough to reach the sale</small>':'')+(r.labeled?'<small>'+wpNum(r.labeled)+' from your pre-labeled</small>':'')+'</td>'+T.cols.map(c=>'<td class="'+(c[3]?'hm ':'')+(c[4]||'')+'">'+c[2](r)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
   if(T.note) h+='<div class="wnote">'+esc(T.note)+'</div>';
   if(P.unknown.length) h+='<div class="wnote">'+P.unknown.length+' listings have no sales to go on yet, so they are not in the plan.</div>';
   const s=d.settings;

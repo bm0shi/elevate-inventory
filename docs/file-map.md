@@ -20,7 +20,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `research.js` | 277 | 5.4k | PLANNING RESEARCH (Admin → Planning, ownerAuth): Price List Check (/api/price-check/*, lib/price-list.js) and Brand Finder (/api/brand-finder/*, lib/b (9 routes) |  |
 | `server.js` | 11677 | 185.9k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (280 routes) |  |
 | `spapi.js` | 1611 | 22.4k | spapi.js — SP-API integration for the inventory app Reads FBA inbound shipments; clears in-transit when Amazon checks them in (status RECEIVED / CLOSE | `fbm-listings.test.js` |
-| `weekly-plan.js` | 190 | 3.6k | THE MONDAY BUYING PLAN (owner 1/1: "lets do weekly"): what to buy from Cosmoprof, what to send to Amazon and what to stop buying, made every Monday mo (3 routes) | `weekly-plan.test.js` |
+| `weekly-plan.js` | 195 | 3.7k | THE MONDAY BUYING PLAN (owner 1/1: "lets do weekly"): what to buy from Cosmoprof, what to send to Amazon and what to stop buying, made every Monday mo (3 routes) | `weekly-plan.test.js` |
 
 ## Pure helpers (unit-tested, no database)
 
@@ -69,7 +69,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `lib/variant.js` | 53 | 0.7k | Scent / variant tags (owner 12/1: two Glimmer Goddess body butters both read "Whipped Body Butter For Women 8oz" on Pending Prep, one Lavender Lemon a | `variant.test.js` |
 | `lib/velocity.js` | 172 | 2.3k | Units sold from Amazon's all-orders flat file (GET_FLAT_FILE_ALL_ORDERS_ DATA_BY_LAST_UPDATE_GENERAL), per seller SKU and per ASIN. | `velocity.test.js` |
 | `lib/weekly-email.js` | 84 | 1.2k | WEEKLY RUN EMAIL — after each Sunday auto-refresh, email the owner what ran, what failed, and the P&L headline, so a failed run is noticed on Monday i |  |
-| `lib/weekly-plan.js` | 210 | 3.3k | THE MONDAY BUYING PLAN and the urgent alerts between plans (owner 1/1: "lets do weekly"). | `weekly-plan.test.js` |
+| `lib/weekly-plan.js` | 213 | 3.3k | THE MONDAY BUYING PLAN and the urgent alerts between plans (owner 1/1: "lets do weekly"). | `weekly-plan.test.js` |
 
 ## Front end: page and shared files
 

@@ -146,3 +146,14 @@ test('stock that left here but is not in Amazon\'s count yet is still stock, onc
   await inbound(P.duo, 0); await q(`UPDATE inv_shipments SET created_at = now() - interval '20 days' WHERE shipment_id='FBATEST1'`);
   assert.equal(await held(P.cond), co - 22);
 });
+test('pre-labeled bottles are ready to send, not already going', { skip }, async () => {
+  await q(`UPDATE inv_stock SET onhand=400, transit=0 WHERE asin=$1`, [P.extra]);
+  const row = async () => (await get()).body.plan.send.find(r => r.asin === P.extra);
+  const before = await row();
+  assert.ok(before.qty > 20);
+  await q(`INSERT INTO inv_prepped(asin, qty, prelabel_qty) VALUES($1,30,20) ON CONFLICT (asin) DO UPDATE SET qty=30, prelabel_qty=20`, [P.extra]);
+  await q(`INSERT INTO inv_pending_prep(asin, qty, is_duo, prelabel) VALUES($1,360,false,true)`, [P.extra]);
+  const r = await row();
+  assert.equal(r.have, before.have + 10);   // only the 10 prepped for a shipment
+  assert.equal(r.qty, before.qty - 10); assert.ok(r.labeled > 0);
+});

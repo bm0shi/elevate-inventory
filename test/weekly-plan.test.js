@@ -232,3 +232,12 @@ test('morning: switched off, nothing is saved or sent', async t => {
   const d = desk({ on: false }); await d.morning();
   assert.equal(d.saved.length + d.sent.length, 0);
 });
+test('plan: bottles labeled early are not on their way: they are sent first', () => {
+  // 10 a day, 10 at Amazon: 470 to send
+  const p = plan([listing({ atAmazon: 10, labeled: 300 })], [bottle({ onhand: 400, free: 100 })]);
+  assert.equal(p.send[0].qty, 400); assert.equal(p.send[0].labeled, 300); assert.equal(p.send[0].have, 10);
+  assert.equal(p.buy[0].held, 410);
+  // another listing of the same bottle can't use them
+  const q = plan([listing({ labeled: 300, rate: { perDay: 0, sd: 0, src: 'own', days: 56 } }), listing({ asin: 'L2' })], [bottle({ onhand: 400, free: 100 })]);
+  assert.deepEqual(q.send.map(r => [r.asin, r.qty]), [['L2', 100]]);
+});
