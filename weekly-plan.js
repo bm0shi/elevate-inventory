@@ -21,7 +21,7 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
   async function gather() {
     // Yesterday: today isn't over, and half a day reads as a slow one.
     const asOf = salesDay(Date.now() - 86400000), back = wp.CFG.window * 2 + 14;
-    const [d, sales, stock, due, mkt, watch, partRows] = await Promise.all([
+    const [d, sales, stock, due, mkt, watch, partRows, stoppedRows, readRows] = await Promise.all([
       buildPlanData(),
       pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, units FROM inv_sales_asin_daily WHERE day > $1::date - $2::int AND day <= $1::date`, [asOf, back]),
       pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, fulfillable FROM inv_fba_daily WHERE day > $1::date - $2::int AND day <= $1::date`, [asOf, back]),
@@ -39,6 +39,14 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
           GROUP BY COALESCE(i.base_order, i.order_number), ii.cosmo_num, ii.asin, m.units) x GROUP BY asin`),
       cache('market_data'), cache('weekly_plan_watch'),
       pool.query('SELECT asin FROM inv_products WHERE is_part'),
+      pool.query('SELECT asin FROM inv_stopped_listings'),
+      // The days whose sales we really have. A day Amazon couldn't report has
+      // no row (saveSalesDays), a day last pulled before it ended is half a
+      // day, and a day with units but no listing rows predates the split.
+      pool.query(`SELECT to_char(d.day,'YYYY-MM-DD') AS day FROM inv_sales_daily d
+        WHERE d.day > $1::date - $2::int AND d.day <= $1::date
+          AND (d.updated_at IS NULL OR d.updated_at >= ((d.day + 1)::timestamp AT TIME ZONE 'America/Los_Angeles'))
+          AND (d.units = 0 OR EXISTS (SELECT 1 FROM inv_sales_asin_daily a WHERE a.day = d.day))`, [asOf, back]),
     ]);
     const sold = group(sales.rows, r => r.units), had = group(stock.rows, r => r.fulfillable || 0);
     const onOrder = {}; for (const r of due.rows) onOrder[r.asin] = r.n;
@@ -48,10 +56,11 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
     // A part (a nail file inside a kit) has no listing of its own: it is bought
     // for what its kits sell.
     const parts = new Set(partRows.rows.map(r => r.asin));
+    const stopped = new Set(stoppedRows.rows.map(r => r.asin)), read = new Set(readRows.rows.map(r => r.day));
     const listings = d.listings.filter(l => !parts.has(l.asin)).map(l => {
       const s = sold[l.asin] || {}, k = had[l.asin] || {}, dm = l.demand || {};
       return { asin: l.asin, name: l.name, image: l.image, components: l.components, atAmazon: l.atAmazon, onTheWay: l.onTheWay, queued: l.queued,
-        sales: s, stock: k, rate: wp.sellRate({ sales: s, stock: k, asOf, peerAvg: dm.peerAvg, fallbackMonthly: dm.blend ?? dm.monthly }),
+        stopped: stopped.has(l.asin), sales: s, stock: k, read, rate: wp.sellRate({ sales: s, stock: k, read, asOf, peerAvg: dm.peerAvg, fallbackMonthly: dm.blend ?? dm.monthly }),
         ruleMonthly: dm.monthly ?? null,       // what Suggested Orders plans on, to show beside ours
         free: Math.min(...l.components.map(c => Math.floor((free[c.asin] || 0) / c.per))),
         amazonSelling: sellsNow[l.asin] ?? null, amazonWasSelling: was[l.asin] ?? null };

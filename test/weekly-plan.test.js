@@ -179,3 +179,20 @@ test('plan: a bottle that sells inside a duo is still bought when it has no sale
   // what it sells alone is not known, so a lot of it is never called too much
   assert.equal(plan(ls, [bottle({ onhand: 9000 })]).stop.length, 0);
 });
+test('sell rate: days whose sales were never read are left out, not taken as zero', () => {
+  const h = hist(63, i => (i < 7 ? 0 : 10), () => 500), read = new Set(Object.keys(h.sales).filter(d => d <= dayAgo(7)));
+  near(wp.sellRate({ ...h, read, asOf: ASOF }).perDay, 10);
+  assert.equal(fire([watch({ ...h, read })]).length, 0);
+  assert.equal(fire([watch(h)])[0].kind, 'stopped');   // the same days, read and really zero
+});
+test('sale: a purchase the cash limit left out does not shrink the sale order', () => {
+  const p = plan([listing()], [bottle()], { sale: { start: '2026-07-30', discount: 0.8 }, cashLimit: 4000 });
+  assert.equal(p.buy.length, 0); assert.equal(p.leftOut.length, 1); assert.equal(p.saleOrder[0].qty, 1800);
+});
+test('plan: a listing Amazon stopped gets no bottles and no alerts, and its stock still counts', () => {
+  const ls = [listing({ asin: 'D1', stopped: true, atAmazon: 30 }), listing({ atAmazon: 100 })];
+  const p = plan(ls, [bottle({ onhand: 60 })]);
+  assert.deepEqual(p.send.map(s => [s.asin, s.qty]), [['L1', 60]]);
+  assert.equal(p.buy[0].perDay, 10); assert.equal(p.buy[0].held, 190); assert.equal(p.unknown.length, 0);
+  assert.equal(fire([watch({ ...hist(63, i => (i < 3 ? 0 : 6), () => 500), stopped: true })]).length, 0);
+});

@@ -84,3 +84,19 @@ test('a part sold only inside a kit is planned from the kit, not listed as unkno
   assert.ok(!d.plan.unknown.some(u => u.asin === 'PART-TEST1'));
   assert.ok(d.plan.stop.some(r => r.asin === 'PART-TEST1'));
 });
+test('a day Amazon never sent, or sent before it was over, is not read as no sales', { skip }, async () => {
+  const perDay = async () => { const d = (await get()).body; return [...d.plan.buy, ...d.plan.stop, ...d.hold].find(r => r.asin === P.shampoo).perDay; };
+  const before = await perDay(), last = `(now() AT TIME ZONE 'America/Los_Angeles')::date`;
+  await q(`DELETE FROM inv_sales_asin_daily WHERE day >= ${last} - 8 AND day < ${last} AND asin <> $1`, [P.spray]);
+  assert.ok(await perDay() < before * 0.9, 'read days with no rows are real zeros');
+  await q(`DELETE FROM inv_sales_daily WHERE day >= ${last} - 8 AND day < ${last} - 1`);
+  await q(`UPDATE inv_sales_daily SET updated_at = ((day + time '12:00') AT TIME ZONE 'America/Los_Angeles') WHERE day = ${last} - 1`);
+  assert.ok(Math.abs(await perDay() - before) < 0.3, String(await perDay()));
+});
+test('a listing Amazon stopped is not sent, bought for or warned about', { skip }, async () => {
+  await q(`DELETE FROM inv_fbm_holds WHERE order_id='TEST-1'`);
+  const named = async () => { const d = (await get()).body; return [...d.plan.send, ...d.plan.unknown, ...d.alerts].some(r => r.asin === P.spray); };
+  assert.ok(await named());
+  await q(`INSERT INTO inv_stopped_listings(asin, reason) VALUES($1,'test')`, [P.spray]);
+  assert.ok(!await named());
+});
