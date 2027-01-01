@@ -21,24 +21,34 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
   async function gather() {
     // Yesterday: today isn't over, and half a day reads as a slow one.
     const asOf = salesDay(Date.now() - 86400000), back = wp.CFG.window * 2 + 14;
-    const [d, sales, stock, due, mkt, watch] = await Promise.all([
+    const [d, sales, stock, due, mkt, watch, partRows] = await Promise.all([
       buildPlanData(),
       pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, units FROM inv_sales_asin_daily WHERE day > $1::date - $2::int AND day <= $1::date`, [asOf, back]),
       pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, fulfillable FROM inv_fba_daily WHERE day > $1::date - $2::int AND day <= $1::date`, [asOf, back]),
       // Bought and not on the shelf yet: invoices still to check in (stock is
       // added when the whole invoice is finished) and what Cosmoprof still owes.
-      pool.query(`SELECT ii.asin, SUM((CASE WHEN i.status = 'pending' THEN COALESCE(ii.qty_expected, 0) ELSE COALESCE(ii.qty_owed, 0) END) * COALESCE(m.units, 1))::int AS n
-        FROM inv_invoice_items ii JOIN inv_invoices i ON i.order_number = ii.order_number
-        LEFT JOIN inv_cosmo_map m ON m.cosmo_num = ii.cosmo_num
-        WHERE ii.asin IS NOT NULL AND (i.status = 'pending' OR ii.qty_owed > 0) GROUP BY ii.asin`),
+      // A later delivery of the same invoice fills what the earlier one was
+      // short (owedTakeoff, on check-in), so the larger of the two, not both.
+      pool.query(`SELECT asin, SUM(GREATEST(coming, owed) * units)::int AS n FROM (
+          SELECT ii.asin, COALESCE(m.units, 1) AS units,
+            COALESCE(SUM(ii.qty_expected) FILTER (WHERE i.status = 'pending'), 0) AS coming,
+            COALESCE(SUM(ii.qty_owed) FILTER (WHERE i.status <> 'pending'), 0) AS owed
+          FROM inv_invoice_items ii JOIN inv_invoices i ON i.order_number = ii.order_number
+          LEFT JOIN inv_cosmo_map m ON m.cosmo_num = ii.cosmo_num
+          WHERE ii.asin IS NOT NULL AND (i.status = 'pending' OR ii.qty_owed > 0)
+          GROUP BY COALESCE(i.base_order, i.order_number), ii.cosmo_num, ii.asin, m.units) x GROUP BY asin`),
       cache('market_data'), cache('weekly_plan_watch'),
+      pool.query('SELECT asin FROM inv_products WHERE is_part'),
     ]);
     const sold = group(sales.rows, r => r.units), had = group(stock.rows, r => r.fulfillable || 0);
     const onOrder = {}; for (const r of due.rows) onOrder[r.asin] = r.n;
     const sellsNow = {}; for (const m of (mkt || [])) if (m.asin && typeof m.amazonSelling === 'boolean') sellsNow[m.asin] = m.amazonSelling;
     const was = (watch && watch.amazon) || {};
     const free = {}; for (const b of d.bottles) free[b.asin] = b.free;
-    const listings = d.listings.map(l => {
+    // A part (a nail file inside a kit) has no listing of its own: it is bought
+    // for what its kits sell.
+    const parts = new Set(partRows.rows.map(r => r.asin));
+    const listings = d.listings.filter(l => !parts.has(l.asin)).map(l => {
       const s = sold[l.asin] || {}, k = had[l.asin] || {}, dm = l.demand || {};
       return { asin: l.asin, name: l.name, image: l.image, components: l.components, atAmazon: l.atAmazon, onTheWay: l.onTheWay, queued: l.queued,
         sales: s, stock: k, rate: wp.sellRate({ sales: s, stock: k, asOf, peerAvg: dm.peerAvg, fallbackMonthly: dm.blend ?? dm.monthly }),

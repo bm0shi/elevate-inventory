@@ -171,3 +171,11 @@ test('plan: bottles promised to a customer order are not sent or counted as stoc
   assert.equal(p.send[0].qty, 15); assert.equal(p.buy[0].held, 125); assert.equal(p.buy[0].qty, 415);
   assert.equal(plan(ls, [bottle({ onhand: 20, free: 0 })]).send.length, 0);
 });
+test('plan: a bottle that sells inside a duo is still bought when it has no sales of its own', () => {
+  const none = { perDay: null, sd: null, src: null, days: 0 };
+  const ls = [listing({ rate: none }), listing({ asin: 'D1', components: [{ asin: 'B1', per: 1 }] })];
+  const p = plan(ls, [bottle({ onhand: 50 })]);
+  assert.equal(p.buy[0].qty, 490);
+  // what it sells alone is not known, so a lot of it is never called too much
+  assert.equal(plan(ls, [bottle({ onhand: 9000 })]).stop.length, 0);
+});

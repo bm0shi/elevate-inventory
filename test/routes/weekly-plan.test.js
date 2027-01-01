@@ -68,3 +68,19 @@ test('bottles held for a customer order are left out of what can be sent', { ski
   await q(`INSERT INTO inv_fbm_holds(order_id, product_asin, qty, state) VALUES('TEST-1', $1, $2, 'held')`, [P.spray, on]);
   assert.equal(await sent(), 0);
 });
+test('a later delivery of bottles already owed is counted once', { skip }, async () => {
+  const held = async () => { const d = (await get()).body; return [...d.plan.buy, ...d.plan.stop, ...d.hold].find(r => r.asin === P.cond).held; };
+  const before = await held();
+  await q(`INSERT INTO inv_invoices(order_number,base_order,invoice_date,status) VALUES('261600009',NULL,'12/1/26','received'),('261600009-2','261600009','12/8/26','pending')`);
+  await q(`INSERT INTO inv_invoice_items(order_number,cosmo_num,description,asin,qty_expected,qty_received,qty_owed,unit_cost) VALUES
+    ('261600009','570002','TEST BRAND COND 33.8OZ',$1,40,15,25,13),('261600009-2','570002','TEST BRAND COND 33.8OZ',$1,20,0,0,13)`, [P.cond]);
+  assert.equal(await held(), before + 25);   // 20 on the way and 5 still owed
+});
+test('a part sold only inside a kit is planned from the kit, not listed as unknown', { skip }, async () => {
+  await q(`INSERT INTO inv_products(asin,name,sku,is_part,unit_cost) VALUES('PART-TEST1','Test Nail File','PART-TEST1',true,1)`);
+  await q(`INSERT INTO inv_stock(asin,onhand) VALUES('PART-TEST1',90000)`);
+  await q(`INSERT INTO inv_bundles(bundle_asin,component_asin,qty) VALUES($1,'PART-TEST1',1)`, [P.duo]);
+  const d = (await get()).body;
+  assert.ok(!d.plan.unknown.some(u => u.asin === 'PART-TEST1'));
+  assert.ok(d.plan.stop.some(r => r.asin === 'PART-TEST1'));
+});
