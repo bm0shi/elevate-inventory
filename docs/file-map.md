@@ -18,8 +18,9 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `keepa.js` | 265 | 3.4k | keepa.js — Keepa API integration (corrected per official docs) https://keepa.com/api-docs/product-object.html |  |
 | `repricer.js` | 347 | 5.4k | REPRICER — the owner's night price drop, brought in from the separate amazon-pricing bot (Admin → Planning → Repricer, owner only). (3 routes) |  |
 | `research.js` | 277 | 5.4k | PLANNING RESEARCH (Admin → Planning, ownerAuth): Price List Check (/api/price-check/*, lib/price-list.js) and Brand Finder (/api/brand-finder/*, lib/b (9 routes) |  |
-| `server.js` | 11667 | 185.7k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (280 routes) |  |
+| `server.js` | 11676 | 185.9k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (280 routes) |  |
 | `spapi.js` | 1611 | 22.4k | spapi.js — SP-API integration for the inventory app Reads FBA inbound shipments; clears in-transit when Amazon checks them in (status RECEIVED / CLOSE | `fbm-listings.test.js` |
+| `weekly-plan.js` | 130 | 2.4k | THE MONDAY BUYING PLAN (owner 1/1: "lets do weekly"): what to buy from Cosmoprof, what to send to Amazon and what to stop buying, made every Monday mo (3 routes) |  |
 
 ## Pure helpers (unit-tested, no database)
 
@@ -68,12 +69,13 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `lib/variant.js` | 53 | 0.7k | Scent / variant tags (owner 12/1: two Glimmer Goddess body butters both read "Whipped Body Butter For Women 8oz" on Pending Prep, one Lavender Lemon a | `variant.test.js` |
 | `lib/velocity.js` | 172 | 2.3k | Units sold from Amazon's all-orders flat file (GET_FLAT_FILE_ALL_ORDERS_ DATA_BY_LAST_UPDATE_GENERAL), per seller SKU and per ASIN. | `velocity.test.js` |
 | `lib/weekly-email.js` | 84 | 1.2k | WEEKLY RUN EMAIL — after each Sunday auto-refresh, email the owner what ran, what failed, and the P&L headline, so a failed run is noticed on Monday i |  |
+| `lib/weekly-plan.js` | 191 | 2.9k | THE MONDAY BUYING PLAN and the urgent alerts between plans (owner 1/1: "lets do weekly"). | `weekly-plan.test.js` |
 
 ## Front end: page and shared files
 
 | File | Lines | ~tok | What it is | Tests |
 | --- | ---: | ---: | --- | --- |
-| `index.html` | 10918 | 246.9k |  |  |
+| `index.html` | 10920 | 247k |  |  |
 | `dash2.js` | 1355 | 34.5k | Premium dashboard — Admin → Dashboard → "New look" (owner's trial). |  |
 | `onhand2.js` | 857 | 20.2k | On Hand — the new look (owner: "premium, polished, production ready"; Classic stays one click away). |  |
 | `theme3.js` | 261 | 3.6k | BOLD look: light / dark, per device (owner 11/13: "there's a light mode and dark mode right"). |  |
@@ -94,6 +96,7 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `screens/planning.js` | 673 | 19.2k | Products to Add, Brand Finder and Price List Check (Admin → Planning). |  |
 | `screens/proofinv.js` | 138 | 3.5k | Invoices for Amazon (Admin → Planning). |  |
 | `screens/repricer.js` | 304 | 7.8k | Repricer (Admin → Prices): the night price drop. |  |
+| `screens/weeklyplan.js` | 90 | 2.6k | Weekly Plan (Admin → Planning): the Monday buying plan (owner 1/1: "lets do weekly"). |  |
 
 ## Front end: styles
 

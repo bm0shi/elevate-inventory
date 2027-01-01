@@ -1,0 +1,130 @@
+// ============================================================
+// THE MONDAY BUYING PLAN (owner 1/1: "lets do weekly"): what to buy from
+// Cosmoprof, what to send to Amazon and what to stop buying, made every
+// Monday morning, plus an alert between Mondays only when waiting would cost
+// money. This file reads the numbers; lib/weekly-plan.js decides.
+//
+// OFF until the owner turns it on (Admin → Planning → Weekly Plan): the screen
+// works either way, but no plan is saved and nothing is sent by itself.
+// Read-only for stock and money: it never orders, ships or changes a price.
+//
+// Owner only (ownerAuth): costs and sales. Mounted from server.js.
+// ============================================================
+const wp = require('./lib/weekly-plan');
+
+module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, salesDay, syncing }) => {
+  const cache = async k => { const r = (await pool.query('SELECT data FROM inv_cache WHERE cache_key=$1', [k])).rows[0]; return r ? r.data : null; };
+  const DEFAULTS = { on: false, cashLimit: null, sale: null };
+  const settings = async () => Object.assign({}, DEFAULTS, await cache('weekly_plan_settings'));
+  const group = (rows, v) => { const o = {}; for (const r of rows) (o[r.asin] = o[r.asin] || {})[r.day] = v(r); return o; };
+
+  async function gather() {
+    // Yesterday: today isn't over, and half a day reads as a slow one.
+    const asOf = salesDay(Date.now() - 86400000), back = wp.CFG.window * 2 + 14;
+    const [d, sales, stock, due, mkt, watch] = await Promise.all([
+      buildPlanData(),
+      pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, units FROM inv_sales_asin_daily WHERE day > $1::date - $2::int AND day <= $1::date`, [asOf, back]),
+      pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, fulfillable FROM inv_fba_daily WHERE day > $1::date - $2::int AND day <= $1::date`, [asOf, back]),
+      // Bought and not on the shelf yet: invoices still to check in (stock is
+      // added when the whole invoice is finished) and what Cosmoprof still owes.
+      pool.query(`SELECT ii.asin, SUM((CASE WHEN i.status = 'pending' THEN COALESCE(ii.qty_expected, 0) ELSE COALESCE(ii.qty_owed, 0) END) * COALESCE(m.units, 1))::int AS n
+        FROM inv_invoice_items ii JOIN inv_invoices i ON i.order_number = ii.order_number
+        LEFT JOIN inv_cosmo_map m ON m.cosmo_num = ii.cosmo_num
+        WHERE ii.asin IS NOT NULL AND (i.status = 'pending' OR ii.qty_owed > 0) GROUP BY ii.asin`),
+      cache('market_data'), cache('weekly_plan_watch'),
+    ]);
+    const sold = group(sales.rows, r => r.units), had = group(stock.rows, r => r.fulfillable || 0);
+    const onOrder = {}; for (const r of due.rows) onOrder[r.asin] = r.n;
+    const sellsNow = {}; for (const m of (mkt || [])) if (m.asin && typeof m.amazonSelling === 'boolean') sellsNow[m.asin] = m.amazonSelling;
+    const was = (watch && watch.amazon) || {};
+    const free = {}; for (const b of d.bottles) free[b.asin] = b.free;
+    const listings = d.listings.map(l => {
+      const s = sold[l.asin] || {}, k = had[l.asin] || {}, dm = l.demand || {};
+      return { asin: l.asin, name: l.name, image: l.image, components: l.components, atAmazon: l.atAmazon, onTheWay: l.onTheWay, queued: l.queued,
+        sales: s, stock: k, rate: wp.sellRate({ sales: s, stock: k, asOf, peerAvg: dm.peerAvg, fallbackMonthly: dm.blend ?? dm.monthly }),
+        ruleMonthly: dm.monthly ?? null,       // what Suggested Orders plans on, to show beside ours
+        free: Math.min(...l.components.map(c => Math.floor((free[c.asin] || 0) / c.per))),
+        amazonSelling: sellsNow[l.asin] ?? null, amazonWasSelling: was[l.asin] ?? null };
+    });
+    const bottles = d.bottles.map(b => ({ asin: b.asin, name: b.name, image: b.image, cosmo: b.cosmo, onhand: b.onhand, onOrder: onOrder[b.asin] || 0, unitCost: b.unitCost }));
+    return { asOf, listings, bottles, sellsNow, watch: watch || {}, amazonDays: d.checkIn && d.checkIn.typical };
+  }
+  const options = (g, st) => Object.assign({ cashLimit: st.cashLimit, sale: st.sale ? { start: st.sale.start, discount: st.sale.discount / 100 } : null },
+    g.amazonDays > 0 ? { amazonDays: Math.round(g.amazonDays) } : {});
+  const build = (g, st) => wp.buildPlan({ asOf: g.asOf, listings: g.listings, bottles: g.bottles, opt: options(g, st) });
+  const monday = day => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
+  const lastPlan = async () => (await pool.query(`SELECT to_char(week,'YYYY-MM-DD') AS week, plan FROM inv_weekly_plans ORDER BY week DESC LIMIT 1`)).rows[0] || null;
+  // `showing`: the plan on the screen; otherwise the one saved this week.
+  const urgent = async (g, st, showing) => {
+    const last = showing ? null : await lastPlan(), plan = showing || (last && last.week === monday(salesDay(Date.now())) ? last.plan : null);
+    const inPlan = ((plan && plan.send) || []).map(s => s.asin);
+    return wp.alerts({ asOf: g.asOf, listings: g.listings, sent: g.watch.sent || [], inPlan, opt: options(g, st) });
+  };
+
+  app.get('/api/weekly-plan', ownerAuth, async (req, res) => {
+    const st = await settings(), g = await gather(), { hold, ...plan } = build(g, st);
+    const info = {}; for (const l of g.listings) info[l.asin] = { ruleMonthly: l.ruleMonthly, image: l.image };
+    for (const b of g.bottles) info[b.asin] = Object.assign(info[b.asin] || {}, { image: b.image, cosmo: b.cosmo });
+    const saved = (await pool.query(`SELECT to_char(week,'YYYY-MM-DD') AS week, made_at, plan->'totals' AS totals FROM inv_weekly_plans ORDER BY week DESC LIMIT 12`)).rows;
+    const { on, ...rest } = st;
+    res.json({ ok: true, on, settings: rest, asOf: g.asOf, plan, hold, info, alerts: await urgent(g, st, plan), saved });
+  });
+
+  app.post('/api/weekly-plan/settings', ownerAuth, async (req, res) => {
+    const b = req.body || {}, st = await settings(), bad = error => res.status(400).json({ ok: false, error });
+    if ('on' in b) st.on = b.on === true;
+    if ('cashLimit' in b) {
+      const n = b.cashLimit === null || b.cashLimit === '' ? null : Number(b.cashLimit);
+      if (n !== null && !(n > 0 && n < 1e7)) return bad('Enter the most to spend in dollars, or leave it blank.');
+      st.cashLimit = n;
+    }
+    if ('sale' in b) {
+      if (b.sale === null) st.sale = null;
+      else {
+        const start = String(b.sale.start || ''), discount = Number(b.sale.discount);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || isNaN(Date.parse(start))) return bad('Pick the day the sale starts.');
+        if (!(discount > 0 && discount <= 80)) return bad('Enter the discount as a percent, 1 to 80.');
+        st.sale = { start, discount };
+      }
+    }
+    await saveCache('weekly_plan_settings', st);
+    res.json({ ok: true, settings: st });
+  });
+
+  // One plan a week: making it again on the same week replaces it.
+  async function make(g, st) {
+    const plan = build(g, st), week = monday(salesDay(Date.now()));
+    await pool.query(`INSERT INTO inv_weekly_plans(week, plan) VALUES($1,$2) ON CONFLICT (week) DO UPDATE SET plan=$2, made_at=now()`, [week, JSON.stringify(plan)]);
+    return { week, plan };
+  }
+  app.post('/api/weekly-plan/make', ownerAuth, async (req, res) => {
+    const { week, plan } = await make(await gather(), await settings());
+    res.json({ ok: true, week, totals: plan.totals });
+  });
+
+  const WORDS = {
+    stopped: a => [`${a.name}: almost stopped selling`, `Sold ${a.sold} in ${a.days} days, when about ${a.due} was normal, with ${a.held} in stock at Amazon. Check the listing in Seller Central.`],
+    runout: a => [`${a.name}: send more now`, `About ${a.daysLeft} days left at Amazon, and a shipment takes about ${a.sendDays}. You have ${a.free} ready to send.`],
+    amazonout: a => [`Amazon ran out: ${a.name}`, `You have ${a.held} at Amazon, so those sales can come to you.`],
+  };
+  // Each morning after the Amazon sync: Monday's plan, then anything urgent.
+  // The day is claimed first, so two copies of the server can't both send.
+  async function morning() {
+    const phx = new Date(Date.now() - 7 * 3600 * 1000), day = phx.toISOString().slice(0, 10), hour = phx.getUTCHours();
+    if (hour < 7 || hour >= 12 || syncing()) return;
+    const st = await settings();
+    if (!st.on) return;
+    const claim = await pool.query(`INSERT INTO inv_cache(cache_key, data, updated_at) VALUES('weekly_plan_day', to_jsonb($1::text), now())
+      ON CONFLICT (cache_key) DO UPDATE SET data = to_jsonb($1::text), updated_at = now() WHERE inv_cache.data IS DISTINCT FROM to_jsonb($1::text) RETURNING 1`, [day]);
+    if (!claim.rowCount) return;
+    const g = await gather();
+    if (phx.getUTCDay() === 1) {
+      const { plan } = await make(g, st);
+      await sendAlert('This week\'s buying plan is ready', `${plan.buy.length} to buy, ${plan.send.length} to send to Amazon, ${plan.stop.length} to stop buying.\nAdmin → Planning → Weekly Plan.`, { tags: 'package' });
+    }
+    const list = await urgent(g, st);
+    for (const a of list) { const [title, text] = WORDS[a.kind](a); await sendAlert(title, text, { tags: 'warning' }); }
+    await saveCache('weekly_plan_watch', { amazon: Object.assign({}, g.watch.amazon, g.sellsNow), sent: (g.watch.sent || []).concat(list.map(a => ({ key: a.key, day: g.asOf }))).slice(-300) });
+  }
+  setInterval(() => morning().catch(e => console.error('[WeeklyPlan] morning run failed:', e.message)), 10 * 60 * 1000).unref();
+};

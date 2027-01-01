@@ -169,3 +169,6 @@ What counts as "needs attention" (`build`, `rank`, `LIMITS`). Pure: the route
 module `attention.js` gathers the numbers. The full note is in
 `docs/screens.md` (Needs attention). Tests: `test/attention.test.js`.
 
+## weekly-plan
+
+The Monday buying plan and its alerts (owner 1/1: "lets do weekly", daily only for what can't wait), `weekly-plan.js` + `lib/weekly-plan.js` + `screens/weeklyplan.js`. Off until turned on (`inv_cache` `weekly_plan_settings.on`); read-only for stock and money. **It plans on a different number from Suggested Orders, on purpose:** our own sales a day while in stock (56 days, newest weighing most, 14 in-stock days needed), and only without those 75% of the other sellers' average (`peerRate`, the owner's under-send rule, which every other screen still uses). Sales count through yesterday. Stop = more than 180 days held; a pending invoice counts as on order. Alerts: a listing that stopped selling while in stock, one that runs out before a shipment made next Monday lands, and Amazon going out of something we hold; at most 3 a day, the same one not again for 14 days. Each week's plan is kept in `inv_weekly_plans` so it can be scored.

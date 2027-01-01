@@ -480,7 +480,7 @@ async function buildLocationContext(asins) {
 
 // Stamped at build time so the running code can be identified from the log
 // and from the UI — 'is my deploy actually live' should never be a guess.
-const BUILD_ID = 'order-watch-min-1231';
+const BUILD_ID = 'weekly-plan-0101';
 
 // ---- Postgres ----
 const pool = new Pool({
@@ -789,6 +789,13 @@ async function initDb() {
       onhand INTEGER, fulfillable INTEGER, inbound INTEGER,
       updated_at TIMESTAMPTZ DEFAULT now(),
       PRIMARY KEY (asin, day)
+    );
+    -- The Monday buying plan as it was made, one a week, so what it said can be
+    -- scored against what then sold (weekly-plan.js). Nothing else reads it.
+    CREATE TABLE IF NOT EXISTS inv_weekly_plans (
+      week DATE PRIMARY KEY,
+      made_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      plan JSONB NOT NULL
     );
     -- Pack boxes (Ship to FBA): each box scanned as it's packed, its 2D
     -- label printed when it's closed (lib/pack.js). Finishing the shipment
@@ -11629,6 +11636,8 @@ initDb().then(() => {
   require('./fbm-listings')(app, { pool, ownerAuth, spapi: require('./spapi'), requireAccount, saveCache, sendAlert, badQty, pollFbmOrders });
   // Needs attention: the exceptions strip on every screen (attention.js; the rules are lib/attention.js)
   require('./attention')(app, { pool, auth, ownerAuth, port: PORT });
+  // The Monday buying plan and its urgent alerts, off until turned on (weekly-plan.js; the rules are lib/weekly-plan.js)
+  require('./weekly-plan')(app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, salesDay, syncing: () => amazonSync.running });
   app.use(errorHandler);
   app.listen(PORT, () => { console.log(`[Inventory] BUILD ${BUILD_ID}`); console.log(`[Inventory] Live on port ${PORT}`); });
   // Check for a second Amazon listing per product a minute after each start,
