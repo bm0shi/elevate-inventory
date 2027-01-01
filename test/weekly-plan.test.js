@@ -196,3 +196,39 @@ test('plan: a listing Amazon stopped gets no bottles and no alerts, and its stoc
   assert.equal(p.buy[0].perDay, 10); assert.equal(p.buy[0].held, 190); assert.equal(p.unknown.length, 0);
   assert.equal(fire([watch({ ...hist(63, i => (i < 3 ? 0 : 6), () => 500), stopped: true })]).length, 0);
 });
+test('sale: sales are read through yesterday, but a sale is counted from today', () => {
+  const sale = { start: '2026-07-01', discount: 0.2 };   // today; ASOF is yesterday
+  const p = wp.buildPlan({ asOf: ASOF, today: '2026-07-01', listings: [listing()], bottles: [bottle()], opt: { z: 0, sale } });
+  assert.equal(p.buy.length, 0); assert.equal(p.saleOrder[0].qty, 1800);
+});
+test('plan: what we ship ourselves is bought for, not sent to Amazon', () => {
+  const p = plan([listing({ rate: { perDay: 0, sd: 0, src: 'own', days: 56 }, fbmPerDay: 5 })], [bottle({ onhand: 100 })]);
+  assert.equal(p.send.length, 0); assert.equal(p.buy[0].perDay, 5); assert.equal(p.buy[0].qty, 5 * 54 - 100);
+});
+
+// The morning run itself, on a made-up database that only keeps the day claimed.
+function desk({ on = true, fail = 0 } = {}) {
+  let day = null, left = fail; const sent = [], saved = [];
+  const pool = { query: async (sql, a) => {
+    if (/INSERT INTO inv_cache/.test(sql)) { if (day === a[0]) return { rowCount: 0, rows: [] }; day = a[0]; return { rowCount: 1, rows: [{}] }; }
+    if (/DELETE FROM inv_cache/.test(sql)) { day = null; return { rowCount: 1, rows: [] }; }
+    if (/INSERT INTO inv_weekly_plans/.test(sql)) saved.push(a[0]);
+    return { rowCount: 0, rows: /SELECT data FROM inv_cache/.test(sql) && a[0] === 'weekly_plan_settings' ? [{ data: { on } }] : [] };
+  } };
+  const { morning } = require('../weekly-plan')({ get() {}, post() {} }, { pool, ownerAuth() {}, saveCache: async () => {}, syncing: () => false,
+    sendAlert: async t => { sent.push(t); }, salesDay: ms => new Date(ms - 8 * 3600000).toISOString().slice(0, 10),
+    buildPlanData: async () => { if (left-- > 0) throw new Error('database busy'); return { listings: [], bottles: [] }; } });
+  return { morning, sent, saved };
+}
+test('morning: a run that fails is tried again the same morning, then done once', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.parse('2026-06-29T15:00:00Z') });   // Monday 8 AM in Phoenix
+  const d = desk({ fail: 1 });
+  await assert.rejects(d.morning()); assert.equal(d.saved.length, 0);
+  await d.morning(); await d.morning();
+  assert.deepEqual(d.saved, ['2026-06-29']); assert.equal(d.sent.length, 1);
+});
+test('morning: switched off, nothing is saved or sent', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.parse('2026-06-29T15:00:00Z') });
+  const d = desk({ on: false }); await d.morning();
+  assert.equal(d.saved.length + d.sent.length, 0);
+});

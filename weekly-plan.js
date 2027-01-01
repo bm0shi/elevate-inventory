@@ -21,7 +21,7 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
   async function gather() {
     // Yesterday: today isn't over, and half a day reads as a slow one.
     const asOf = salesDay(Date.now() - 86400000), back = wp.CFG.window * 2 + 14;
-    const [d, sales, stock, due, mkt, watch, partRows, stoppedRows, readRows] = await Promise.all([
+    const [d, sales, stock, due, mkt, watch, partRows, stoppedRows, readRows, fbmRows] = await Promise.all([
       buildPlanData(),
       pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, units FROM inv_sales_asin_daily WHERE day > $1::date - $2::int AND day <= $1::date`, [asOf, back]),
       pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, fulfillable FROM inv_fba_daily WHERE day > $1::date - $2::int AND day <= $1::date`, [asOf, back]),
@@ -47,8 +47,19 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
         WHERE d.day > $1::date - $2::int AND d.day <= $1::date
           AND (d.updated_at IS NULL OR d.updated_at >= ((d.day + 1)::timestamp AT TIME ZONE 'America/Los_Angeles'))
           AND (d.units = 0 OR EXISTS (SELECT 1 FROM inv_sales_asin_daily a WHERE a.day = d.day))`, [asOf, back]),
+      // Orders we ship ourselves (FBM) are in the sales rows too. Waiting ones
+      // are in inv_fbm_holds and shipped ones in both tables, so each order
+      // counts once.
+      pool.query(`SELECT asin, to_char(day,'YYYY-MM-DD') AS day, SUM(n)::int AS n FROM (
+          SELECT asin, order_id, MIN(day) AS day, MAX(n) AS n FROM (
+            SELECT 'h' AS src, COALESCE(NULLIF(asin,''), product_asin) AS asin, order_id, MIN((ordered_at AT TIME ZONE 'America/Los_Angeles')::date) AS day, SUM(qty) AS n
+              FROM inv_fbm_holds WHERE state IN ('held','shipped') GROUP BY 2, 3
+            UNION ALL
+            SELECT 'o', COALESCE(NULLIF(asin,''), product_asin), order_id, MIN((ordered_at AT TIME ZONE 'America/Los_Angeles')::date), SUM(qty)
+              FROM inv_fbm_orders GROUP BY 2, 3) t GROUP BY asin, order_id) x
+        WHERE day > $1::date - $2::int AND day <= $1::date GROUP BY asin, day`, [asOf, back]),
     ]);
-    const sold = group(sales.rows, r => r.units), had = group(stock.rows, r => r.fulfillable || 0);
+    const ours = group(fbmRows.rows, r => r.n), sold = group(sales.rows, r => Math.max(0, r.units - ((ours[r.asin] || {})[r.day] || 0))), had = group(stock.rows, r => r.fulfillable || 0);
     const onOrder = {}; for (const r of due.rows) onOrder[r.asin] = r.n;
     const sellsNow = {}; for (const m of (mkt || [])) if (m.asin && typeof m.amazonSelling === 'boolean') sellsNow[m.asin] = m.amazonSelling;
     const was = (watch && watch.amazon) || {};
@@ -57,10 +68,14 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
     // for what its kits sell.
     const parts = new Set(partRows.rows.map(r => r.asin));
     const stopped = new Set(stoppedRows.rows.map(r => r.asin)), read = new Set(readRows.rows.map(r => r.day));
+    // The days we read in the window, for what we ship ourselves a day.
+    const winFrom = new Date(Date.parse(asOf + 'T00:00:00Z') - (wp.CFG.window - 1) * 86400000).toISOString().slice(0, 10);
+    const win = [...read].filter(x => x >= winFrom);
+    const fbmPerDay = asin => (ours[asin] && win.length ? win.reduce((n, x) => n + (ours[asin][x] || 0), 0) / win.length : 0);
     const listings = d.listings.filter(l => !parts.has(l.asin)).map(l => {
       const s = sold[l.asin] || {}, k = had[l.asin] || {}, dm = l.demand || {};
       return { asin: l.asin, name: l.name, image: l.image, components: l.components, atAmazon: l.atAmazon, onTheWay: l.onTheWay, queued: l.queued,
-        stopped: stopped.has(l.asin), sales: s, stock: k, read, rate: wp.sellRate({ sales: s, stock: k, read, asOf, peerAvg: dm.peerAvg, fallbackMonthly: dm.blend ?? dm.monthly }),
+        stopped: stopped.has(l.asin), fbmPerDay: fbmPerDay(l.asin), sales: s, stock: k, read, rate: wp.sellRate({ sales: s, stock: k, read, asOf, peerAvg: dm.peerAvg, fallbackMonthly: dm.blend ?? dm.monthly }),
         ruleMonthly: dm.monthly ?? null,       // what Suggested Orders plans on, to show beside ours
         free: Math.min(...l.components.map(c => Math.floor((free[c.asin] || 0) / c.per))),
         amazonSelling: sellsNow[l.asin] ?? null, amazonWasSelling: was[l.asin] ?? null };
@@ -70,7 +85,7 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
   }
   const options = (g, st) => Object.assign({ cashLimit: st.cashLimit, sale: st.sale ? { start: st.sale.start, discount: st.sale.discount / 100 } : null },
     g.amazonDays > 0 ? { amazonDays: Math.round(g.amazonDays) } : {});
-  const build = (g, st) => wp.buildPlan({ asOf: g.asOf, listings: g.listings, bottles: g.bottles, opt: options(g, st) });
+  const build = (g, st) => wp.buildPlan({ asOf: g.asOf, today: salesDay(Date.now()), listings: g.listings, bottles: g.bottles, opt: options(g, st) });
   const monday = day => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
   const lastPlan = async () => (await pool.query(`SELECT to_char(week,'YYYY-MM-DD') AS week, plan FROM inv_weekly_plans ORDER BY week DESC LIMIT 1`)).rows[0] || null;
   // `showing`: the plan on the screen; otherwise the one saved this week.
@@ -136,14 +151,18 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
     const claim = await pool.query(`INSERT INTO inv_cache(cache_key, data, updated_at) VALUES('weekly_plan_day', to_jsonb($1::text), now())
       ON CONFLICT (cache_key) DO UPDATE SET data = to_jsonb($1::text), updated_at = now() WHERE inv_cache.data IS DISTINCT FROM to_jsonb($1::text) RETURNING 1`, [day]);
     if (!claim.rowCount) return;
-    const g = await gather();
-    if (phx.getUTCDay() === 1) {
-      const { plan } = await make(g, st);
-      await sendAlert('This week\'s buying plan is ready', `${plan.buy.length} to buy, ${plan.send.length} to send to Amazon, ${plan.stop.length} to stop buying.\nAdmin → Planning → Weekly Plan.`, { tags: 'package' });
-    }
-    const list = await urgent(g, st);
+    // All the reading and saving first. If it fails nothing has been sent, so
+    // the day is given back and the next tick tries again.
+    let g, plan = null, list;
+    try {
+      g = await gather();
+      if (phx.getUTCDay() === 1) plan = (await make(g, st)).plan;
+      list = await urgent(g, st);
+    } catch (e) { await pool.query(`DELETE FROM inv_cache WHERE cache_key='weekly_plan_day'`); throw e; }
+    if (plan) await sendAlert('This week\'s buying plan is ready', `${plan.buy.length} to buy, ${plan.send.length} to send to Amazon, ${plan.stop.length} to stop buying.\nAdmin → Planning → Weekly Plan.`, { tags: 'package' });
     for (const a of list) { const [title, text] = WORDS[a.kind](a); await sendAlert(title, text, { tags: 'warning' }); }
     await saveCache('weekly_plan_watch', { amazon: Object.assign({}, g.watch.amazon, g.sellsNow), sent: (g.watch.sent || []).concat(list.map(a => ({ key: a.key, day: g.asOf }))).slice(-300) });
   }
   setInterval(() => morning().catch(e => console.error('[WeeklyPlan] morning run failed:', e.message)), 10 * 60 * 1000).unref();
+  return { morning };   // for the tests
 };

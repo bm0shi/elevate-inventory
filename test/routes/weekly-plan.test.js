@@ -100,3 +100,27 @@ test('a listing Amazon stopped is not sent, bought for or warned about', { skip 
   await q(`INSERT INTO inv_stopped_listings(asin, reason) VALUES($1,'test')`, [P.spray]);
   assert.ok(!await named());
 });
+test('orders we ship ourselves are bought for, and not sent to Amazon', { skip }, async () => {
+  await q('UPDATE inv_stock SET onhand=60 WHERE asin=$1', [P.extra]);
+  await q(`INSERT INTO inv_sales_asin_daily(day,asin,units,sales) SELECT CURRENT_DATE - d, $1, 5, 100 FROM generate_series(1,59) d`, [P.extra]);
+  const sent = async () => (await get()).body.plan.send.some(r => r.asin === P.extra);
+  assert.ok(await sent(), 'the same sales through Amazon are sent for');
+  // the same orders, shipped by us: one is in both records and counts once
+  await q(`INSERT INTO inv_fbm_orders(order_id, sku, asin, product_asin, qty, ordered_at)
+    SELECT 'FBM-' || d, 'SKU-GEL', $1, $1, 5, (CURRENT_DATE - d) + time '20:00' FROM generate_series(1,59) d`, [P.extra]);
+  await q(`INSERT INTO inv_fbm_holds(order_id, sku, asin, product_asin, qty, state, ordered_at)
+    SELECT 'FBM-' || d, 'SKU-GEL', $1, $1, 5, 'shipped', (CURRENT_DATE - d) + time '20:00' FROM generate_series(1,59) d`, [P.extra]);
+  const d = (await get()).body, row = [...d.plan.buy, ...d.plan.stop, ...d.hold].find(r => r.asin === P.extra);
+  assert.ok(!d.plan.send.some(r => r.asin === P.extra));
+  assert.ok(Math.abs(row.perDay - 5) < 0.2, String(row.perDay));
+});
+test('a sale that starts today is not read as tomorrow', { skip }, async () => {
+  await q('UPDATE inv_stock SET onhand=0 WHERE asin=$1', [P.extra]);
+  await q(`DELETE FROM inv_fbm_orders`); await q(`DELETE FROM inv_fbm_holds`);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
+  await post('settings', { cashLimit: null, sale: null });
+  assert.ok((await get()).body.plan.buy.some(r => r.asin === P.extra));
+  await post('settings', { sale: { start: today, discount: 20 } });
+  const p = (await get()).body.plan;
+  assert.equal(p.buy.length, 0); assert.ok(p.saleOrder.some(r => r.asin === P.extra));
+});
