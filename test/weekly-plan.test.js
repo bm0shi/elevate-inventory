@@ -215,7 +215,7 @@ function desk({ on = true, fail = 0 } = {}) {
     if (/INSERT INTO inv_weekly_plans/.test(sql)) saved.push(a[0]);
     return { rowCount: 0, rows: /SELECT data FROM inv_cache/.test(sql) && a[0] === 'weekly_plan_settings' ? [{ data: { on } }] : [] };
   } };
-  const { morning } = require('../weekly-plan')({ get() {}, post() {} }, { pool, ownerAuth() {}, saveCache: async () => {}, syncing: () => false,
+  const { morning } = require('../weekly-plan')({ get() {}, post() {} }, { pool, ownerAuth() {}, saveCache: async () => {}, syncing: () => false, transitSplit: async () => ({}),
     sendAlert: async t => { sent.push(t); }, salesDay: ms => new Date(ms - 8 * 3600000).toISOString().slice(0, 10),
     buildPlanData: async () => { if (left-- > 0) throw new Error('database busy'); return { listings: [], bottles: [] }; } });
   return { morning, sent, saved };

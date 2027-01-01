@@ -124,3 +124,25 @@ test('a sale that starts today is not read as tomorrow', { skip }, async () => {
   const p = (await get()).body.plan;
   assert.equal(p.buy.length, 0); assert.ok(p.saleOrder.some(r => r.asin === P.extra));
 });
+test('stock that left here but is not in Amazon\'s count yet is still stock, once', { skip }, async () => {
+  await q(`DELETE FROM inv_stopped_listings`);
+  const held = async a => { const d = (await get()).body; return [...d.plan.buy, ...d.plan.stop, ...d.hold].find(r => r.asin === a).held; };
+  const inbound = (a, n) => q(`UPDATE inv_cache SET data = (SELECT jsonb_agg(CASE WHEN x->>'asin'=$1 THEN x || jsonb_build_object('fba_inbound', $2::int) ELSE x END)
+    FROM jsonb_array_elements(data) x) WHERE cache_key='fba_inventory'`, [a, n]);
+  await post('settings', { sale: null });
+  const sh = await held(P.shampoo), co = await held(P.cond);
+  await q(`DELETE FROM inv_bundles WHERE component_asin='PART-TEST1'`);   // the duo is two bottles again
+  // ten duos on a shipment, and five singles sent from the Ship screen
+  await q(`INSERT INTO inv_shipments(shipment_id, shipment_name) VALUES('FBATEST1','Test')`);
+  await q(`INSERT INTO inv_shipment_items(shipment_id, asin, qty, shipped_as) VALUES('FBATEST1',$1,10,$3),('FBATEST1',$2,10,$3)`, [P.shampoo, P.cond, P.duo]);
+  await q('UPDATE inv_stock SET onhand = onhand - 10, transit = transit + 10 WHERE asin IN ($1,$2)', [P.shampoo, P.cond]);
+  await app.call('POST', '/api/ship', { who: 'staff', body: { asin: P.shampoo, qty: 5 } });
+  await inbound(P.duo, 0); await inbound(P.shampoo, 0);
+  assert.equal(await held(P.shampoo), sh - 24);   // only the 12 + 12 Amazon said were coming are gone
+  assert.equal(await held(P.cond), co - 12);
+  await inbound(P.duo, 10); await inbound(P.shampoo, 5);   // Amazon catches up: the same units, not more
+  assert.equal(await held(P.shampoo), sh - 24); assert.equal(await held(P.cond), co - 12);
+  // an old shipment never cleared here is not trusted over Amazon's count
+  await inbound(P.duo, 0); await q(`UPDATE inv_shipments SET created_at = now() - interval '20 days' WHERE shipment_id='FBATEST1'`);
+  assert.equal(await held(P.cond), co - 22);
+});

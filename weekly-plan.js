@@ -12,11 +12,32 @@
 // ============================================================
 const wp = require('./lib/weekly-plan');
 
-module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, salesDay, syncing }) => {
+module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, salesDay, transitSplit, syncing }) => {
   const cache = async k => { const r = (await pool.query('SELECT data FROM inv_cache WHERE cache_key=$1', [k])).rows[0]; return r ? r.data : null; };
   const DEFAULTS = { on: false, cashLimit: null, sale: null };
   const settings = async () => Object.assign({}, DEFAULTS, await cache('weekly_plan_settings'));
   const group = (rows, v) => { const o = {}; for (const r of rows) (o[r.asin] = o[r.asin] || {})[r.day] = v(r); return o; };
+
+  // Units that left here in the last few days and aren't in Amazon's count of
+  // what's coming yet (it is read once a day): by listing. Never more than our
+  // own in-transit figure holds beyond Amazon's, so nothing counts twice once
+  // Amazon catches up, and an old shipment left open here isn't trusted.
+  const LAG_DAYS = 3;
+  async function notYetListed(listings) {
+    const [all, recent, loose] = await Promise.all([transitSplit(), transitSplit(LAG_DAYS),
+      // sent one product at a time from the Ship screen: no shipment to read
+      pool.query(`SELECT s.asin, LEAST(a.n, GREATEST(0, s.transit - COALESCE(t.n, 0)))::int AS n FROM inv_stock s
+        JOIN (SELECT asin, SUM(qty) AS n FROM inv_activity WHERE direction = 'out' AND note IS NULL AND ts > now() - make_interval(days => $1::int) GROUP BY asin) a ON a.asin = s.asin
+        LEFT JOIN (SELECT si.asin, SUM(si.qty) AS n FROM inv_shipment_items si JOIN inv_shipments sh ON sh.shipment_id = si.shipment_id
+          WHERE sh.status = 'in_transit' GROUP BY si.asin) t ON t.asin = s.asin`, [LAG_DAYS])]);
+    const alone = {}; for (const r of loose.rows) alone[r.asin] = r.n;
+    const out = {};
+    for (const l of listings) {
+      const n = x => (x[l.asin] ? (l.isDuo ? x[l.asin].asDuo || 0 : x[l.asin].single) : 0) + (alone[l.asin] || 0);
+      out[l.asin] = Math.min(n(recent), Math.max(0, n(all) - l.onTheWay));
+    }
+    return out;
+  }
 
   async function gather() {
     // Yesterday: today isn't over, and half a day reads as a slow one.
@@ -67,6 +88,7 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
     // A part (a nail file inside a kit) has no listing of its own: it is bought
     // for what its kits sell.
     const parts = new Set(partRows.rows.map(r => r.asin));
+    const left = await notYetListed(d.listings);
     const stopped = new Set(stoppedRows.rows.map(r => r.asin)), read = new Set(readRows.rows.map(r => r.day));
     // The days we read in the window, for what we ship ourselves a day.
     const winFrom = new Date(Date.parse(asOf + 'T00:00:00Z') - (wp.CFG.window - 1) * 86400000).toISOString().slice(0, 10);
@@ -74,7 +96,7 @@ module.exports = (app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, s
     const fbmPerDay = asin => (ours[asin] && win.length ? win.reduce((n, x) => n + (ours[asin][x] || 0), 0) / win.length : 0);
     const listings = d.listings.filter(l => !parts.has(l.asin)).map(l => {
       const s = sold[l.asin] || {}, k = had[l.asin] || {}, dm = l.demand || {};
-      return { asin: l.asin, name: l.name, image: l.image, components: l.components, atAmazon: l.atAmazon, onTheWay: l.onTheWay, queued: l.queued,
+      return { asin: l.asin, name: l.name, image: l.image, components: l.components, atAmazon: l.atAmazon, onTheWay: l.onTheWay + left[l.asin], queued: l.queued,
         stopped: stopped.has(l.asin), fbmPerDay: fbmPerDay(l.asin), sales: s, stock: k, read, rate: wp.sellRate({ sales: s, stock: k, read, asOf, peerAvg: dm.peerAvg, fallbackMonthly: dm.blend ?? dm.monthly }),
         ruleMonthly: dm.monthly ?? null,       // what Suggested Orders plans on, to show beside ours
         free: Math.min(...l.components.map(c => Math.floor((free[c.asin] || 0) / c.per))),

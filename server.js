@@ -1930,10 +1930,11 @@ app.get('/api/products', auth, async (req, res) => {
   } catch (e) { console.error('[Products] transit split:', e.message); }
   res.json(out);
 });
-async function transitSplit() {
+// days: only shipments made in the last so many days (weekly-plan.js).
+async function transitSplit(days = null) {
   const rows = (await pool.query(`SELECT si.shipment_id, si.asin, si.qty, si.shipped_as
     FROM inv_shipment_items si JOIN inv_shipments s ON s.shipment_id = si.shipment_id
-    WHERE s.status = 'in_transit' AND si.qty > 0`)).rows;
+    WHERE s.status = 'in_transit' AND si.qty > 0 AND ($1::int IS NULL OR s.created_at > now() - make_interval(days => $1::int))`, [days])).rows;
   if (!rows.length) return {};
   const ids = [...new Set(rows.map(r => r.shipment_id))];
   const boxes = (await pool.query(`SELECT shipment_id, items FROM inv_pack_boxes
@@ -11637,7 +11638,7 @@ initDb().then(() => {
   // Needs attention: the exceptions strip on every screen (attention.js; the rules are lib/attention.js)
   require('./attention')(app, { pool, auth, ownerAuth, port: PORT });
   // The Monday buying plan and its urgent alerts, off until turned on (weekly-plan.js; the rules are lib/weekly-plan.js)
-  require('./weekly-plan')(app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, salesDay, syncing: () => amazonSync.running });
+  require('./weekly-plan')(app, { pool, ownerAuth, buildPlanData, saveCache, sendAlert, salesDay, transitSplit, syncing: () => amazonSync.running });
   app.use(errorHandler);
   app.listen(PORT, () => { console.log(`[Inventory] BUILD ${BUILD_ID}`); console.log(`[Inventory] Live on port ${PORT}`); });
   // Check for a second Amazon listing per product a minute after each start,

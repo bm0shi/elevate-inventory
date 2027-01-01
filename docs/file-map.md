@@ -18,9 +18,9 @@ Find the file here, then grep in it and read only the lines you need. `~tok` is 
 | `keepa.js` | 265 | 3.4k | keepa.js — Keepa API integration (corrected per official docs) https://keepa.com/api-docs/product-object.html |  |
 | `repricer.js` | 347 | 5.4k | REPRICER — the owner's night price drop, brought in from the separate amazon-pricing bot (Admin → Planning → Repricer, owner only). (3 routes) |  |
 | `research.js` | 277 | 5.4k | PLANNING RESEARCH (Admin → Planning, ownerAuth): Price List Check (/api/price-check/*, lib/price-list.js) and Brand Finder (/api/brand-finder/*, lib/b (9 routes) |  |
-| `server.js` | 11676 | 185.9k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (280 routes) |  |
+| `server.js` | 11677 | 185.9k | ELEVATE INVENTORY — server.js Scan receiving + on-hand + FBA deduction, Postgres-backed. (280 routes) |  |
 | `spapi.js` | 1611 | 22.4k | spapi.js — SP-API integration for the inventory app Reads FBA inbound shipments; clears in-transit when Amazon checks them in (status RECEIVED / CLOSE | `fbm-listings.test.js` |
-| `weekly-plan.js` | 168 | 3.2k | THE MONDAY BUYING PLAN (owner 1/1: "lets do weekly"): what to buy from Cosmoprof, what to send to Amazon and what to stop buying, made every Monday mo (3 routes) | `weekly-plan.test.js` |
+| `weekly-plan.js` | 190 | 3.6k | THE MONDAY BUYING PLAN (owner 1/1: "lets do weekly"): what to buy from Cosmoprof, what to send to Amazon and what to stop buying, made every Monday mo (3 routes) | `weekly-plan.test.js` |
 
 ## Pure helpers (unit-tested, no database)
 
